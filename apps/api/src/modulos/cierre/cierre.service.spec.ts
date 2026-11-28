@@ -739,6 +739,14 @@ describe('CierreService', () => {
     const cerrarDto = { conteo: { '200': 1 }, medios: { yape: 200 } };
     const delivery = (estado: string) => ({ id: 8n, codigo: 'CP-0008', canal: 'WHATSAPP', modalidad: 'DELIVERY', estado, pago_estado: 'PAGADO', total: 32, creado_en: new Date('2026-01-01T12:00:00Z'), cliente_nombre: 'Cliente Prueba' });
 
+    it('un pedido programado para un día posterior al de la caja no cuenta como sin terminar', async () => {
+      prismaMock.pedido.findMany.mockResolvedValue([]);
+      const fin = new Date('2026-11-28T05:00:00Z');
+      await service.pedidosSinTerminar(prismaMock as any, { creado_en: { lt: fin } });
+      const donde = prismaMock.pedido.findMany.mock.calls.at(-1)[0].where;
+      expect(donde.OR).toEqual([{ programado_para: null }, { programado_para: { lt: fin } }]);
+    });
+
     it.each(['LISTO', 'EN_CAMINO', 'PREPARANDO', 'COLA'])('409 PEDIDOS_SIN_TERMINAR con un delivery PAGADO en %s', async (estado) => {
       prismaMock.pedido.count.mockResolvedValue(0);
       prismaMock.pedido.findMany.mockResolvedValue([delivery(estado)]);
@@ -753,7 +761,7 @@ describe('CierreService', () => {
       prismaMock.pedido.findMany.mockResolvedValue([]);
       await service.cerrar(cerrarDto, mockUsuarioCajero);
       expect(prismaMock.pedido.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { creado_en: { lt: expect.any(Date) }, estado: { notIn: ['ENTREGADO', 'ANULADO', 'PROGRAMADO'] }, ...SIN_ABANDONADOS_EN_LINEA } }),
+        expect.objectContaining({ where: { creado_en: { lt: expect.any(Date) }, estado: { notIn: ['ENTREGADO', 'ANULADO', 'PROGRAMADO'] }, OR: [{ programado_para: null }, { programado_para: { lt: expect.any(Date) } }], ...SIN_ABANDONADOS_EN_LINEA } }),
       );
     });
 

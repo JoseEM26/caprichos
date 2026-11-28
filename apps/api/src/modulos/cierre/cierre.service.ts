@@ -1345,7 +1345,13 @@ export class CierreService {
   async pedidosSinTerminar(db: any = this.prisma, delDia?: { creado_en?: { lt: Date } }) {
     const hasta = delDia ?? (await this.finDiaCajaAbierta(db));
     const pedidos = await db.pedido.findMany({
-      where: { ...hasta, estado: { notIn: ['ENTREGADO', 'ANULADO', 'PROGRAMADO'] }, ...SIN_ABANDONADOS_EN_LINEA },
+      where: {
+        ...hasta,
+        estado: { notIn: ['ENTREGADO', 'ANULADO', 'PROGRAMADO'] },
+        // Un pedido programado para un día posterior al de esta caja no la bloquea: es de otro día
+        ...(hasta.creado_en?.lt ? { OR: [{ programado_para: null }, { programado_para: { lt: hasta.creado_en.lt } }] } : {}),
+        ...SIN_ABANDONADOS_EN_LINEA,
+      },
       orderBy: { creado_en: 'asc' },
       select: { id: true, codigo: true, canal: true, modalidad: true, estado: true, pago_estado: true, total: true, creado_en: true, cliente_nombre: true },
     });
