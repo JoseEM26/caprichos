@@ -557,7 +557,7 @@ describe('PagosOnlineVencimientoService', () => {
     expect(await v.anularVencidos(new Date())).toBe(1);
     expect(prisma.notificacion.create).toHaveBeenCalledTimes(1);
     const { data } = prisma.notificacion.create.mock.calls[0][0];
-    expect(data).toMatchObject({ tipo: 'PAGO_ONLINE_VENCIDO', rol_destino: null, enlace: '/admin/caja?abandonados=1' });
+    expect(data).toMatchObject({ tipo: 'PAGO_ONLINE_VENCIDO', rol_destino: null, enlace: '/admin/caja?pedido=7' });
     expect(data.titulo).toContain('CP-W1394');
     expect(data.mensaje).toContain('S/ 58.00');
     expect(data.mensaje).toContain('nunca llegó a cocina');

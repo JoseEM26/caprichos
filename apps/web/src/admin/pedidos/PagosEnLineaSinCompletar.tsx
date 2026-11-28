@@ -28,7 +28,7 @@ const COLOR = {
 };
 
 /** Auditoría de «Tarjeta / Yape en línea» que nunca se pagaron (el servidor los separa de Caja por defecto). */
-export function PagosEnLineaSinCompletar({ busqueda = '' }: { busqueda?: string }) {
+export function PagosEnLineaSinCompletar({ busqueda = '', alAbrir }: { busqueda?: string; alAbrir?: (pedido: Pedido) => void }) {
   const [items, setItems] = useState<Pedido[] | null>(null);
   const [error, setError] = useState<string>('');
 
@@ -79,6 +79,16 @@ export function PagosEnLineaSinCompletar({ busqueda = '' }: { busqueda?: string 
                 {p.creado_en ? ` (${new Date(p.creado_en).toLocaleString('es-PE', { timeZone: 'America/Lima', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })})` : ''}
               </div>
               <div style={{ fontSize: 13, color: c.texto }}>{queParo(p)}</div>
+              {alAbrir && (
+                <button
+                  type="button"
+                  onClick={() => alAbrir(p)}
+                  aria-label={`Ver detalle de ${p.codigo}`}
+                  style={{ alignSelf: 'flex-start', minHeight: 44, padding: '0 14px', borderRadius: 10, border: `1.5px solid ${c.borde}`, background: '#fff', color: c.texto, fontWeight: 800, cursor: 'pointer' }}
+                >
+                  Ver detalle
+                </button>
+              )}
             </article>
           );
         })}

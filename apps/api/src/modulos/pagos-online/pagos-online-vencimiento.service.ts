@@ -100,7 +100,7 @@ export class PagosOnlineVencimientoService implements OnModuleInit, OnModuleDest
         rol_destino: null,
         titulo: `Pago en línea sin completar: ${p.codigo}`,
         mensaje: `${quien} pidió por S/ ${monto} (${p.modalidad.toLowerCase()}) y no pagó en ${min} min: el pedido se anuló solo y nunca llegó a cocina. Ya le avisamos por WhatsApp. Si dice que sí pagó, revisa Pagos en línea.`,
-        enlace: '/admin/caja?abandonados=1',
+        enlace: `/admin/caja?pedido=${p.id}`, // abre el detalle de ese pedido
       },
     });
   }

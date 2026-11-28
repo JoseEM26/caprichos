@@ -60,6 +60,16 @@ describe('Pagos en línea sin completar: solo lectura', () => {
     expect(screen.queryByText(/Cobrar|Cambiar medio|Revertir|Pasar a cocina/)).toBeNull();
   });
 
+  it('con alAbrir, cada tarjeta tiene solo «Ver detalle» y abre ese pedido', async () => {
+    vi.spyOn(pedidosApi, 'listar').mockResolvedValue({ total: 2, pagina: 1, limite: 100, items: [esperando, vencido] } as any);
+    const alAbrir = vi.fn();
+    render(<PagosEnLineaSinCompletar alAbrir={alAbrir} />);
+    await waitFor(() => expect(screen.getAllByRole('button')).toHaveLength(2));
+    fireEvent.click(screen.getByRole('button', { name: 'Ver detalle de CP-A002' }));
+    expect(alAbrir).toHaveBeenCalledWith(expect.objectContaining({ codigo: 'CP-A002' }));
+    expect(screen.queryByText(/Cobrar|Cambiar medio|Revertir|Pasar a cocina/)).toBeNull();
+  });
+
   it('sin pagos muestra el estado vacío', async () => {
     vi.spyOn(pedidosApi, 'listar').mockResolvedValue({ total: 0, pagina: 1, limite: 100, items: [] } as any);
     render(<PagosEnLineaSinCompletar />);

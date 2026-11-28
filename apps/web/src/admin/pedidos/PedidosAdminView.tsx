@@ -1244,7 +1244,18 @@ export function PedidosAdminView() {
         </section>
 
         {/* TARJETAS / TABLA / LISTA */}
-        {verAbandonados && <PagosEnLineaSinCompletar busqueda={busqueda} />}
+        {verAbandonados && (
+          <PagosEnLineaSinCompletar
+            busqueda={busqueda}
+            // Se abre el detalle completo, como cualquier pedido (sus acciones de cobro siguen bloqueadas)
+            alAbrir={(p) => {
+              pedidosApi.obtenerPorId(String(p.id)).then((d) => {
+                setPedidoExterno(d);
+                setPedidoSeleccionadoId(String(d.id));
+              }).catch(() => setPedidoSeleccionadoId(String(p.id)));
+            }}
+          />
+        )}
         <div className="cj2-lista" ref={listaRef} hidden={verAbandonados}>
           {unidades.length === 0 && programadosOtrosDias.length === 0 ? (
             <div className="cj2-vacio">
