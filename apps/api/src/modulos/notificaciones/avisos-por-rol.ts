@@ -24,6 +24,7 @@ export interface TipoAviso {
 export const CATALOGO_AVISOS: TipoAviso[] = [
   { tipo: 'PEDIDO_NUEVO', nombre: 'Pedido nuevo', detalle: 'Entró un pedido desde la carta web.' },
   { tipo: 'PEDIDO_CANCELADO_CLIENTE', nombre: 'Pedido cancelado por el cliente', detalle: 'El cliente canceló desde la carta o el bot un pedido sin pagar.' },
+  { tipo: 'PAGO_ONLINE_VENCIDO', nombre: 'Pago en línea sin completar', detalle: 'Un pedido de tarjeta o Yape en línea se anuló solo porque el cliente no pagó a tiempo (solo informa).' },
   { tipo: 'PEDIDO_POR_CONFIRMAR', nombre: 'Pedido por confirmar', detalle: 'Un pedido espera que alguien lo confirme.' },
   { tipo: 'PEDIDOS_SIN_PAGAR_TOPE', nombre: 'Cliente con muchos pedidos sin pagar', detalle: 'Un cliente llegó al tope de pedidos sin pagar.' },
   { tipo: 'UBICACION_PROPUESTA', nombre: 'Ubicación propuesta por el cliente', detalle: 'El cliente mandó su ubicación y Caja debe aceptarla.' },
@@ -66,6 +67,7 @@ export const CATALOGO_AVISOS: TipoAviso[] = [
   { tipo: 'ERROR_IMPRESORA', nombre: 'Error de impresora', detalle: 'Una impresora falló al imprimir.' },
   { tipo: 'IMPRESORA_SIN_CONEXION', nombre: 'Impresora sin conexión', detalle: 'Una impresora no responde.' },
   { tipo: 'WHATSAPP_CONSUMO', nombre: 'Mensajes de WhatsApp del mes', detalle: 'Se acerca el límite gratuito de mensajes de WhatsApp.' },
+  { tipo: 'WHATSAPP_SIN_ENTRADA', nombre: 'WhatsApp sin recibir mensajes', detalle: 'El bot no recibe mensajes de clientes hace rato con el local abierto: puede haber que reiniciar Evolution.' },
   { tipo: 'REDIS_CAIDO', nombre: 'Servicio de apoyo caído', detalle: 'El servicio de tiempo real dejó de responder.' },
   { tipo: 'REDIS_RECUPERADO', nombre: 'Servicio de apoyo recuperado', detalle: 'El servicio de tiempo real volvió.' },
   { tipo: 'APRENDIZAJES_PROPUESTAS', nombre: 'Propuestas del bot', detalle: 'El bot propone respuestas nuevas para revisar.' },
@@ -107,6 +109,7 @@ const DESTINO_HABITUAL: Record<string, string[]> = {
   VOUCHER_IA_TOPE: SOLO_ADMIN,
   ALERTA_INTERNA: SOLO_ADMIN,
   WHATSAPP_CONSUMO: SOLO_ADMIN,
+  WHATSAPP_SIN_ENTRADA: SOLO_ADMIN,
   REDIS_CAIDO: SOLO_ADMIN,
   REDIS_RECUPERADO: SOLO_ADMIN,
   APRENDIZAJES_PROPUESTAS: SOLO_ADMIN,

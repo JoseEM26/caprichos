@@ -259,7 +259,10 @@ export function PedidosAdminView() {
   const [pedidoExterno, setPedidoExterno] = useState<Pedido | null>(null);
   const [pendientesAnteriores, setPendientesAnteriores] = useState<number>(0);
   const [abandonadosTotal, setAbandonadosTotal] = useState<number>(0);
-  const [verAbandonados, setVerAbandonados] = useState<boolean>(false);
+  // El aviso «Pago en línea sin completar» enlaza a ?abandonados=1 y abre directo esa lista
+  const [verAbandonados, setVerAbandonados] = useState<boolean>(() => {
+    try { return new URLSearchParams(window.location.search).get('abandonados') === '1'; } catch { return false; }
+  });
   const [programadosVigentes, setProgramadosVigentes] = useState<Pedido[]>([]);
   const [totalProgramados, setTotalProgramados] = useState<number>(0);
   const [nuevoPedidoAbierto, setNuevoPedidoAbierto] = useState(false);
@@ -1126,7 +1129,7 @@ export function PedidosAdminView() {
                   pendientesAnteriores={pendientesAnteriores}
                   programadosVigentes={totalProgramados}
                   alCambiar={cambiarRango}
-                  abandonados={{ visible: tiene('pedidos/ver') && tieneRolUsuario(usuario, 'ADMIN'), cantidad: abandonadosTotal, activo: verAbandonados, alAlternar: () => setVerAbandonados((v) => !v) }}
+                  abandonados={{ visible: tiene('pedidos/ver'), cantidad: abandonadosTotal, activo: verAbandonados, alAlternar: () => setVerAbandonados((v) => !v) }}
                 />
                 <FiltroCombo
                   etiqueta="Canal"

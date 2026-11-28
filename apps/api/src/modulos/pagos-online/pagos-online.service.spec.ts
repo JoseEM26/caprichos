@@ -522,6 +522,7 @@ describe('PagosOnlineVencimientoService', () => {
       pedido: { findMany: jest.fn().mockResolvedValue(vencidos) },
       userAccount: { findFirst: jest.fn().mockResolvedValue({ party_id: 9n }) },
       pagoOnlineIntento: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      notificacion: { create: jest.fn().mockResolvedValue({}) },
     };
     const pedidos = { cambiarEstado: jest.fn().mockResolvedValue({}) };
     return { v: new PagosOnlineVencimientoService(prisma, {} as any, pedidos as any), prisma, pedidos };
@@ -548,6 +549,23 @@ describe('PagosOnlineVencimientoService', () => {
   it('si anular falla en uno, sigue con los demás', async () => {
     const { v, pedidos } = armarV(15, [{ id: 1n }, { id: 2n }]);
     pedidos.cambiarEstado.mockRejectedValueOnce(new Error('x'));
+    expect(await v.anularVencidos(new Date())).toBe(1);
+  });
+
+  it('al anular por falta de pago deja un aviso informativo en la campanita de Caja (caso CP-W1394: desapareció sin que nadie supiera)', async () => {
+    const { v, prisma } = armarV(15, [{ id: 7n, codigo: 'CP-W1394', cliente_nombre: 'Cliente Prueba', total: 58, modalidad: 'DELIVERY', cliente_telefono: null }]);
+    expect(await v.anularVencidos(new Date())).toBe(1);
+    expect(prisma.notificacion.create).toHaveBeenCalledTimes(1);
+    const { data } = prisma.notificacion.create.mock.calls[0][0];
+    expect(data).toMatchObject({ tipo: 'PAGO_ONLINE_VENCIDO', rol_destino: null, enlace: '/admin/caja?abandonados=1' });
+    expect(data.titulo).toContain('CP-W1394');
+    expect(data.mensaje).toContain('S/ 58.00');
+    expect(data.mensaje).toContain('nunca llegó a cocina');
+  });
+
+  it('si el aviso a Caja falla, el pedido igual queda anulado', async () => {
+    const { v, prisma } = armarV(15, [{ id: 7n, codigo: 'CP-W1', total: 10, modalidad: 'RECOGER' }]);
+    prisma.notificacion.create.mockRejectedValueOnce(new Error('x'));
     expect(await v.anularVencidos(new Date())).toBe(1);
   });
 

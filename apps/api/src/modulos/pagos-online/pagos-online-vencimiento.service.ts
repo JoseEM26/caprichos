@@ -60,7 +60,7 @@ export class PagosOnlineVencimientoService implements OnModuleInit, OnModuleDest
         creado_en: { lte: corte },
         pagosOnline: { none: { estado: { in: ['PROCESANDO', 'PENDIENTE', 'APROBADO'] } } },
       },
-      select: { id: true, codigo: true, cliente_telefono: true },
+      select: { id: true, codigo: true, cliente_telefono: true, cliente_nombre: true, total: true, modalidad: true },
       take: 100,
     });
     if (!vencidos.length) return 0;
@@ -78,12 +78,31 @@ export class PagosOnlineVencimientoService implements OnModuleInit, OnModuleDest
         await this.pedidos.cambiarEstado(p.id, { estado: 'ANULADO', motivo: `Sin pago en línea en ${min} minutos` } as any, usuario);
         await this.prisma.pagoOnlineIntento.updateMany({ where: { pedido_id: p.id, estado: 'CREADO' }, data: { estado: 'FALLIDO', mensaje: 'Venció el tiempo para pagar' } });
         n += 1;
+        await this.avisarCaja(p, min).catch((e: any) => this.logger.warn(`Aviso a Caja de pedido sin pago ${p.id} no creado: ${e?.message}`));
         await this.avisarCliente(p).catch((e: any) => this.logger.warn(`Aviso de pedido sin pago ${p.id} no encolado: ${e?.message}`));
       } catch (e: any) {
         this.logger.warn(`No se anuló el pedido ${p.id} sin pago: ${e?.message}`);
       }
     }
     return n;
+  }
+
+  /**
+   * Aviso informativo (campanita, color azul grisáceo) para Caja: un pedido en línea se anuló solo por no pagar.
+   * Sin esto el pedido desaparece de Caja y nadie sabe que el cliente lo intentó.
+   */
+  private async avisarCaja(p: { id: bigint; codigo: string; cliente_nombre: string | null; total: unknown; modalidad: string }, min: number): Promise<void> {
+    const quien = p.cliente_nombre?.trim() || 'Un cliente';
+    const monto = Number(p.total ?? 0).toFixed(2);
+    await this.prisma.notificacion.create({
+      data: {
+        tipo: 'PAGO_ONLINE_VENCIDO',
+        rol_destino: null,
+        titulo: `Pago en línea sin completar: ${p.codigo}`,
+        mensaje: `${quien} pidió por S/ ${monto} (${p.modalidad.toLowerCase()}) y no pagó en ${min} min: el pedido se anuló solo y nunca llegó a cocina. Ya le avisamos por WhatsApp. Si dice que sí pagó, revisa Pagos en línea.`,
+        enlace: '/admin/caja?abandonados=1',
+      },
+    });
   }
 
   /** El cliente ya recibió el código en la carta: se le dice que el pedido no quedó porque el pago no se completó. */

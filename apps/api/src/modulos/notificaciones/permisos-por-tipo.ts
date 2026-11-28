@@ -9,6 +9,7 @@ export const LIBRE = '*';
 export const PERMISOS_POR_TIPO: Record<string, string[]> = {
   PEDIDO_NUEVO: ['caja/ver', 'pedidos/ver'],
   PEDIDO_CANCELADO_CLIENTE: ['caja/ver', 'pedidos/ver'],
+  PAGO_ONLINE_VENCIDO: ['caja/ver', 'pedidos/ver'], // informativo: pedido en línea anulado por no pagar
   PEDIDO_POR_CONFIRMAR: ['caja/ver', 'pedidos/ver'],
   PEDIDOS_SIN_PAGAR_TOPE: ['caja/ver', 'pedidos/ver'],
   UBICACION_PROPUESTA: ['caja/ver', 'pedidos/ver'],
@@ -47,6 +48,7 @@ export const PERMISOS_POR_TIPO: Record<string, string[]> = {
   CHAT_SIN_RESPUESTA: ['mensajes/ver'],
   CHAT_BLOQUEADO_SPAM: ['mensajes/ver'],
   WHATSAPP_ALERTA: ['mensajes/ver'],
+  WHATSAPP_SIN_ENTRADA: ['configuracion/ver'], // el vigía avisa al ADMIN que WhatsApp no recibe mensajes
   ALERTA_INTERNA: ['mensajes/ver', 'configuracion/ver'],
   ERROR_IMPRESORA: ['configuracion/ver', 'caja/ver'],
   IMPRESORA_SIN_CONEXION: ['configuracion/ver', 'caja/ver'],

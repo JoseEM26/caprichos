@@ -45,6 +45,7 @@ export interface ResumenNotificaciones {
 
 export const TIPOS_NOTIFICACION: Record<string, string> = {
   PEDIDO_NUEVO: 'Pedido nuevo',
+  PAGO_ONLINE_VENCIDO: 'Pago en línea sin completar',
   RESERVA_NUEVA: 'Reserva nueva',
   RESERVA_CANCELADA: 'Reserva cancelada',
   ALERTA_INTERNA: 'Alerta interna',
@@ -71,6 +72,7 @@ export const COLORES_NOTIFICACION: Record<string, string> = {
   'Tope mensual de IA de vouchers': '#C99A2E',
   'Mensajes de WhatsApp del mes': '#C99A2E',
   'Pedido nuevo': '#E2812C',
+  'Pago en línea sin completar': '#5B7C99',
   'Reserva nueva': '#E2812C',
   'Reserva cancelada': '#B5442E',
   'Alerta interna': '#B5442E',
@@ -88,6 +90,7 @@ export const COLORES_NOTIFICACION: Record<string, string> = {
 
 export const ACCIONES_NOTIFICACION: Record<string, [string, string]> = {
   'Pedido nuevo': ['caja', 'Ir a Caja'],
+  'Pago en línea sin completar': ['caja', 'Ver en Caja'],
   'Reserva nueva': ['reservas', 'Ir a Reservas'],
   'Reserva cancelada': ['reservas', 'Ir a Reservas'],
   'Atención en WhatsApp': ['mensajes', 'Ir a Mensajes'],
@@ -120,6 +123,7 @@ const PRIORIDAD_POR_TIPO: Record<string, Prioridad> = {
   ERROR_IMPRESORA: 'ALTA',
   IMPRESORA_SIN_CONEXION: 'ALTA',
   WHATSAPP_CONSUMO: 'BAJA',
+  PAGO_ONLINE_VENCIDO: 'BAJA', // informativo, no urgente: azul grisáceo «Cuando puedas»
   VOUCHER_IA_RECUPERADA: 'BAJA',
 };
 

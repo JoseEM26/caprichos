@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { FiltroDiasPedidos } from '../FiltroDiasPedidos';
-import { PagosEnLineaSinCompletar, situacionSinCompletar } from '../PagosEnLineaSinCompletar';
+import { PagosEnLineaSinCompletar, queParo, situacionSinCompletar } from '../PagosEnLineaSinCompletar';
 import { esperaPagoEnLinea } from '../EsperaPagoEnLinea';
 import { pedidosApi } from '../pedidosApi';
 import { rangoHoy } from '../filtroDias';
@@ -42,17 +42,20 @@ describe('Pagos en línea sin completar: solo lectura', () => {
   it('pide al servidor solo los abandonados y muestra situación y motivo', async () => {
     const listar = vi.spyOn(pedidosApi, 'listar').mockResolvedValue({ total: 2, pagina: 1, limite: 100, items: [esperando, vencido] } as any);
     render(<PagosEnLineaSinCompletar />);
-    await waitFor(() => expect(screen.getByText('CP-A001')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/CP-A001/)).toBeTruthy());
     expect(listar).toHaveBeenCalledWith({ abandonadosEnLinea: true, limite: 100 });
-    expect(screen.getByText('Esperando pago')).toBeTruthy();
-    expect(screen.getByText('Venció sin pagar')).toBeTruthy();
-    expect(screen.getByText(/Sin pago en línea en 15 minutos/)).toBeTruthy();
+    expect(screen.getByText(/Esperando pago/)).toBeTruthy();
+    expect(screen.getByText(/Venció sin pagar/)).toBeTruthy();
+    // Cada tarjeta explica qué pasó con palabras simples (no el motivo técnico)
+    expect(screen.getByText(/lo anuló solo\. Nunca llegó a cocina/)).toBeTruthy();
+    expect(screen.getByText(/El cliente aún puede pagar/)).toBeTruthy();
+    expect(screen.getAllByTestId('pago-sin-completar')).toHaveLength(2);
   });
 
   it('no tiene botones de acción: ni cobrar, cambiar medio, revertir ni pasar a cocina', async () => {
     vi.spyOn(pedidosApi, 'listar').mockResolvedValue({ total: 2, pagina: 1, limite: 100, items: [esperando, vencido] } as any);
     render(<PagosEnLineaSinCompletar />);
-    await waitFor(() => expect(screen.getByText('CP-A002')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/CP-A002/)).toBeTruthy());
     expect(screen.queryAllByRole('button')).toHaveLength(0);
     expect(screen.queryByText(/Cobrar|Cambiar medio|Revertir|Pasar a cocina/)).toBeNull();
   });
@@ -61,6 +64,14 @@ describe('Pagos en línea sin completar: solo lectura', () => {
     vi.spyOn(pedidosApi, 'listar').mockResolvedValue({ total: 0, pagina: 1, limite: 100, items: [] } as any);
     render(<PagosEnLineaSinCompletar />);
     expect(await screen.findByText('No hay pagos en línea sin completar.')).toBeTruthy();
+  });
+});
+
+describe('Explicación de qué pasó', () => {
+  it('distingue el pedido que aún puede pagarse del que ya se anuló solo', () => {
+    expect(queParo(esperando)).toMatch(/aún puede pagar/);
+    expect(queParo(vencido)).toMatch(/anuló solo/);
+    expect(queParo(vencido)).toMatch(/Pagos en línea/);
   });
 });
 
