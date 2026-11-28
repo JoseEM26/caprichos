@@ -1244,13 +1244,21 @@ export function PedidosAdminView() {
         </section>
 
         {/* TARJETAS / TABLA / LISTA */}
-        {verAbandonados && <PagosEnLineaSinCompletar />}
+        {verAbandonados && <PagosEnLineaSinCompletar busqueda={busqueda} />}
         <div className="cj2-lista" ref={listaRef} hidden={verAbandonados}>
           {unidades.length === 0 && programadosOtrosDias.length === 0 ? (
             <div className="cj2-vacio">
               {pedidos.length > 0 ? (
                 <>
                   <div>No hay pedidos con estos filtros.</div>
+                  {busqueda.trim() !== '' && abandonadosTotal > 0 && tiene('pedidos/ver') && (
+                    <div data-testid="pista-abandonados" style={{ marginTop: 10, fontSize: 13 }}>
+                      ¿Buscas un pedido de pago en línea que el cliente no pagó? Esos no salen aquí.{' '}
+                      <button type="button" className="cj2-btn" onClick={() => setVerAbandonados(true)}>
+                        Ver «Pagos en línea sin completar» ({abandonadosTotal})
+                      </button>
+                    </div>
+                  )}
                   <button type="button" className="cj2-btn" style={{ marginTop: 12 }} onClick={limpiarFiltros}>Limpiar filtros</button>
                 </>
               ) : rango.modo === 'hoy' ? (

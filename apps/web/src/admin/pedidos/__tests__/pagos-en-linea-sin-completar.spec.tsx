@@ -67,6 +67,17 @@ describe('Pagos en línea sin completar: solo lectura', () => {
   });
 });
 
+describe('Búsqueda de Caja', () => {
+  it('la lista respeta el texto del buscador (código o cliente) y avisa si nada coincide', async () => {
+    vi.spyOn(pedidosApi, 'listar').mockResolvedValue({ total: 2, pagina: 1, limite: 100, items: [esperando, vencido] } as any);
+    const { rerender } = render(<PagosEnLineaSinCompletar busqueda="a002" />);
+    await waitFor(() => expect(screen.getAllByTestId('pago-sin-completar')).toHaveLength(1));
+    expect(screen.getByText(/CP-A002/)).toBeTruthy();
+    rerender(<PagosEnLineaSinCompletar busqueda="zzz" />);
+    expect(await screen.findByText(/Ningún pago en línea sin completar coincide/)).toBeTruthy();
+  });
+});
+
 describe('Explicación de qué pasó', () => {
   it('distingue el pedido que aún puede pagarse del que ya se anuló solo', () => {
     expect(queParo(esperando)).toMatch(/aún puede pagar/);

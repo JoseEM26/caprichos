@@ -28,7 +28,7 @@ const COLOR = {
 };
 
 /** Auditoría de «Tarjeta / Yape en línea» que nunca se pagaron (el servidor los separa de Caja por defecto). */
-export function PagosEnLineaSinCompletar() {
+export function PagosEnLineaSinCompletar({ busqueda = '' }: { busqueda?: string }) {
   const [items, setItems] = useState<Pedido[] | null>(null);
   const [error, setError] = useState<string>('');
 
@@ -50,6 +50,10 @@ export function PagosEnLineaSinCompletar() {
   if (error) return <div className="cj2-vacio" role="alert">{error}</div>;
   if (items === null) return <div className="cj2-vacio">Cargando…</div>;
   if (items.length === 0) return <div className="cj2-vacio">No hay pagos en línea sin completar.</div>;
+  // Lo escrito en el buscador de Caja también filtra aquí (código o nombre del cliente)
+  const q = busqueda.trim().toLowerCase();
+  const visibles = q ? items.filter((p) => `${p.codigo} ${p.cliente_nombre ?? ''}`.toLowerCase().includes(q)) : items;
+  if (visibles.length === 0) return <div className="cj2-vacio">Ningún pago en línea sin completar coincide con «{busqueda.trim()}».</div>;
 
   return (
     <section aria-label="Pagos en línea sin completar" className="cj2-lista" data-testid="pagos-en-linea-sin-completar">
@@ -57,7 +61,7 @@ export function PagosEnLineaSinCompletar() {
         Pedidos de tarjeta o Yape en línea que el cliente no terminó de pagar. Solo para saber qué pasó: no pasan a cocina ni se cobran desde aquí.
       </p>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {items.map((p) => {
+        {visibles.map((p) => {
           const vencio = String(p.estado || '').toUpperCase() === 'ANULADO';
           const c = vencio ? COLOR.vencio : COLOR.espera;
           return (
