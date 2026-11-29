@@ -3383,7 +3383,7 @@ model SueldoVigencia {
 model PlanillaAjuste {
   id             BigInt    @id @default(autoincrement())
   party_id       BigInt
-  tipo           String    @db.VarChar(10) // ADELANTO | DESCUENTO
+  tipo           String    @db.VarChar(10) // ADELANTO | DESCUENTO | BONO
   fecha          DateTime  @db.Date
   monto          Decimal   @db.Decimal(10, 2)
   motivo         String
