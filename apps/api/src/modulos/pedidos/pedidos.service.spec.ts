@@ -2477,6 +2477,28 @@ describe('PedidosService', () => {
     });
   });
 
+  describe('pedido TODO cortesía (total S/ 0)', () => {
+    it('para llevar, una sola línea de cortesía PRUEBA: se crea PAGADO sin plan y sin error', async () => {
+      let pedidoData: any = null;
+      prismaMock.pedido.create.mockImplementation(({ data }: any) => {
+        pedidoData = data;
+        return Promise.resolve({ id: 600n, codigo: 'CP-W600', estado: 'COLA', modalidad: 'RECOGER', canal: 'CAJA', subtotal: Number(data.subtotal), envio: 0, total: Number(data.total) });
+      });
+      prismaMock.pedidoLinea.create.mockImplementation(({ data }: any) => Promise.resolve({ id: 950n, ...data }));
+      prismaMock.cortesia = { create: jest.fn(({ data }: any) => Promise.resolve(data)) };
+      const dto: any = {
+        ...pedidoBaseDto,
+        modalidad: 'RECOGER',
+        lineas: [{ ...pedidoBaseDto.lineas[0], paraLlevar: true, cortesia: { motivo: 'PRUEBA' } }],
+        comprobante: { tipo: 'SIMPLE' },
+      };
+      const res = await service.crear(dto, 'idemp-todo-cort', { canal: 'CAJA', usuarioPartyId: 55n, puedeCortesia: true, omitirChequeoCarta: true });
+      expect(Number(pedidoData.total)).toBe(0);
+      expect(pedidoData.pago_estado).toBe('PAGADO');
+      expect(res.total).toBe(0);
+    });
+  });
+
   describe('stock de la cortesía', () => {
     it('la línea gratis descuenta stock igual que una venta (solo cambia el precio)', async () => {
       const venta = await service.ventaDeLineas({}, [
