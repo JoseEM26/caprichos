@@ -1,5 +1,6 @@
 import { textoCondicionMedios } from '@caprichos/compartido';
 import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CategoriaCarta, ProductoCarta } from './tipos';
 import { useCarrito } from './CarritoContext';
 import { VentanaProductoCarta } from './VentanaProductoCarta';
@@ -551,13 +552,15 @@ export function TarjetaOferta({
           )}
         </div>
       </div>
-      {pidiendoPromo && productoVinculado && (
+      {/* En un portal a <body>: la tarjeta se mueve con transform al pasar el mouse y eso encerraba la ventana fija dentro de ella */}
+      {pidiendoPromo && productoVinculado && createPortal(
         <VentanaProductoCarta
           producto={productoVinculado}
           esBebida={esBebidaProducto}
           onCerrar={() => setPidiendoPromo(false)}
           promoIndependiente={{ ofertaId: String(oferta.id), nombre: oferta.nombre, lleva, tamanoValorId: oferta.alcanceTamanoValorId ?? null }}
-        />
+        />,
+        document.body,
       )}
     </article>
   );

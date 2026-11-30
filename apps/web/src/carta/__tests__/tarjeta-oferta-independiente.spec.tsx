@@ -59,6 +59,14 @@ describe('TarjetaOferta de promo independiente', () => {
     expect(linea.precioUnitario).toBe(22);
   });
 
+  it('la ventana de la promo se monta fuera de la tarjeta (la tarjeta se mueve con transform al pasar el mouse y encerraba la ventana fija)', () => {
+    render(<TarjetaOferta oferta={base} productos={[dona]} categorias={categorias} esMovilPreview={false} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pedir esta promo Media docena + Frappé' }));
+    const agregar = screen.getByRole('button', { name: /Agregar al pedido/i });
+    expect(agregar.closest('article')).toBeNull();
+    expect(document.body.contains(agregar)).toBe(true);
+  });
+
   it('el producto agotado deshabilita el botón con el motivo', () => {
     inventario = { '10': { controlaStock: true, quedan: 0, disponible: false } };
     render(<TarjetaOferta oferta={base} productos={[dona]} categorias={categorias} esMovilPreview={false} />);
