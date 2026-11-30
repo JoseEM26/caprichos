@@ -14,8 +14,8 @@
 .cpd-num--cod { font-size: 18px; letter-spacing: 0; overflow-wrap: anywhere; text-align: center; }
 .cpd-fecha { font-size: 11px; font-weight: 800; color: var(--cp-soft, #2C4C5D); margin-top: 2px; }
 .cpd-der { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.cpd-cod { font-size: 10px; font-weight: 700; color: var(--cp-soft, #2C4C5D); letter-spacing: 0.03em; }
-.cpd-nombre { text-align: center; font-weight: 800; font-size: 17px; line-height: 1.15; overflow-wrap: anywhere; max-height: 3.5em; overflow: hidden; }
+.cpd-cod { font-size: 9px; font-weight: 700; color: var(--cp-soft, #2C4C5D); letter-spacing: 0.03em; }
+.cpd-nombre { text-align: center; font-weight: 900; font-size: 21px; line-height: 1.15; overflow-wrap: anywhere; max-height: 3.5em; overflow: hidden; }
 .cpd-sin { font-weight: 700; font-size: 14px; font-style: italic; color: var(--cp-soft, #2C4C5D); }
 .cpd-mesa {
   align-self: center; border: 2px solid var(--cp-navy, #0B2C3E); background: var(--cp-cream, #FBF4EC); border-radius: 10px;
@@ -27,6 +27,6 @@
 .vt-comoda .cpd-fila { grid-template-columns: 64px 1fr auto; }
 .vt-comoda .cpd-ico { width: 60px; height: 60px; }
 .vt-comoda .cpd-num { font-size: 48px; }
-.vt-comoda .cpd-nombre { font-size: 21px; }
+.vt-comoda .cpd-nombre { font-size: 25px; }
 .vt-comoda .cpd-mesa { font-size: 15px; padding: 1px 12px; }
 @media (max-width: 420px) { .cpd-num { font-size: 32px; } }

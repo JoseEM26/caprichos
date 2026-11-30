@@ -1275,3 +1275,18 @@
 .cj2-barra { height: 6px; }
 .cj2-avisos, .cj2-chips, .cj2-pie-info { gap: 5px; }
 .cj2-ver-detalle { padding: 0 8px 2px; }
+
+/* Letras más grandes en la tarjeta (el zoom al 70 % las achica): el nombre destaca y el código queda chico */
+.cj2-card .cpd-num { font-size: 34px; }
+.cj2-card .cpd-nombre { font-size: 22px; font-weight: 900; line-height: 1.1; }
+.cj2-card .cpd-cod { font-size: 9px; }
+.cj2-card .cpd-mesa { font-size: 14px; }
+.cj2-card .cpd-extra { font-size: 11px; }
+.cj2-card .cj2-prod-nombre { font-size: 16px; }
+.cj2-card .cj2-prod-det, .cj2-card .cj2-prod-parte, .cj2-card .cj2-prod-nota { font-size: 15px; }
+.cj2-card .cj2-mas { font-size: 14.5px; }
+.cj2-card .cj2-canal { font-size: 13.5px; }
+.cj2-card .cj-pc-chip { font-size: 13.5px; }
+.cj2-card .cj2-total { font-size: 24px; }
+.cj2-card .cj2-ver-detalle button { font-size: 14px; }
+.cj2-card .cj2-accion { font-size: 16px; }

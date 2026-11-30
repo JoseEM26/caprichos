@@ -181,14 +181,14 @@ describe('Lista de Caja: tarjetas, ventana y paginación', () => {
     }
   });
 
-  it('paginación fina de una línea: «1–8 de 10» con flechas', async () => {
-    montar(Array.from({ length: 10 }, (_, i) => ped(i + 1)));
+  it('paginación fina de una línea: «1–12 de 20» con flechas (zoom 70 %: 4 columnas × 3 filas a 1024 px)', async () => {
+    montar(Array.from({ length: 20 }, (_, i) => ped(i + 1)));
 
-    expect(await screen.findByTestId('rango-pagina')).toHaveTextContent('1–8 de 10');
+    expect(await screen.findByTestId('rango-pagina')).toHaveTextContent('1–12 de 20');
     expect(screen.getByRole('button', { name: 'Página anterior' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
-    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('9–10 de 10');
-    expect(screen.getByText('CP-009')).toBeInTheDocument();
+    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('13–20 de 20');
+    expect(screen.getByText('CP-013')).toBeInTheDocument();
     expect(screen.queryByText('CP-001')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Página siguiente' })).toBeDisabled();
   });
