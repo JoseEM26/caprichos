@@ -91,7 +91,7 @@ on:
         default: true
         type: boolean
       codigo_pedido:
-        description: 'Solo consultar-pedido: código del pedido, p. ej. CP-W014'
+        description: 'Solo consultar-pedido: código del pedido, p. ej. CP-W014. En exportar-bd-cifrada: la clave PUBLICA GPG en base64'
         required: false
         type: string
       dominio_adicional:
@@ -120,10 +120,6 @@ on:
         required: false
         default: false
         type: boolean
-      clave_publica_b64:
-        description: 'Solo exportar-bd-cifrada: clave PUBLICA GPG en base64 (nunca la privada). El respaldo de produccion sale cifrado para esa clave; solo quien tenga la privada lo abre. Exige confirmacion EXPORTAR BASE'
-        required: false
-        type: string
       aplicar_clon:
         description: 'Solo clonar-prod-a-demo: false = simulacro (no escribe, por defecto); true = reemplaza la base y los archivos de la DEMO con el ultimo respaldo nocturno de produccion (produccion solo se lee) y apaga los avisos de WhatsApp de la demo. Exige confirmacion CLONAR'
         required: false
@@ -2389,10 +2385,10 @@ jobs:
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
-          CLAVE_PUBLICA_B64: ${{ github.event.inputs.clave_publica_b64 }}
+          CLAVE_PUBLICA_B64: ${{ github.event.inputs.codigo_pedido }}
         run: |
           set -eo pipefail
-          [ -n "$CLAVE_PUBLICA_B64" ] || { echo "::error::Falta clave_publica_b64 (la clave PUBLICA GPG en base64)."; exit 1; }
+          [ -n "$CLAVE_PUBLICA_B64" ] || { echo "::error::Falta la clave PUBLICA GPG en base64 (se pasa en el campo codigo_pedido)."; exit 1; }
           export GNUPGHOME="$(mktemp -d)"; chmod 700 "$GNUPGHOME"
           printf '%s' "$CLAVE_PUBLICA_B64" | base64 -d | gpg --batch --import 2>/dev/null
           FPR=$(gpg --batch --list-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')
