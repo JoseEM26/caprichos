@@ -22,7 +22,7 @@ type Alcance = 'PRODUCTO' | 'CATEGORIAS' | 'SOLO_MONTO';
 interface ModalRegaloProps {
   abierto: boolean;
   ofertaAEditar?: OfertaItem | null;
-  productosDisponibles?: Array<{ id: string; nombre: string; tamanos?: TamanoProductoItem[] }>;
+  productosDisponibles?: Array<{ id: string; nombre: string; categoriaId?: string; tamanos?: TamanoProductoItem[] }>;
   categorias?: Array<{ id: string; nombre: string }>;
   onCerrar: () => void;
   onGuardar: (datos: any) => Promise<void>;
@@ -170,9 +170,20 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
   // Lo que cuenta como regalo: solo los modos encendidos
   const prodsElegidos = modoProductos ? regaloIds : [];
   const catsElegidas = modoCategorias ? regaloCategoriaIds : [];
+  // Presentaciones que tienen los productos que se regalan (los elegidos y los de las categorías elegidas), sin repetir.
+  // Así un frappé solo ofrece sus tamaños de vaso y no los de otros productos (kilos, docenas…).
+  const presentacionesRegalo = useMemo(() => {
+    const m = new Map<string, string>();
+    const enRegalo = productosDisponibles.filter(
+      (p) => (modoProductos && regaloIds.includes(p.id)) || (modoCategorias && !!p.categoriaId && regaloCategoriaIds.includes(p.categoriaId)),
+    );
+    for (const p of enRegalo) for (const t of p.tamanos ?? []) if (t.valorId) m.set(t.valorId, t.nombre);
+    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [productosDisponibles, modoProductos, modoCategorias, regaloIds, regaloCategoriaIds]);
   const errorRegalo = (): string | null => {
     if (prodsElegidos.length === 0 && catsElegidas.length === 0) return 'Elige al menos un producto o una categoría de regalo.';
     if (regaloTam === 'FIJO' && !regaloTamValor) return 'Elige la presentación que se regala.';
+    if (regaloTam === 'FIJO' && !presentacionesRegalo.some(([id]) => id === regaloTamValor)) return 'La presentación elegida no es de los productos del regalo: elígela de nuevo.';
     const cant = parseInt(regaloCantidad, 10);
     if (isNaN(cant) || cant < 1) return 'La cantidad de regalo debe ser 1 o más.';
     return null;
@@ -198,13 +209,6 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
   const sucio = useCambiosSinGuardar(abierto, firma);
   const { cerrar, confirmando, setConfirmando } = useCierreConConfirmacion(sucio, onCerrar);
 
-  // Presentaciones que existen en los productos (por nombre), para fijar la del regalo
-  const presentacionesRegalo = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const p of productosDisponibles) for (const t of p.tamanos ?? []) if (t.valorId) m.set(t.valorId, t.nombre);
-    if (ofertaAEditar?.regaloTamanoValorId && ofertaAEditar.regaloTamanoNombre) m.set(String(ofertaAEditar.regaloTamanoValorId), ofertaAEditar.regaloTamanoNombre);
-    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [productosDisponibles, ofertaAEditar]);
   if (!abierto) return null;
 
   const alternarDia = (codigo: string) => {
@@ -503,6 +507,9 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
                   <option value="">Elige la presentación</option>
                   {presentacionesRegalo.map(([id, nombreT]) => <option key={id} value={id}>{nombreT}</option>)}
                 </select>
+              )}
+              {regaloTam === 'FIJO' && presentacionesRegalo.length === 0 && (
+                <span style={{ fontSize: '12px', color: 'var(--cp-soft)', fontWeight: 600 }}>Elige primero los productos o categorías del regalo: aquí salen solo sus presentaciones.</span>
               )}
             </div>
             <label style={{ ...campo, maxWidth: '200px' }}>
