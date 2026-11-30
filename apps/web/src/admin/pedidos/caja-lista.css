@@ -1294,10 +1294,7 @@
 /* Tarjeta ordenada: ícono más grande, una línea por producto y acciones secundarias en una fila */
 .cj2-card .cpd-fila { grid-template-columns: 56px 1fr auto; }
 .cj2-card .cpd-ico { width: 56px; height: 56px; }
-.cj2-card .cpd-cod { font-size: 8.5px; }
+.cj2-card .cpd-cod { font-size: 14px; }
 .cj2-card .cj2-prods { gap: 3px; border-top: 1px dashed var(--cp-line, #E3D6C6); padding-top: 6px; }
-.cj2-card .cj2-prod--linea { display: block; min-width: 0; }
-.cj2-card .cj2-prod--linea .cj2-prod-nombre { display: block; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cj2-prod-marcas { font-size: 12px; font-weight: 800; color: var(--cp-soft, #2C4C5D); }
 .cj2-sec-acciones { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 10px 6px; flex-wrap: wrap; }
 .cj2-sec-acciones .cj2-ver-detalle { padding: 0; }

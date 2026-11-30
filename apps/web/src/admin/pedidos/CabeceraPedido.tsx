@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { IconoModalidad, claveModalidad } from './InsigniaModalidad';
 import './cabecera-pedido.css';
 
-const ROTULO: Record<string, string> = {
+export const ROTULO_MODALIDAD: Record<string, string> = {
   DELIVERY: 'Delivery',
   LLEVAR: 'Para llevar',
   MESA: 'Salón (en mesa)',
@@ -36,7 +36,7 @@ export interface CabeceraPedidoProps {
  */
 export function CabeceraPedido({ modalidad, numeroDia, nombre, codigo, mesa, enEsperaMesa, extraDe, derecha, fecha, sinNombre }: CabeceraPedidoProps) {
   const clave = claveModalidad(modalidad);
-  const rotulo = ROTULO[clave] ?? 'Pedido';
+  const rotulo = ROTULO_MODALIDAD[clave] ?? 'Pedido';
   const tieneNumero = numeroDia != null;
   const nom = nombre?.trim();
   return (

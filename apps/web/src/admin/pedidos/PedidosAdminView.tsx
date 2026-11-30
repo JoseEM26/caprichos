@@ -51,7 +51,6 @@ import { ORDEN_POR_DEFECTO, OrdenTiempo, TEXTO_ORDEN, ordenInicial, ordenarPorTi
 import { ContadorDia, enContador, filasDePedidos, resumirDia, type ResumenDia } from './resumenDia';
 import { TarjetaPedidoCaja } from './TarjetaPedidoCaja';
 import { useVistaTarjetas } from '../../comun/useVistaTarjetas';
-import { ControlVistaTarjetas } from '../../comun/ControlVistaTarjetas';
 import { esProgramadoOtroDia, otrosDiasProgramados, separarProgramadosOtrosDias } from './programado';
 import { TarjetaCuentaCaja } from './TarjetaCuentaCaja';
 import { agruparCuentas } from './agruparCuentas';
@@ -1069,7 +1068,6 @@ export function PedidosAdminView() {
           Filtros
           {nActivos > 0 && <span className="cj2-n-filtros" aria-label={`${nActivos} filtros activos`}>{nActivos}</span>}
         </button>
-        {vista === 'tarjetas' && <ControlVistaTarjetas vista={tarjetas} />}
 
         {fcOpen && (
           <>

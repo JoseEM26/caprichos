@@ -31,7 +31,6 @@ import { BannerIngresoCocina, ControlSonidoCocina, MarcoNuevo, useIngresoCocina 
 import type { AjustesCocina } from './cocinaApi';
 import { RejillaComandas } from './RejillaComandas';
 import { ResumenCocina } from './ResumenCocina';
-import { ControlVistaTarjetas } from '../../comun/ControlVistaTarjetas';
 import { useVistaTarjetas } from '../../comun/useVistaTarjetas';
 import { ComandaGrupo, ComandaTarjeta, SEGUNDOS_DESHACER } from './ComandaTarjeta';
 import { agruparPorCuenta } from './cuentaExtras';
@@ -1087,7 +1086,6 @@ export function CocinaAdminView() {
           </button>
         )}
       </div>
-        {modo === 'area' && <ControlVistaTarjetas vista={vista} />}
       </div>
 
       {/* Mensajes de error general */}

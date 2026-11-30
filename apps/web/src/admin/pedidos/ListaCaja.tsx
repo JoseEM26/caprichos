@@ -4,8 +4,9 @@ import { Link } from 'react-router-dom';
 import type { Pedido } from './pedidosApi';
 import type { AccionCaja } from './accionesCaja';
 import { PastillaEspera } from './PastillaEspera';
-import { claveModalidad } from './InsigniaModalidad';
-import { CabeceraPedido } from './CabeceraPedido';
+import { IconoModalidad, claveModalidad } from './InsigniaModalidad';
+import { ROTULO_MODALIDAD } from './CabeceraPedido';
+import './cabecera-pedido.css';
 import { BotonEnviarConfirmacionWhatsapp } from '../mensajes/BotonEnviarConfirmacionWhatsapp';
 import { ReimprimirPedido } from './ReimprimirPedido';
 import { CANAL, MOD, aHora, fechaSiNoEsHoy, mesaTexto, textoPago } from './columnasCaja';
@@ -143,9 +144,6 @@ const FilaLista = memo(function FilaLista({ pedido: p, accion, resaltado, alAcci
   const sinUbicar = clave === 'DELIVERY' && deliverySinUbicacion(p);
   const { estado, pago, finalizar } = ranurasDeAccion(accion);
   const quien = p.atendidoPorNombre || p.cobroMozo?.mozo || CANAL[String(p.canal || '').toUpperCase()] || p.canal || '';
-  const fecha = p.creado_en
-    ? new Date(p.creado_en).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'America/Lima' })
-    : '';
   const boton = (a: AccionCaja, etiqueta: string, texto: string, extra = '') => (
     <button key={etiqueta} type="button" className={`lc-btn ${extra}`} data-accion={a.tipo} aria-label={`${a.texto} ${p.codigo}`} onClick={() => alAccion(p, a)}>
       <span className="lc-btn-cap">{etiqueta}</span>
@@ -154,22 +152,33 @@ const FilaLista = memo(function FilaLista({ pedido: p, accion, resaltado, alAcci
   );
   return (
     <li className={`lc-fila${resaltado ? ' lc-fila--nuevo' : ''}`} data-testid="fila-lista" data-modalidad={clave} data-estado={v.clave} aria-label={`Pedido ${p.codigo}`}>
-      <div className="lc-id">
-        <CabeceraPedido
-          modalidad={p.modalidad}
-          numeroDia={p.numero_dia}
-          codigo={p.codigo}
-          sinNombre
-          mesa={clave === 'MESA' && p.mesa_nombre ? mesaTexto(p.mesa_nombre) : null}
-          fecha={fechaSiNoEsHoy(p.creado_en)}
-          derecha={<PastillaEspera creadoEn={p.creado_en} programadoPara={p.programado_para} cerrado={cerrado || p.estado === 'PROGRAMADO'} />}
-        />
-        <span className="lc-nombre" title={p.cliente_nombre?.trim() || 'Cliente'}>{p.cliente_nombre?.trim() || 'Cliente'}</span>
-        <span className="lc-meta">{fecha} {aHora(p.creado_en)}{quien ? ` · ${quien}` : ''} · {MOD[clave]}</span>
+      {/* Identidad: ícono de modalidad · #correlativo y nombre (lo que más destaca) · código chico y datos */}
+      <div className="lc-id cpd" data-modalidad={clave}>
+        <span className="cpd-ico lc-ico" role="img" aria-label={ROTULO_MODALIDAD[clave] ?? 'Pedido'} title={ROTULO_MODALIDAD[clave] ?? 'Pedido'} data-testid="cabecera-modalidad">
+          <IconoModalidad modalidad={clave} tamano={26} />
+        </span>
+        <div className="lc-id-txt">
+          <div className="lc-l1">
+            {p.numero_dia != null ? (
+              <span className="lc-num" data-testid="correlativo" title="Número del día en cocina">#{p.numero_dia}</span>
+            ) : (
+              <span className="lc-num lc-num--sin" data-testid="sin-correlativo" title="Aún sin número del día: se asigna cuando el pedido entra a cocina">—</span>
+            )}
+            <span className="lc-nombre" data-testid="comanda-cliente" title={p.cliente_nombre?.trim() || 'Cliente'}>{p.cliente_nombre?.trim() || 'Cliente'}</span>
+          </div>
+          <div className="lc-l2">
+            <span className="cpd-cod" data-testid="comanda-codigo">{p.codigo}</span>
+            <span className="lc-meta">{fechaSiNoEsHoy(p.creado_en) ? `${fechaSiNoEsHoy(p.creado_en)} · ` : ''}{aHora(p.creado_en)}{quien ? ` · ${quien}` : ''} · {MOD[clave]}</span>
+            {clave === 'MESA' && p.mesa_nombre && (
+              <span className="lc-mesa" data-testid="comanda-mesa" role="img" aria-label={mesaTexto(p.mesa_nombre)}><span aria-hidden="true">🍽️ {mesaTexto(p.mesa_nombre)}</span></span>
+            )}
+          </div>
+        </div>
       </div>
 
       <div className="lc-estado">
         <span className="lc-chip" data-testid="lista-estado" style={{ background: v.bg, color: v.fg, border: v.clave === 'anulado' ? '1.5px solid var(--cp-rust, #B2500F)' : undefined }}>{v.l}</span>
+        <PastillaEspera creadoEn={p.creado_en} programadoPara={p.programado_para} cerrado={cerrado || p.estado === 'PROGRAMADO'} />
       </div>
 
       <div className="lc-total">

@@ -164,14 +164,10 @@ const tarjeta = (p: Partial<Pedido>) =>
   );
 
 describe('para llevar en Caja', () => {
-  it('pedido de mesa con mezcla: la tarjeta no muestra chip por producto; marca 🥡 en la línea y resumen', () => {
+  it('pedido de mesa con mezcla: chip por producto y resumen en la cabecera', () => {
     tarjeta({});
-    expect(screen.queryByTestId('chip-para-llevar')).toBeNull();
-    const [carrot, latte] = screen.getAllByTestId('producto-tarjeta');
-    expect(carrot).toHaveTextContent('2× Carrot cake');
-    expect(carrot).toHaveTextContent('🥡');
-    expect(latte).toHaveTextContent('4× Latte');
-    expect(latte).not.toHaveTextContent('🥡');
+    const chips = screen.getAllByTestId('chip-para-llevar');
+    expect(chips).toHaveLength(1);
     expect(screen.getByTestId('resumen-para-llevar')).toHaveTextContent('2 para llevar · 4 aquí');
   });
 
