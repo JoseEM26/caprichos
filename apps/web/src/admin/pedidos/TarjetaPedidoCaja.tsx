@@ -14,11 +14,11 @@ import { EtiquetaCajaCerrada } from './BannerCajaCerrada';
 import { esCerrado, estadoVisual } from './estadosCaja';
 import type { AccionCaja } from './accionesCaja';
 import { ReimprimirPedido } from './ReimprimirPedido';
-import { itemsCaja, textoDetalle, MAX_PRODUCTOS_TARJETA, type ItemCaja } from './detalleCaja';
+import { itemsCaja, type ItemCaja } from './detalleCaja';
 import { AccionesComerLocal } from '../salon/componentes/AccionesComerLocal';
 import { BloqueEncargoTarjeta, ChipProgramado } from './ProgramadoInfo';
 import { esCargoLibre } from './ModalCargoLibre';
-import { ChipParaLlevar, ResumenParaLlevar, modalidadPermiteParaLlevar } from './paraLlevar';
+import { ResumenParaLlevar, modalidadPermiteParaLlevar } from './paraLlevar';
 import { EtiquetaEsperaPagoEnLinea, TITULO_ESPERA_PAGO_EN_LINEA, esperaPagoEnLinea } from './EsperaPagoEnLinea';
 import { MotivoAnulacion } from './MotivoAnulacion';
 
@@ -48,20 +48,19 @@ function chipPago(o: Pedido): { texto: string; clase: string; espera?: boolean }
   return { texto: 'Por cobrar', clase: 'pend' };
 }
 
+/** Una línea por producto (cantidad y nombre): el detalle completo (tamaño, opciones, partes del combo, notas) va en «Ver detalle». */
 function ProductoTarjeta({ it }: { it: ItemCaja }) {
-  const texto = textoDetalle(it);
+  const marcas = [it.partes.length > 0 ? 'combo' : '', it.nota ? '📝' : '', it.paraLlevar ? '🥡' : ''].filter(Boolean);
   return (
-    <span className="cj2-prod" data-testid="producto-tarjeta">
+    <span className="cj2-prod cj2-prod--linea" data-testid="producto-tarjeta" title={it.nombre}>
       <span className="cj2-prod-nombre">{it.cantidad}× {it.nombre}</span>
-      {texto && <span className="cj2-prod-det" data-testid="producto-detalle">{texto}</span>}
-      {it.paraLlevar && <ChipParaLlevar compacto />}
-      {it.nota && <span className="cj2-prod-nota">Nota: {it.nota}</span>}
-      {it.partes.map((p) => (
-        <span key={p.id} className="cj2-prod-parte" data-testid="producto-parte">→ {p.nombre}{textoDetalle(p) ? ` · ${textoDetalle(p)}` : ''}</span>
-      ))}
+      {marcas.length > 0 && <span className="cj2-prod-marcas" aria-hidden="true"> {marcas.join(' ')}</span>}
     </span>
   );
 }
+
+/** Cuántas líneas de producto caben en la tarjeta; el resto se ve en «Ver detalle». */
+const MAX_LINEAS_TARJETA = 3;
 
 export interface TarjetaPedidoCajaProps {
   pedido: Pedido;
@@ -154,10 +153,10 @@ export const TarjetaPedidoCaja = memo(function TarjetaPedidoCaja({
 
         <span className="cj2-prods" data-testid="productos-tarjeta">
           {items.length === 0 && !hayEncargo && <span className="cj2-prod-nombre">1 producto</span>}
-          {items.slice(0, MAX_PRODUCTOS_TARJETA).map((it) => (
+          {items.slice(0, MAX_LINEAS_TARJETA).map((it) => (
             <ProductoTarjeta key={it.id} it={it} />
           ))}
-          {items.length > MAX_PRODUCTOS_TARJETA && <span className="cj2-mas">+{items.length - MAX_PRODUCTOS_TARJETA} más · Ver detalle</span>}
+          {items.length > MAX_LINEAS_TARJETA && <span className="cj2-mas">+{items.length - MAX_LINEAS_TARJETA} más · Ver detalle</span>}
         </span>
 
         {(cajaCerradaEspera || o.pedido_origen || o.cobroMozo || o.ubicacion_editada_en || cambioCobroPendiente) && (
@@ -181,14 +180,14 @@ export const TarjetaPedidoCaja = memo(function TarjetaPedidoCaja({
         </span>
       </button>
       <ReimprimirPedido pedido={o} variante="tarjeta" />
-      {alVerDetalle && (
-        <div className="cj2-ver-detalle">
-          <button type="button" aria-label={`Ver detalle de la venta (${o.codigo})`} onClick={() => alVerDetalle(o)}>Ver detalle</button>
-        </div>
-      )}
-      {puedeCambiarPago && (
-        <div style={{ padding: '0 10px 6px' }}>
-          <BotonCambiarPago permitido pedido={o} variante="tarjeta" />
+      {(alVerDetalle || puedeCambiarPago) && (
+        <div className="cj2-sec-acciones">
+          {alVerDetalle && (
+            <div className="cj2-ver-detalle">
+              <button type="button" aria-label={`Ver detalle de la venta (${o.codigo})`} onClick={() => alVerDetalle(o)}>Ver detalle</button>
+            </div>
+          )}
+          {puedeCambiarPago && <BotonCambiarPago permitido pedido={o} variante="tarjeta" />}
         </div>
       )}
       {accion ? (

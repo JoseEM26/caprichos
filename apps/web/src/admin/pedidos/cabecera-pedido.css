@@ -1,8 +1,8 @@
 /* Cabecera común de pedido: ícono de modalidad · correlativo grande · nombre · código chico. Compacta por defecto. */
 .cpd { display: flex; flex-direction: column; gap: 4px; font-family: Montserrat, system-ui, sans-serif; color: var(--cp-navy, #0B2C3E); }
-.cpd-fila { display: grid; grid-template-columns: 46px 1fr auto; gap: 8px; align-items: center; }
+.cpd-fila { display: grid; grid-template-columns: 50px 1fr auto; gap: 8px; align-items: center; }
 .cpd-ico {
-  width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: #fff;
+  width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; color: #fff;
   border: 2px solid rgba(255, 255, 255, 0.6); box-shadow: 0 2px 6px rgba(11, 44, 62, 0.25); flex: none;
 }
 .cpd[data-modalidad='MESA'] .cpd-ico, .cpd[data-modalidad='LOCAL'] .cpd-ico { background: var(--cp-navy, #0B2C3E); }
@@ -11,7 +11,8 @@
 .cpd[data-modalidad='COMER_LOCAL'] .cpd-ico { background: #2F7A45; }
 .cpd-centro { display: flex; flex-direction: column; align-items: center; min-width: 0; line-height: 1; }
 .cpd-num { font-weight: 900; font-size: 36px; letter-spacing: -0.02em; }
-.cpd-num--cod { font-size: 18px; letter-spacing: 0; overflow-wrap: anywhere; text-align: center; }
+.cpd-num--sin { color: var(--cp-line, #E3D6C6); font-weight: 700; }
+.cpd-ico svg { width: 58%; height: 58%; }
 .cpd-fecha { font-size: 11px; font-weight: 800; color: var(--cp-soft, #2C4C5D); margin-top: 2px; }
 .cpd-der { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .cpd-cod { font-size: 9px; font-weight: 700; color: var(--cp-soft, #2C4C5D); letter-spacing: 0.03em; }

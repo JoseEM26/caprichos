@@ -31,8 +31,8 @@ export interface CabeceraPedidoProps {
 /**
  * Cabecera común de un pedido (cocina, despacho, historial y caja): primero la modalidad como ícono circular
  * (salón, para llevar, delivery, comer aquí) para identificarla sin leer; al centro el correlativo del día en
- * grande; debajo el nombre del cliente; en la esquina, el código del pedido chico. Si no hay nombre, se dice
- * «Sin nombre»; si no hay correlativo, el código ocupa el centro.
+ * grande; debajo el nombre del cliente; en la esquina, el código del pedido, siempre chico. Si no hay nombre, se dice
+ * «Sin nombre»; si aún no hay correlativo (el pedido no entró a cocina), el centro muestra «—».
  */
 export function CabeceraPedido({ modalidad, numeroDia, nombre, codigo, mesa, enEsperaMesa, extraDe, derecha, fecha, sinNombre }: CabeceraPedidoProps) {
   const clave = claveModalidad(modalidad);
@@ -51,18 +51,16 @@ export function CabeceraPedido({ modalidad, numeroDia, nombre, codigo, mesa, enE
               #{numeroDia}
             </span>
           ) : (
-            <span className="cpd-num cpd-num--cod" data-testid="comanda-codigo">
-              {codigo}
+            <span className="cpd-num cpd-num--sin" data-testid="sin-correlativo" title="Aún sin número del día: se asigna cuando el pedido entra a cocina">
+              —
             </span>
           )}
           {fecha && <span className="cpd-fecha">{fecha}</span>}
         </span>
         <span className="cpd-der">
-          {tieneNumero && (
-            <span className="cpd-cod" data-testid="comanda-codigo">
-              {codigo}
-            </span>
-          )}
+          <span className="cpd-cod" data-testid="comanda-codigo">
+            {codigo}
+          </span>
           {derecha}
         </span>
       </div>

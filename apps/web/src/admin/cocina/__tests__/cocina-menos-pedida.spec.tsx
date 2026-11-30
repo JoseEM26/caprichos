@@ -61,16 +61,20 @@ describe('Ficha de cocina: nombre del cliente y código', () => {
     expect(nombre).toHaveClass('cpd-nombre');
     const codigo = screen.getByTestId('comanda-codigo');
     expect(codigo).toHaveTextContent('CP-0007');
-    // sin correlativo del día, el código ocupa el centro de la cabecera
-    expect(codigo).toHaveClass('cpd-num--cod');
+    // el código va chico en la esquina
+    expect(codigo).toHaveClass('cpd-cod');
+    // sin correlativo del día, el centro muestra «—»
+    expect(screen.getByTestId('sin-correlativo')).toHaveTextContent('—');
+    expect(screen.queryByTestId('correlativo')).toBeNull();
   });
 
-  it('sin nombre, la cabecera dice «Sin nombre» y el código va grande como antes', () => {
+  it('sin nombre, la cabecera dice «Sin nombre» y el código sigue chico', () => {
     render(<ComandaTarjeta comanda={base} soloLectura />);
     expect(screen.getByTestId('comanda-cliente')).toHaveTextContent('Sin nombre');
     const codigo = screen.getByTestId('comanda-codigo');
     expect(codigo).toHaveTextContent('CP-0007');
-    expect(codigo).toHaveClass('cpd-num--cod');
+    expect(codigo).toHaveClass('cpd-cod');
+    expect(screen.getByTestId('sin-correlativo')).toHaveTextContent('—');
   });
 });
 

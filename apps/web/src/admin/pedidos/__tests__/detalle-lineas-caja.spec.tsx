@@ -23,36 +23,57 @@ const tarjeta = (lineas: LineaPedido[]) =>
   render(<TarjetaPedidoCaja pedido={pedido(lineas)} seleccionado={false} resaltado={false} cajaCerradaEspera={false} cambioCobroPendiente={false} alSeleccionar={vi.fn()} ahora={Date.parse('2026-11-07T15:12:00Z')} />);
 
 describe('detalle de líneas en Caja', () => {
-  it('bebida: tamaño, leche, azúcar y para quién en una línea; cantidad con el nombre', () => {
+  it('tarjeta: bebida muestra solo «1× FRAPPE OREO», sin tamaño, opciones ni personas', () => {
     tarjeta([bebida]);
     expect(screen.getByText('1× FRAPPE OREO')).toBeInTheDocument();
-    expect(screen.getByTestId('producto-detalle')).toHaveTextContent('Grande 16 oz · Leche entera · Azúcar · Para Luis');
+    expect(screen.queryByTestId('producto-detalle')).toBeNull();
+    expect(screen.queryByText(/Grande 16 oz|Leche entera|Para Luis/)).toBeNull();
   });
 
-  it('donas con sabores y cantidades', () => {
+  it('texto de detalle: bebida con tamaño, leche, azúcar y para quién en una línea', () => {
+    const [it] = itemsCaja([bebida]);
+    expect(textoDetalle(it)).toBe('Grande 16 oz · Leche entera · Azúcar · Para Luis');
+  });
+
+  it('tarjeta: donas muestran solo la línea; el detalle de sabores sale de textoDetalle', () => {
     tarjeta([donas]);
-    expect(screen.getByTestId('producto-detalle')).toHaveTextContent('1 Fresa · 1 Manjar');
+    expect(screen.getByText('2× Dona')).toBeInTheDocument();
+    expect(screen.queryByText(/Fresa/)).toBeNull();
+    expect(textoDetalle(itemsCaja([donas])[0])).toBe('1 Fresa · 1 Manjar');
   });
 
-  it('combo: las partes salen con su detalle y no como productos aparte', () => {
+  it('tarjeta: combo es una sola línea con marca «combo», sin partes', () => {
     tarjeta([combo, hijaBebida, hijaDonas]);
-    expect(screen.getAllByTestId('producto-tarjeta')).toHaveLength(1);
-    const partes = screen.getAllByTestId('producto-parte').map((e) => e.textContent);
-    expect(partes).toEqual(['→ Frappe Oreo · Regular 12 oz · Leche entera', '→ Donas · 1 Fresa · 1 Manjar']);
+    const lineas = screen.getAllByTestId('producto-tarjeta');
+    expect(lineas).toHaveLength(1);
+    expect(lineas[0]).toHaveTextContent('1× DÚO COMPARTIR');
+    expect(lineas[0]).toHaveTextContent('combo');
+    expect(screen.queryAllByTestId('producto-parte')).toHaveLength(0);
+    expect(screen.queryByText(/→/)).toBeNull();
   });
 
-  it('línea con nota y línea sin detalle (sin huecos ni undefined)', () => {
+  it('lógica de combo: las partes cuelgan de su madre con su nombre y detalle', () => {
+    const [it] = itemsCaja([combo, hijaBebida, hijaDonas]);
+    expect(it.partes.map((p) => p.nombre)).toEqual(['Frappe Oreo', 'Donas']);
+    expect(it.partes.map((p) => textoDetalle(p))).toEqual(['Regular 12 oz · Leche entera', '1 Fresa · 1 Manjar']);
+  });
+
+  it('tarjeta: línea con nota muestra 📝 y no el texto de la nota; la línea sin detalle no tiene huecos', () => {
     const { container } = tarjeta([bebida, simple]);
-    expect(screen.getByText('Nota: sin hielo')).toBeInTheDocument();
-    expect(screen.getAllByTestId('producto-detalle')).toHaveLength(1);
+    const lineas = screen.getAllByTestId('producto-tarjeta');
+    expect(lineas).toHaveLength(2);
+    expect(lineas[0]).toHaveTextContent('📝');
+    expect(screen.queryByText(/Nota:/)).toBeNull();
+    expect(screen.queryByText(/sin hielo/)).toBeNull();
     expect(container.textContent).not.toMatch(/undefined|null/);
+    expect(itemsCaja([bebida])[0].nota).toBe('sin hielo');
   });
 
-  it('límite: 4 visibles y «+N más»', () => {
+  it('límite: 3 líneas visibles y «+N más · Ver detalle»', () => {
     const l = [1, 2, 3, 4, 5, 6].map((i) => ({ id: `x${i}`, cantidad: 1, nombre: `P${i}` }) as unknown as LineaPedido);
     tarjeta(l);
-    expect(screen.getAllByTestId('producto-tarjeta')).toHaveLength(4);
-    expect(screen.getByText(/\+2 más/)).toBeInTheDocument();
+    expect(screen.getAllByTestId('producto-tarjeta')).toHaveLength(3);
+    expect(screen.getByText('+3 más · Ver detalle')).toBeInTheDocument();
   });
 
   it('capa Productos: detalle completo, sabores, nota y partes anidadas', () => {
