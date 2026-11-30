@@ -56,6 +56,7 @@ on:
           - clonar-prod-a-demo
           - consultar-pedido
           - exportar-chats
+          - exportar-bd-cifrada
           - programar-respaldos
           - importar-datos-produccion
           - importar-personal
@@ -90,7 +91,7 @@ on:
         default: true
         type: boolean
       codigo_pedido:
-        description: 'Solo consultar-pedido: código del pedido, p. ej. CP-W014'
+        description: 'Solo consultar-pedido: código del pedido, p. ej. CP-W014. En exportar-bd-cifrada: la clave PUBLICA GPG en base64'
         required: false
         type: string
       dominio_adicional:
@@ -277,6 +278,21 @@ jobs:
             # Solo lectura; sale cifrado con el secreto CHATS_CLAVE. Prod desde main con PRODUCCION; demo desde preprod o main
             if ! { [ "$IN_AMBIENTE" = "demo" ]; } && ! { [ "$IN_AMBIENTE" = "prod" ] && [ "$REF_NAME" = "main" ] && [ "$IN_CONFIRMACION" = "PRODUCCION" ]; }; then
               echo "::error::exportar-chats: prod desde main con confirmacion PRODUCCION."
+              exit 1
+            fi
+            echo "ambiente=${IN_AMBIENTE}" >> "$GITHUB_OUTPUT"
+            echo "accion=${ACCION}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$EVENTO" = "workflow_dispatch" ] && [ "$IN_ACCION" = "exportar-bd-cifrada" ]; then
+            ACCION="exportar-bd-cifrada"
+            # Solo lectura de un respaldo ya existente; sale cifrado con la clave publica del solicitante
+            if [ "$IN_AMBIENTE" != "demo" ] || [ "$REF_NAME" != "preprod" ]; then
+              echo "::error::exportar-bd-cifrada se lanza con ambiente demo desde la rama preprod."
+              exit 1
+            fi
+            if [ "$IN_CONFIRMACION" != "EXPORTAR BASE" ]; then
+              echo "::error::Escriba exactamente 'EXPORTAR BASE' en confirmacion."
               exit 1
             fi
             echo "ambiente=${IN_AMBIENTE}" >> "$GITHUB_OUTPUT"
@@ -2337,6 +2353,66 @@ jobs:
       - name: Borrar la llave del ejecutor
         if: always()
         run: rm -f ~/.ssh/deploy_key chats.jsonl.gz.enc
+
+  # Entrega el ultimo respaldo nocturno de PRODUCCION cifrado con una clave publica GPG (solo lo abre su dueño).
+  # El volcado viaja del VPS al ejecutor por una tuberia y se cifra al vuelo: nunca se escribe en claro ni se imprime.
+  exportar-bd-cifrada:
+    name: Exportar respaldo de produccion (cifrado)
+    needs: validar-y-determinar
+    if: needs.validar-y-determinar.outputs.accion == 'exportar-bd-cifrada'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: demo
+    concurrency:
+      group: exportar-bd-cifrada
+      cancel-in-progress: false
+    steps:
+      - name: Configurar llave y huella SSH
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+        run: |
+          for v in SSH_KEY SSH_HOST SSH_KNOWN_HOSTS; do
+            if [ -z "${!v}" ]; then echo "::error::Falta el secreto $v."; exit 1; fi
+          done
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts && chmod 644 ~/.ssh/known_hosts
+
+      - name: Cifrar el ultimo respaldo de produccion (no se imprime el contenido)
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          CLAVE_PUBLICA_B64: ${{ github.event.inputs.codigo_pedido }}
+        run: |
+          set -eo pipefail
+          [ -n "$CLAVE_PUBLICA_B64" ] || { echo "::error::Falta la clave PUBLICA GPG en base64 (se pasa en el campo codigo_pedido)."; exit 1; }
+          export GNUPGHOME="$(mktemp -d)"; chmod 700 "$GNUPGHOME"
+          printf '%s' "$CLAVE_PUBLICA_B64" | base64 -d | gpg --batch --import 2>/dev/null
+          FPR=$(gpg --batch --list-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')
+          [ -n "$FPR" ] || { echo "::error::La clave publica no es valida."; exit 1; }
+          if gpg --batch --list-secret-keys --with-colons | grep -q '^sec'; then echo "::error::Eso era una clave PRIVADA. Abortado."; exit 1; fi
+          SSH="ssh -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes ${SSH_USER:-deploy}@${SSH_HOST}"
+          DUMP=$($SSH 'ls -1t /opt/caprichos/respaldos/prod/db_prod_*.sql.gz 2>/dev/null | head -1')
+          [ -n "$DUMP" ] || { echo "::error::No hay respaldos de produccion."; exit 1; }
+          EDAD_H=$($SSH "echo \$(( ( \$(date +%s) - \$(stat -c %Y '$DUMP') ) / 3600 ))")
+          echo "Respaldo: $(basename "$DUMP") · hace ${EDAD_H} h"
+          [ "$EDAD_H" -le 48 ] || { echo "::error::El respaldo tiene mas de 48 horas."; exit 1; }
+          $SSH "cat '$DUMP'" | gpg --batch --yes --trust-model always --recipient "$FPR" --encrypt --output bd-prod.sql.gz.gpg
+          echo "Tamaño cifrado: $(stat -c %s bd-prod.sql.gz.gpg) bytes"
+
+      - name: Guardar el archivo cifrado (1 día)
+        uses: actions/upload-artifact@v4
+        with:
+          name: bd-prod-cifrada
+          path: bd-prod.sql.gz.gpg
+          retention-days: 1
+
+      - name: Borrar la llave del ejecutor y el archivo
+        if: always()
+        run: rm -f ~/.ssh/deploy_key bd-prod.sql.gz.gpg
 
   # Consumo del VPS y estado de respaldos. Solo lectura.
   ver-estado-servidor:
