@@ -56,29 +56,28 @@ describe('Cuadrícula por ancho', () => {
 });
 
 describe('Paginación en pantallas grandes', () => {
-  it('1920: 18 por página, columnas en la cuadrícula y rango correcto', async () => {
+  // Las tarjetas van siempre al 70 % de zoom: el ancho útil cuenta como w/0,7 (1920 px → 7 columnas, 21 por página)
+  it('1920 (zoom 70 %): 21 por página, columnas en la cuadrícula y rango correcto', async () => {
     ancho(1920);
     montar(Array.from({ length: 40 }, (_, i) => ped(i + 1)));
-    expect(await screen.findByTestId('rango-pagina')).toHaveTextContent('1–18 de 40');
+    expect(await screen.findByTestId('rango-pagina')).toHaveTextContent('1–21 de 40');
     const grid = document.querySelector('.cj2-cuadricula') as HTMLElement;
-    expect(grid.style.getPropertyValue('--cj2-cols')).toBe('6');
-    expect(grid.children).toHaveLength(18);
+    expect(grid.style.getPropertyValue('--cj2-cols')).toBe('7');
+    expect(grid.children).toHaveLength(21);
     fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
-    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('19–36 de 40');
-    fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
-    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('37–40 de 40');
+    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('22–40 de 40');
   });
 
   it('con 5 o más páginas hay Primera, Última y salto directo', async () => {
     ancho(1366);
-    montar(Array.from({ length: 70 }, (_, i) => ped(i + 1)));
+    montar(Array.from({ length: 100 }, (_, i) => ped(i + 1)));
     await screen.findByTestId('rango-pagina');
     fireEvent.click(screen.getByRole('button', { name: 'Última página' }));
-    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('61–70 de 70');
+    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('91–100 de 100');
     fireEvent.click(screen.getByRole('button', { name: 'Primera página' }));
-    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('1–12 de 70');
+    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('1–18 de 100');
     fireEvent.change(screen.getByRole('combobox', { name: 'Ir a la página' }), { target: { value: '3' } });
-    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('25–36 de 70');
+    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('37–54 de 100');
   });
 
   it('menos de 5 páginas: sin Primera/Última', async () => {
@@ -94,10 +93,10 @@ describe('Paginación en pantallas grandes', () => {
     montar(Array.from({ length: 30 }, (_, i) => ped(i + 1)));
     await screen.findByTestId('rango-pagina');
     fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
-    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('13–24 de 30');
+    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('19–30 de 30');
     await act(async () => { manejadores['pedido:estado']?.({ id: '14', estado: 'LISTO' }); });
     await waitFor(() => expect(pedidosApi.obtenerPorId).toHaveBeenCalled());
-    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('13–24 de 30');
+    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('19–30 de 30');
   });
 
   it('al agrandar la ventana la página se reajusta y el contador coincide', async () => {
@@ -105,8 +104,7 @@ describe('Paginación en pantallas grandes', () => {
     montar(Array.from({ length: 30 }, (_, i) => ped(i + 1)));
     await screen.findByTestId('rango-pagina');
     fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
-    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('25–30 de 30');
+    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('19–30 de 30');
     ancho(2560);
     await act(async () => { window.dispatchEvent(new Event('resize')); });
     expect(screen.getByTestId('rango-pagina')).toHaveTextContent('22–30 de 30');
