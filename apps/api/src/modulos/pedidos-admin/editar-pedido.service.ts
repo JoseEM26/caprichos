@@ -472,7 +472,7 @@ export class EditarPedidoService {
 
       const ofertaId = desglose.ofertaId
         ? BigInt(desglose.ofertaId)
-        : ([...mantenidas.values()].find((f) => f.oferta_id)?.oferta_id ?? lineasNuevas.find((l) => l.ofertaId)?.ofertaId ?? null);
+        : ([...mantenidas.values()].find((f) => f.oferta_id && (f.lineasComboHijas?.length ?? 0) > 0)?.oferta_id ?? lineasNuevas.find((l) => l.ofertaId)?.ofertaId ?? null);
       const actualizado = await tx.pedido.update({
         where: { id },
         data: {

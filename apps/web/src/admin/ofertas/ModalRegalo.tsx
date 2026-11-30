@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import { CampoFotoOferta } from './CampoFotoOferta';
 import { ModalConPestanas } from '../../comun/ModalConPestanas';
 import { AvisoErrorOferta, ConfirmarSalir, PieOferta, primeraConError, useCambiosSinGuardar, useCierreConConfirmacion } from './modalOfertaComun';
-import { OfertaItem } from './ofertasApi';
+import { OfertaItem, TamanoProductoItem } from './ofertasApi';
 import { unirLista } from './regaloTextos';
 import { CanalesEstado, ERROR_SIN_CANALES, SelectorCanales, SelectorVisibleCarta, canalesDesdeEstado, canalesPorDefecto, errorModalidades, estadoDesdeOferta, modalidadesDesdeEstado } from './canalesPromo';
 
@@ -21,7 +22,7 @@ type Alcance = 'PRODUCTO' | 'CATEGORIAS' | 'SOLO_MONTO';
 interface ModalRegaloProps {
   abierto: boolean;
   ofertaAEditar?: OfertaItem | null;
-  productosDisponibles?: Array<{ id: string; nombre: string }>;
+  productosDisponibles?: Array<{ id: string; nombre: string; tamanos?: TamanoProductoItem[] }>;
   categorias?: Array<{ id: string; nombre: string }>;
   onCerrar: () => void;
   onGuardar: (datos: any) => Promise<void>;
@@ -37,6 +38,10 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
   const [nombre, setNombre] = useState('');
   const [alcance, setAlcance] = useState<Alcance>('PRODUCTO');
   const [productoId, setProductoId] = useState('');
+  // Presentación que hay que comprar (valor de tamaño); vacío = cualquiera
+  const [tamanoValorId, setTamanoValorId] = useState('');
+  // Promo independiente: solo se aplica si el cliente la pide desde la carta
+  const [independiente, setIndependiente] = useState(false);
   const [categoriaIds, setCategoriaIds] = useState<string[]>([]);
   const [lleva, setLleva] = useState('');
   const [compraMinima, setCompraMinima] = useState('');
@@ -59,6 +64,8 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
   const [visibleCarta, setVisibleCarta] = useState(true);
   const [mensajeError, setMensajeError] = useState('');
   const [guardando, setGuardando] = useState(false);
+  const [fotoUrl, setFotoUrl] = useState<string | null>(null);
+  const [fotoArchivoId, setFotoArchivoId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!abierto) return;
@@ -71,8 +78,12 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
         ? ofertaAEditar.alcanceCategoriaIds
         : ofertaAEditar.alcanceCategoriaId ? [ofertaAEditar.alcanceCategoriaId] : [];
       setNombre(ofertaAEditar.nombre || '');
+      setFotoUrl(ofertaAEditar.imagenUrl || null);
+      setFotoArchivoId(ofertaAEditar.imagenArchivoId || null);
       setAlcance(ofertaAEditar.alcanceProductoId ? 'PRODUCTO' : cats.length ? 'CATEGORIAS' : 'SOLO_MONTO');
       setProductoId(ofertaAEditar.alcanceProductoId ? String(ofertaAEditar.alcanceProductoId) : '');
+      setTamanoValorId(ofertaAEditar.alcanceTamanoValorId ? String(ofertaAEditar.alcanceTamanoValorId) : '');
+      setIndependiente(ofertaAEditar.independiente === true);
       setCategoriaIds(cats.map(String));
       setLleva(ofertaAEditar.lleva ? String(ofertaAEditar.lleva) : '');
       setCompraMinima(ofertaAEditar.compraMinima ? String(ofertaAEditar.compraMinima) : '');
@@ -95,8 +106,12 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
       setVisibleCarta(ofertaAEditar.visibleCarta !== false);
     } else {
       setNombre('');
+      setFotoUrl(null);
+      setFotoArchivoId(null);
       setAlcance('PRODUCTO');
       setProductoId('');
+      setTamanoValorId('');
+      setIndependiente(false);
       setCategoriaIds([]);
       setLleva('');
       setCompraMinima('');
@@ -133,6 +148,8 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
 
   const errorCuando = (): string | null => {
     if (!nombre.trim()) return 'Escribe el nombre de la promoción, por ejemplo «Regalo por compra de donas».';
+    if (independiente && alcance !== 'PRODUCTO') return 'La promo independiente exige elegir el producto que hay que comprar.';
+    if (tamanoValorId && alcance !== 'PRODUCTO') return 'La presentación solo se puede elegir con un producto.';
     if (alcance === 'SOLO_MONTO') {
       if (!hayMinima || isNaN(minimaNum) || minimaNum <= 0) return 'Pon el monto mínimo de compra en soles (mayor que 0).';
       return null;
@@ -169,7 +186,7 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
     const hay = verErrores && !!erroresPestanas.find((e) => e.id === id)?.error;
     return hay ? { insignia: '!', insigniaError: true } : {};
   };
-  const firma = JSON.stringify([nombre, alcance, productoId, categoriaIds, lleva, compraMinima, incluyeEnvioGratis, regaloIds, regaloCategoriaIds, modoProductos, modoCategorias, regaloCantidad, dias, horaDesde, horaHasta, fechaDesde, fechaHasta, canales, limiteUsos, orden, visibleCarta]);
+  const firma = JSON.stringify([nombre, alcance, productoId, tamanoValorId, independiente, categoriaIds, lleva, compraMinima, incluyeEnvioGratis, regaloIds, regaloCategoriaIds, modoProductos, modoCategorias, regaloCantidad, dias, horaDesde, horaHasta, fechaDesde, fechaHasta, canales, limiteUsos, orden, visibleCarta, fotoArchivoId]);
   const sucio = useCambiosSinGuardar(abierto, firma);
   const { cerrar, confirmando, setConfirmando } = useCierreConConfirmacion(sucio, onCerrar);
 
@@ -206,6 +223,8 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
         nombre: nombre.trim(),
         tipo: 'REGALO',
         alcanceProductoId: alcance === 'PRODUCTO' ? productoId : null,
+        alcanceTamanoValorId: alcance === 'PRODUCTO' && tamanoValorId ? tamanoValorId : null,
+        independiente,
         alcanceCategoriaIds: alcance === 'CATEGORIAS' ? categoriaIds : [],
         lleva: alcance === 'SOLO_MONTO' ? null : llevaNum,
         compraMinima: hayMinima ? minimaNum : null,
@@ -229,6 +248,7 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
         orden: parseInt(orden, 10) || 0,
         // La visibilidad en la carta solo se cambia al editar (el alta la deja visible)
         ...(ofertaAEditar ? { visibleCarta } : {}),
+        imagenArchivoId: fotoArchivoId,
       });
       onCerrar();
     } catch (err: any) {
@@ -243,6 +263,14 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
   const input = { minHeight: '44px', padding: '0 10px', borderRadius: '10px', border: '1.5px solid var(--cp-line)', fontSize: '14px' };
   const filtrados = productosDisponibles.filter((p) => p.nombre.toLowerCase().includes(buscarRegalo.trim().toLowerCase()));
   const nombreCategoria = (id: string) => categorias.find((c) => String(c.id) === id)?.nombre ?? id;
+  // Presentaciones del producto elegido (solo las que tienen valor de tamaño, que es lo que se guarda)
+  const productoElegido = productosDisponibles.find((p) => String(p.id) === productoId);
+  const tamanosProducto = alcance === 'PRODUCTO' ? (productoElegido?.tamanos ?? []).filter((t) => t.valorId) : [];
+  const tamanoElegido = tamanosProducto.find((t) => t.valorId === tamanoValorId);
+  const textoPresentacion = (t: TamanoProductoItem) => {
+    const precio = t.precio != null && !isNaN(Number(t.precio)) ? ` · S/ ${Number(t.precio).toFixed(2)}` : '';
+    return `${t.nombre} · ${t.unidades ?? 1} × ${productoElegido?.nombre ?? 'producto'}${precio}`;
+  };
   const elegidosTxt = unirLista([...prodsElegidos.map(nombreDe), ...catsElegidas.map((id) => `categoría ${nombreCategoria(id)}`)]);
 
   return (
@@ -264,6 +292,7 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
               Nombre de la promoción
               <input value={nombre} onChange={(e) => setNombre(e.target.value)} style={input} maxLength={120} placeholder="Regalo por compra de donas" />
             </label>
+            <CampoFotoOferta url={fotoUrl} alCambiar={(u, id) => { setFotoUrl(u); setFotoArchivoId(id); }} letra="🎁" />
 
             <div style={campo}>
               ¿Qué compra el cliente?
@@ -277,7 +306,10 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
                     key={valor}
                     type="button"
                     aria-pressed={alcance === valor}
-                    onClick={() => setAlcance(valor)}
+                    onClick={() => {
+                      setAlcance(valor);
+                      if (valor !== 'PRODUCTO') setTamanoValorId('');
+                    }}
                     style={{
                       minHeight: '44px',
                       borderRadius: '9999px',
@@ -298,10 +330,22 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
             {alcance === 'PRODUCTO' && (
               <label style={campo}>
                 Producto que hay que comprar
-                <select value={productoId} onChange={(e) => setProductoId(e.target.value)} style={input}>
+                <select value={productoId} onChange={(e) => { setProductoId(e.target.value); setTamanoValorId(''); }} style={input}>
                   <option value="">Elige un producto</option>
                   {productosDisponibles.map((p) => (
                     <option key={p.id} value={p.id}>{p.nombre}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {tamanosProducto.length > 0 && (
+              <label style={campo}>
+                Presentación que hay que comprar
+                <select value={tamanoValorId} onChange={(e) => setTamanoValorId(e.target.value)} style={input}>
+                  <option value="">Cualquier presentación</option>
+                  {tamanosProducto.map((t) => (
+                    <option key={t.valorId} value={t.valorId}>{textoPresentacion(t)}</option>
                   ))}
                 </select>
               </label>
@@ -323,9 +367,14 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
 
             {alcance !== 'SOLO_MONTO' && (
               <label style={campo}>
-                Cuántas unidades (mínimo 1)
+                {tamanoElegido ? 'Cuántas presentaciones (ej. 1 media docena)' : 'Cuántas unidades (mínimo 1)'}
                 <input inputMode="numeric" value={lleva} onChange={(e) => setLleva(e.target.value)} style={input} placeholder="Ej. 6" />
               </label>
+            )}
+            {tamanosProducto.length > 0 && (
+              <div style={{ fontSize: '12px', color: 'var(--cp-soft)' }}>
+                Ojo: 6 donas sueltas y 1 media docena no son lo mismo: elige la presentación exacta.
+              </div>
             )}
 
             <label style={campo}>
@@ -339,6 +388,14 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
             </label>
             <div style={{ fontSize: '12px', color: 'var(--cp-soft)' }}>
               Si el pedido cumple la promo y es delivery, el envío sale gratis. Con unidades y compra mínima, cumple cualquiera de las dos.
+            </div>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 700, minHeight: '44px' }}>
+              <input type="checkbox" checked={independiente} onChange={(e) => setIndependiente(e.target.checked)} />
+              Promo independiente (el cliente debe pedirla desde la carta)
+            </label>
+            <div style={{ fontSize: '12px', color: 'var(--cp-soft)' }}>
+              Si está activa, el regalo y el delivery gratis solo se dan cuando el cliente toca esta promo en la carta; no se aplican solos porque el carrito tenga lo mismo. Exige elegir un producto.
             </div>
             </>
           ) },

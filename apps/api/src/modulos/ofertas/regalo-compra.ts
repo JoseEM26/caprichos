@@ -1,10 +1,16 @@
+import { BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../comun/prisma/prisma.service';
 import { categoriasAlcance, estaVigente } from './ofertas.util';
 
-/** Línea de la compra que cuenta para la condición (las cortesías ya vienen fuera). */
+/**
+ * Línea de la compra que cuenta para la condición (las cortesías ya vienen fuera).
+ * `cantidad` son presentaciones (1 «Media docena», 6 «Unidad»). `ofertaId` es la promo que el cliente marca en la línea.
+ */
 export interface LineaCompraRegalo {
   productoId: string | number | bigint;
   categoriaId?: string | number | bigint | null;
+  tamanoValorId?: string | number | bigint | null;
+  ofertaId?: string | number | bigint | null;
   cantidad: number;
   subtotal: number;
 }
@@ -19,27 +25,74 @@ export interface ContextoRegalo {
 
 /** Campos de la oferta que la condición necesita (fila de Prisma). */
 export interface OfertaCondicion {
+  id?: bigint;
   lleva: number | null;
   compra_minima: unknown;
   alcance_producto_id: bigint | null;
   alcance_categoria_ids?: bigint[] | null;
   alcance_categoria_id?: bigint | null;
+  alcance_tamano_valor_id?: bigint | null;
+  independiente?: boolean;
+}
+
+/** ¿La línea es de lo que alcanza la promo (producto o categoría, y tamaño si lo exige)? Sin alcance, cualquier línea. */
+function aplicaLinea(o: OfertaCondicion, l: LineaCompraRegalo): boolean {
+  const producto = o.alcance_producto_id != null ? String(o.alcance_producto_id) : null;
+  const categorias = categoriasAlcance(o).map(String);
+  if (producto === null && categorias.length === 0) return true;
+  const coincide = (producto !== null && String(l.productoId) === producto) || (l.categoriaId != null && categorias.includes(String(l.categoriaId)));
+  const tamanoOk = o.alcance_tamano_valor_id == null || String(l.tamanoValorId ?? '') === String(o.alcance_tamano_valor_id);
+  return coincide && tamanoOk;
 }
 
 /**
- * ¿La compra cumple la condición? Por cantidad: unidades de lo que alcanza el producto o las categorías
- * (sin alcance cuenta toda la carta). Por monto: subtotal mayor o igual a la compra mínima. Basta una.
+ * ¿La compra cumple la condición? Por cantidad: presentaciones de lo que alcanza la promo (con su tamaño si lo exige).
+ * Por monto: subtotal mayor o igual a la compra mínima. Basta una.
+ * Independiente: solo cuenta la línea marcada con su ofertaId (cantidad mínima y compra mínima si las tiene).
  */
 export function cumpleCondicionRegalo(o: OfertaCondicion, ctx: Pick<ContextoRegalo, 'lineas' | 'subtotal'>): boolean {
-  const producto = o.alcance_producto_id != null ? String(o.alcance_producto_id) : null;
-  const categorias = categoriasAlcance(o).map(String);
-  const sinAlcance = producto === null && categorias.length === 0;
-  const unidades = ctx.lineas
-    .filter((l) => sinAlcance || String(l.productoId) === producto || (l.categoriaId != null && categorias.includes(String(l.categoriaId))))
-    .reduce((suma, l) => suma + l.cantidad, 0);
+  if (o.independiente) {
+    const marcadas = ctx.lineas
+      .filter((l) => l.ofertaId != null && o.id != null && String(l.ofertaId) === String(o.id) && aplicaLinea(o, l))
+      .reduce((suma, l) => suma + l.cantidad, 0);
+    if (marcadas === 0) return false;
+    const okCantidad = o.lleva == null || marcadas >= o.lleva;
+    const okMonto = o.compra_minima == null || ctx.subtotal >= Number(o.compra_minima);
+    return okCantidad && okMonto;
+  }
+  const unidades = ctx.lineas.filter((l) => aplicaLinea(o, l)).reduce((suma, l) => suma + l.cantidad, 0);
   const porCantidad = o.lleva != null && unidades >= o.lleva;
   const porMonto = o.compra_minima != null && ctx.subtotal >= Number(o.compra_minima);
   return porCantidad || porMonto;
+}
+
+/** Fila de oferta REGALO que el cliente marca en una línea (la carta manda su ofertaId). Otro tipo: null. */
+export async function ofertaRegaloMarcada(prisma: PrismaService, ofertaId: string | number | bigint) {
+  const oferta = await prisma.oferta.findUnique({ where: { id: BigInt(ofertaId) } });
+  return oferta?.tipo === 'REGALO' ? oferta : null;
+}
+
+/**
+ * Valida la línea de producto que marca una promo REGALO: vigente (horario, canal, modalidad, usos), el producto
+ * y tamaño que exige y la cantidad de presentaciones (lleva). Lanza un error claro en español si no cumple.
+ */
+export function validarLineaMarcadaRegalo(
+  o: OfertaCondicion & { nombre: string; tipo: string },
+  vigencia: { canal: string; modalidad?: string | null; ahora?: Date } & Record<string, unknown>,
+  l: LineaCompraRegalo,
+): void {
+  if (!estaVigente(o as any, vigencia.canal, vigencia.ahora ?? new Date(), vigencia.modalidad)) {
+    throw new BadRequestException({ codigo: 'PROMO_NO_VIGENTE', mensaje: `La promoción «${o.nombre}» no está vigente para este pedido (horario, canal, modalidad o usos)` });
+  }
+  if (!aplicaLinea(o, l)) {
+    throw new BadRequestException({ codigo: 'PROMO_NO_APLICA', mensaje: `La promoción «${o.nombre}» no aplica a este producto o tamaño` });
+  }
+  if (o.lleva != null && l.cantidad < o.lleva) {
+    throw new BadRequestException({
+      codigo: 'PROMO_CANTIDAD_INSUFICIENTE',
+      mensaje: `La promoción «${o.nombre}» necesita ${o.lleva} de este producto y tamaño (llevas ${l.cantidad})`,
+    });
+  }
 }
 
 /** Promos REGALO vigentes ahora para el canal y la modalidad, con si la compra ya cumple su condición. */
@@ -118,7 +171,11 @@ export async function envioGratisPorOfertasDelPedido(
   prisma: PrismaService,
   pedido: { id: bigint; canal: string; modalidad: string; creado_en: Date },
 ): Promise<boolean> {
-  return envioGratisDeOfertas(prisma, { pedidoLineas: { some: { pedido_id: pedido.id } } }, {
+  // Combo: sus líneas. Regalo: solo si el pedido tiene la línea de regalo (una marca sola no da el envío)
+  return envioGratisDeOfertas(prisma, { OR: [
+    { tipo: 'COMBO', pedidoLineas: { some: { pedido_id: pedido.id } } },
+    { tipo: 'REGALO', pedidoLineas: { some: { pedido_id: pedido.id, es_regalo: true } } },
+  ] }, {
     canal: pedido.canal,
     modalidad: pedido.modalidad,
     ahora: pedido.creado_en,

@@ -310,6 +310,15 @@ export class CrearOfertaDto {
   @IsArray({ message: 'regaloCategoriaIds debe ser un arreglo' })
   regaloCategoriaIds?: (string | number)[];
 
+  /** REGALO: tamaño exigido del producto alcance (id del valor de tamaño; null = cualquiera). Requiere alcanceProductoId */
+  @IsOptional()
+  alcanceTamanoValorId?: string | number | null;
+
+  /** REGALO: si es true, el regalo y el envío solo se dan cuando el cliente pide la promo como línea marcada (ofertaId) */
+  @IsOptional()
+  @IsBoolean({ message: 'independiente debe ser verdadero o falso' })
+  independiente?: boolean;
+
   /** REGALO: unidades que se regalan (por defecto 1) */
   @IsOptional()
   @IsInt({ message: 'regaloCantidad debe ser un entero' })

@@ -1947,6 +1947,10 @@ model Oferta {
   regalo_categoria_ids BigInt[]       @default([])
   // COMBO o REGALO: con delivery, el envío del pedido queda en S/ 0
   incluye_envio_gratis Boolean        @default(false)
+  // REGALO: tamaño exigido del producto alcance_producto_id (id de ListaValor, como producto_tamano.tamano_valor_id). Null = cualquier tamaño
+  alcance_tamano_valor_id BigInt?
+  // REGALO: promo que solo vale si el cliente la pide como línea marcada con su ofertaId (no sola por el carrito)
+  independiente        Boolean        @default(false)
 
   categoria           Categoria?     @relation(fields: [alcance_categoria_id], references: [id])
   producto             Producto?      @relation(fields: [alcance_producto_id], references: [id])

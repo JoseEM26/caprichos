@@ -24,7 +24,14 @@ import { EventosGateway } from '../../comun/socket/eventos.gateway';
 import { LocalService } from '../local/local.service';
 import { ZonasService } from '../zonas/zonas.service';
 import { calcularEnvioDelivery, PromoEnvioGratis } from '../ofertas/envio-gratis-promo';
-import { incluyeEnvioGratisPorOferta, productoRegaloElegido, productosDeRegalo, regalosDisponibles } from '../ofertas/regalo-compra';
+import {
+  incluyeEnvioGratisPorOferta,
+  ofertaRegaloMarcada,
+  productoRegaloElegido,
+  productosDeRegalo,
+  regalosDisponibles,
+  validarLineaMarcadaRegalo,
+} from '../ofertas/regalo-compra';
 import { OfertasService } from '../ofertas/ofertas.service';
 import { sumarUsoCompartido } from '../ofertas/cupon-canje';
 import { darCuponAlCrear, type ResultadoCuponAlCrear } from './cupon-al-crear';
@@ -277,7 +284,21 @@ export class PedidosService {
     elegido?: { ofertaId: string; productoId: string },
   ): Promise<{ oferta: { id: bigint; nombre: string; regalo_cantidad: number }; linea: any } | null> {
     const cumplen = (
-      await regalosDisponibles(this.prisma, { lineas: lineas.filter((l) => !l.cortesia), subtotal, canal, modalidad })
+      await regalosDisponibles(this.prisma, {
+        lineas: lineas
+          .filter((l) => !l.cortesia)
+          .map((l) => ({
+            productoId: l.productoId,
+            categoriaId: l.categoriaId,
+            tamanoValorId: l.tamanoValorId,
+            ofertaId: l.ofertaMarcaId ?? null,
+            cantidad: l.cantidad,
+            subtotal: l.subtotal,
+          })),
+        subtotal,
+        canal,
+        modalidad,
+      })
     ).filter((d) => d.cumple);
     if (cumplen.length === 0) return null;
     const elegida = cumplen.find((d) => String(d.oferta.id) === elegido?.ofertaId) ?? cumplen[0];
@@ -536,11 +557,21 @@ export class PedidosService {
 
       // Combo: la parte FIJO debe ser el principal o un reemplazo disponible (409 si no); las A_ELECCION, lo elegido.
       // Cada parte sale en su propia línea hija (cocina y stock); la madre sigue llevando el precio del combo.
-      const combo: { nota: string; partes: ParteResueltaCombo[]; conBebidas?: boolean; recargoPorCombo?: number } = l.ofertaId
-        ? await this.ofertasService.resolverPartesCombo(l.ofertaId, l.comboElecciones ?? [], cantidad, origen?.canal || 'CARTA', tamanoValorIdLinea, modalidad)
+      // Línea marcada con una promo REGALO: es un producto normal a su precio (no combo); la promo se valida aquí
+      const marcaRegalo = l.ofertaId ? await ofertaRegaloMarcada(this.prisma, l.ofertaId) : null;
+      if (marcaRegalo) {
+        validarLineaMarcadaRegalo(
+          marcaRegalo,
+          { canal: origen?.canal || 'CARTA', modalidad, ahora },
+          { productoId: prodDb.id, categoriaId: prodDb.categoria_id, tamanoValorId: tamanoValorIdLinea, cantidad, subtotal: 0 },
+        );
+      }
+      const ofertaComboId = marcaRegalo ? null : l.ofertaId;
+      const combo: { nota: string; partes: ParteResueltaCombo[]; conBebidas?: boolean; recargoPorCombo?: number } = ofertaComboId
+        ? await this.ofertasService.resolverPartesCombo(ofertaComboId, l.comboElecciones ?? [], cantidad, origen?.canal || 'CARTA', tamanoValorIdLinea, modalidad)
         : { nota: '', partes: [] };
       // Producto anfitrión pedido sin ofertaId: igual no se vende si su combo está agotado
-      if (!l.ofertaId && prodDb.ofertasAlcance?.[0]) {
+      if (!ofertaComboId && prodDb.ofertasAlcance?.[0]) {
         const o = await this.ofertasService.obtenerOfertaPorId(prodDb.ofertasAlcance[0].id);
         if (o.disponible === false) {
           throw new ConflictException({ codigo: 'COMBO_PARTE_NO_DISPONIBLE', mensaje: `${o.nombre} está agotado por ahora` });
@@ -627,7 +658,10 @@ export class PedidosService {
 
       lineasCalculadas.push({
         productoId: prodDb.id,
-        ofertaId: l.ofertaId ? BigInt(l.ofertaId) : null,
+        ofertaId: ofertaComboId ? BigInt(ofertaComboId) : null,
+        // Promo REGALO marcada en la línea: se guarda en oferta_id (sin ser combo) y la usa el regalo y el envío
+        ofertaMarcaId: marcaRegalo?.id ?? null,
+        tamanoValorId: tamanoValorIdLinea,
         categoriaId: prodDb.categoria_id,
         noSumaBeneficios: prodDb.no_suma_beneficios,
         nombre: prodDb.nombre,
@@ -673,7 +707,7 @@ export class PedidosService {
         data: {
           pedido_id: pedidoId,
           producto_id: lin.contenedora ? null : lin.productoId,
-          oferta_id: lin.ofertaId ?? lin.regaloOfertaId ?? null,
+          oferta_id: lin.ofertaId ?? lin.regaloOfertaId ?? lin.ofertaMarcaId ?? null,
           nombre: lin.nombre,
           tamano: lin.tamano,
           cantidad: lin.cantidad,

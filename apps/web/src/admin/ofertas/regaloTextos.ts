@@ -16,8 +16,9 @@ export function unirLista(items: string[]): string {
 export function textoCompra(o: OfertaItem): string {
   const lleva = Number(o.lleva) || 0;
   const minima = Number(o.compraMinima) || 0;
+  // Con presentación: «Compra 1 × Media docena de Donas»
   const cosas = o.alcanceProductoId
-    ? `${lleva} × ${o.productoNombre || 'producto'}`
+    ? `${lleva} × ${o.alcanceTamanoNombre ? `${o.alcanceTamanoNombre} de ` : ''}${o.productoNombre || 'producto'}`
     : (o.categoriasNombres?.length ? `${lleva} × ${o.categoriasNombres.join(' o ')}` : '');
   if (cosas && minima > 0) return `Compra ${cosas} o s/ ${minima} de total`;
   if (cosas) return `Compra ${cosas}`;
@@ -62,6 +63,7 @@ export function textoElegirRegalo(o: OfertaItem, categorias: CategoriaNombre[] =
 export function resumenRegalo(o: OfertaItem, categorias: CategoriaNombre[] = []): string {
   const partes = [`${textoCompra(o)} → regalo: ${textoRegalo(o, categorias)}`];
   if (o.incluyeEnvioGratis) partes.push('+ delivery gratis');
+  if (o.independiente) partes.push('promo independiente');
   if (o.horaHasta) partes.push(`hasta ${o.horaHasta}`);
   return partes.join(' · ');
 }

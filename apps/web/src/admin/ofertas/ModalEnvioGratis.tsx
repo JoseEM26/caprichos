@@ -1,3 +1,4 @@
+import { CampoFotoOferta } from './CampoFotoOferta';
 import { useEffect, useState } from 'react';
 import { ModalConPestanas } from '../../comun/ModalConPestanas';
 import { AvisoErrorOferta, ConfirmarSalir, PieOferta, primeraConError, useCambiosSinGuardar, useCierreConConfirmacion } from './modalOfertaComun';
@@ -41,6 +42,8 @@ export function ModalEnvioGratis({ abierto, ofertaAEditar, onCerrar, onGuardar }
   const [visibleCarta, setVisibleCarta] = useState(true);
   const [mensajeError, setMensajeError] = useState('');
   const [guardando, setGuardando] = useState(false);
+  const [fotoUrl, setFotoUrl] = useState<string | null>(null);
+  const [fotoArchivoId, setFotoArchivoId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!abierto) return;
@@ -49,6 +52,8 @@ export function ModalEnvioGratis({ abierto, ofertaAEditar, onCerrar, onGuardar }
     setVerErrores(false);
     if (ofertaAEditar) {
       setNombre(ofertaAEditar.nombre || '');
+      setFotoUrl(ofertaAEditar.imagenUrl || null);
+      setFotoArchivoId(ofertaAEditar.imagenArchivoId || null);
       setDias((ofertaAEditar.dias || []).map((d) => DIAS[(d - 1 + 7) % 7]?.[0] || 'lun'));
       setHoraDesde(ofertaAEditar.horaDesde || '');
       setHoraHasta(ofertaAEditar.horaHasta || '');
@@ -61,6 +66,8 @@ export function ModalEnvioGratis({ abierto, ofertaAEditar, onCerrar, onGuardar }
       setVisibleCarta(ofertaAEditar.visibleCarta !== false);
     } else {
       setNombre('');
+      setFotoUrl(null);
+      setFotoArchivoId(null);
       setDias([]);
       setHoraDesde('');
       setHoraHasta('');
@@ -95,7 +102,7 @@ export function ModalEnvioGratis({ abierto, ofertaAEditar, onCerrar, onGuardar }
     const hay = verErrores && !!erroresPestanas.find((e) => e.id === id)?.error;
     return hay ? { insignia: '!', insigniaError: true } : {};
   };
-  const firma = JSON.stringify([nombre, dias, horaDesde, horaHasta, fechaDesde, fechaHasta, canales, compraMinima, limiteUsos, orden, visibleCarta]);
+  const firma = JSON.stringify([nombre, dias, horaDesde, horaHasta, fechaDesde, fechaHasta, canales, compraMinima, limiteUsos, orden, visibleCarta, fotoArchivoId]);
   const sucio = useCambiosSinGuardar(abierto, firma);
   const { cerrar, confirmando, setConfirmando } = useCierreConConfirmacion(sucio, onCerrar);
 
@@ -140,6 +147,7 @@ export function ModalEnvioGratis({ abierto, ofertaAEditar, onCerrar, onGuardar }
         orden: parseInt(orden, 10) || 0,
         // La visibilidad en la carta solo se cambia al editar (el alta la deja visible)
         ...(ofertaAEditar ? { visibleCarta } : {}),
+        imagenArchivoId: fotoArchivoId,
       });
       onCerrar();
     } catch (err: any) {
@@ -172,6 +180,7 @@ export function ModalEnvioGratis({ abierto, ofertaAEditar, onCerrar, onGuardar }
               Nombre de la promoción
               <input value={nombre} onChange={(e) => setNombre(e.target.value)} style={input} maxLength={120} placeholder="Delivery gratis de 2 a 6 pm" />
             </label>
+            <CampoFotoOferta url={fotoUrl} alCambiar={(u, id) => { setFotoUrl(u); setFotoArchivoId(id); }} letra="🛵" />
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
               <label style={{ ...campo, flex: '1 1 140px' }}>
                 Compra mínima S/ (opcional)

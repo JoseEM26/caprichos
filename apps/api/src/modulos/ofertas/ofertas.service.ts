@@ -375,7 +375,20 @@ export class OfertasService {
     this.validarMediosPromo(tipoFinal, dto.mediosPago);
     const regaloIds = [...new Set((dto.regaloProductoIds ?? []).map(String))];
     const regaloCatIds = [...new Set((dto.regaloCategoriaIds ?? []).map(String))];
-    if (esRegalo) await this.validarRegalo({ lleva: dto.lleva ?? null, compraMinima: dto.compraMinima ?? null, regaloIds, regaloCatIds });
+    // Tamaño exigido e independiente solo existen en REGALO (en los demás tipos se ignoran y se guardan vacíos)
+    const alcanceTamanoCrear = esRegalo && dto.alcanceTamanoValorId != null ? String(dto.alcanceTamanoValorId) : null;
+    const independienteCrear = esRegalo && dto.independiente === true;
+    if (esRegalo) {
+      await this.validarRegalo({
+        lleva: dto.lleva ?? null,
+        compraMinima: dto.compraMinima ?? null,
+        regaloIds,
+        regaloCatIds,
+        alcanceProductoId: dto.alcanceProductoId ? String(dto.alcanceProductoId) : null,
+        alcanceTamanoValorId: alcanceTamanoCrear,
+        independiente: independienteCrear,
+      });
+    }
 
     const creada = await this.prisma.$transaction(async (tx) => {
       const oferta = await tx.oferta.create({
@@ -416,6 +429,8 @@ export class OfertasService {
           regalo_producto_ids: esRegalo ? regaloIds.map((x) => BigInt(x)) : [],
           regalo_categoria_ids: esRegalo ? regaloCatIds.map((x) => BigInt(x)) : [],
           regalo_cantidad: esRegalo ? (dto.regaloCantidad ?? 1) : 1,
+          alcance_tamano_valor_id: alcanceTamanoCrear ? BigInt(alcanceTamanoCrear) : null,
+          independiente: independienteCrear,
           incluye_envio_gratis: (tipoFinal === 'COMBO' || esRegalo) && (dto.incluyeEnvioGratis ?? false),
         },
       });
@@ -575,6 +590,14 @@ export class OfertasService {
     const esRegaloActualizado = tipoActualizado === 'REGALO';
     const regaloIdsActualizar = dto.regaloProductoIds !== undefined ? [...new Set(dto.regaloProductoIds.map(String))] : null;
     const regaloCatIdsActualizar = dto.regaloCategoriaIds !== undefined ? [...new Set(dto.regaloCategoriaIds.map(String))] : null;
+    // Alcance del regalo que quedará guardado: lo que manda el DTO o, si no, lo que ya tenía la oferta
+    const alcanceProductoFinal = dto.alcanceProductoId !== undefined
+      ? (dto.alcanceProductoId ? String(dto.alcanceProductoId) : null)
+      : ofertaExistente.alcance_producto_id != null ? String(ofertaExistente.alcance_producto_id) : null;
+    const alcanceTamanoFinal = dto.alcanceTamanoValorId !== undefined
+      ? (dto.alcanceTamanoValorId != null ? String(dto.alcanceTamanoValorId) : null)
+      : ofertaExistente.alcance_tamano_valor_id != null ? String(ofertaExistente.alcance_tamano_valor_id) : null;
+    const independienteFinal = dto.independiente ?? ofertaExistente.independiente;
     if (esRegaloActualizado) {
       // Se valida con lo que quedará guardado: lo que manda el DTO o, si no, lo que ya tenía la oferta
       await this.validarRegalo({
@@ -582,6 +605,9 @@ export class OfertasService {
         compraMinima: dto.compraMinima !== undefined ? dto.compraMinima : ofertaExistente.compra_minima !== null ? Number(ofertaExistente.compra_minima) : null,
         regaloIds: regaloIdsActualizar ?? ofertaExistente.regalo_producto_ids.map(String),
         regaloCatIds: regaloCatIdsActualizar ?? (ofertaExistente.regalo_categoria_ids ?? []).map(String),
+        alcanceProductoId: alcanceProductoFinal,
+        alcanceTamanoValorId: alcanceTamanoFinal,
+        independiente: independienteFinal,
       });
     }
     const descTipoCheck = dto.descuentoTipo !== undefined
@@ -691,6 +717,11 @@ export class OfertasService {
     if (dto.tipo !== undefined && tipoActualizado !== 'REGALO') {
       data.regalo_producto_ids = [];
       data.regalo_categoria_ids = [];
+    }
+    // Tamaño exigido e independiente: solo REGALO; al cambiar a otro tipo se vacían
+    if (esRegaloActualizado || dto.tipo !== undefined) {
+      data.alcance_tamano_valor_id = esRegaloActualizado && alcanceTamanoFinal ? BigInt(alcanceTamanoFinal) : null;
+      data.independiente = esRegaloActualizado && independienteFinal;
     }
     if (esRegaloActualizado) Object.assign(data, { paga: null, descuento_tipo: null, descuento_valor: null });
 
@@ -2935,6 +2966,16 @@ export class OfertasService {
           .sort((a, b) => a.nombre.localeCompare(b.nombre));
       }
     }
+    // Nombre del tamaño exigido por cada regalo (una consulta)
+    const idsTamano = [...new Set(items.map((i) => i.alcanceTamanoValorId).filter((x): x is string => !!x))];
+    if (idsTamano.length) {
+      const valores = await this.prisma.listaValor.findMany({
+        where: { id: { in: idsTamano.map((x) => BigInt(x)) } },
+        select: { id: true, nombre: true },
+      });
+      const nombre = new Map(valores.map((v) => [v.id.toString(), v.nombre]));
+      for (const i of items) if (i.alcanceTamanoValorId) i.alcanceTamanoNombre = nombre.get(i.alcanceTamanoValorId) ?? null;
+    }
     // Nombres de las categorías del alcance (una consulta); categoriaNombre las junta para los textos
     const idsCat = [...new Set(items.flatMap((i) => i.alcanceCategoriaIds ?? []))];
     if (idsCat.length) {
@@ -3070,7 +3111,15 @@ export class OfertasService {
   }
 
   /** REGALO: al menos un producto que regalar (existente) y una condición de compra (cantidad o monto). */
-  private async validarRegalo(v: { lleva: number | null; compraMinima: number | null; regaloIds: string[]; regaloCatIds: string[] }): Promise<void> {
+  private async validarRegalo(v: {
+    lleva: number | null;
+    compraMinima: number | null;
+    regaloIds: string[];
+    regaloCatIds: string[];
+    alcanceProductoId?: string | null;
+    alcanceTamanoValorId?: string | null;
+    independiente?: boolean;
+  }): Promise<void> {
     if (v.regaloIds.length === 0 && v.regaloCatIds.length === 0) {
       throw new BadRequestException({ codigo: 'REGALO_SIN_PRODUCTO', mensaje: 'Elige al menos un producto o una categoría para regalar' });
     }
@@ -3093,6 +3142,23 @@ export class OfertasService {
       : 0;
     if (!catsValidas || categoriasExistentes !== v.regaloCatIds.length) {
       throw new BadRequestException({ codigo: 'REGALO_CATEGORIA_NO_EXISTE', mensaje: 'Hay categorías para regalar que no existen en la carta' });
+    }
+    if (v.alcanceTamanoValorId != null && v.alcanceProductoId == null) {
+      throw new BadRequestException({ codigo: 'TAMANO_SIN_PRODUCTO', mensaje: 'Para exigir un tamaño, elige primero el producto de la compra' });
+    }
+    if (v.independiente && v.alcanceProductoId == null) {
+      throw new BadRequestException({
+        codigo: 'INDEPENDIENTE_SIN_PRODUCTO',
+        mensaje: 'Una promoción independiente necesita un producto de la compra: el cliente marca esa línea para pedirla',
+      });
+    }
+    if (v.alcanceTamanoValorId != null && v.alcanceProductoId != null) {
+      const tamanoDelProducto = await this.prisma.productoTamano.count({
+        where: { producto_id: BigInt(v.alcanceProductoId), tamano_valor_id: BigInt(v.alcanceTamanoValorId) },
+      });
+      if (tamanoDelProducto === 0) {
+        throw new BadRequestException({ codigo: 'TAMANO_NO_DEL_PRODUCTO', mensaje: 'El tamaño elegido no es de ese producto' });
+      }
     }
   }
 
@@ -3205,6 +3271,9 @@ export class OfertasService {
       regaloProductoIds: (o.regalo_producto_ids ?? []).map((x: bigint) => x.toString()),
       regaloCategoriaIds: (o.regalo_categoria_ids ?? []).map((x: bigint) => x.toString()),
       regaloCantidad: o.regalo_cantidad ?? 1,
+      alcanceTamanoValorId: o.alcance_tamano_valor_id ? o.alcance_tamano_valor_id.toString() : null,
+      alcanceTamanoNombre: null, // lo pone conDisponibilidad (una consulta para toda la lista)
+      independiente: o.independiente ?? false,
       incluyeEnvioGratis: o.incluye_envio_gratis ?? false,
       creadoEn: o.creado_en.toISOString(),
       categoriaNombre: o.categoria?.nombre || null,

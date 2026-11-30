@@ -5,68 +5,113 @@ import type { CategoriaCarta, LineaCarrito } from './tipos';
 /**
  * Promo «Regalo por compra» en la carta. La regla es la del servidor: cumple si las unidades del alcance
  * llegan a `lleva`, o si el subtotal llega a `compraMinima` (basta cumplir una de las dos que estén definidas).
+ *
+ * Campos nuevos del contrato con la API (todos opcionales, la API los trae en la oferta REGALO):
+ * - `alcanceTamanoValorId`: la presentación exigida (p. ej. «Media docena»); null = cualquier tamaño.
+ * - `independiente`: la promo se pide como paquete desde la carta. Solo cuentan las líneas marcadas con su `ofertaId`
+ *   y no se activa por monto ni por las unidades sueltas del mismo producto.
  */
+export type OfertaCarta = OfertaItem & {
+  alcanceTamanoValorId?: string | null;
+  alcanceTamanoNombre?: string | null;
+  independiente?: boolean;
+};
 
 export interface ProductoRegalo { id: string; nombre: string }
 
 export interface RegaloCumplido {
-  oferta: OfertaItem;
+  oferta: OfertaCarta;
   productos: ProductoRegalo[];
 }
 
-/** Unidades del carrito que cuentan para el alcance de la oferta (producto o categorías). */
-export function unidadesDelAlcance(o: OfertaItem, lineas: LineaCarrito[], categorias: CategoriaCarta[]): number {
-  if (o.alcanceProductoId) {
-    const id = String(o.alcanceProductoId);
-    return lineas.filter((l) => String(l.productoId) === id).reduce((acc, l) => acc + l.cantidad, 0);
+/** Valor de tamaño (TAMANO) de una línea del carrito, buscado en la carta; null si no tiene tamaño o la carta no lo trae. */
+export function tamanoValorDeLinea(linea: LineaCarrito, categorias: CategoriaCarta[]): string | null {
+  if (!linea.tamanoId) return null;
+  for (const c of categorias) {
+    const p = (c.productos || []).find((x) => String(x.id) === String(linea.productoId));
+    if (p) {
+      const t = p.tamanos.find((x) => String(x.id) === String(linea.tamanoId));
+      return t?.tamanoValorId ? String(t.tamanoValorId) : null;
+    }
   }
-  const ids = (o.alcanceCategoriaIds?.length ? o.alcanceCategoriaIds : o.alcanceCategoriaId ? [o.alcanceCategoriaId] : []).map(String);
-  if (ids.length === 0) return 0;
-  const prods = new Set(
-    categorias.filter((c) => ids.includes(String(c.id))).flatMap((c) => (c.productos || []).map((p) => String(p.id))),
-  );
-  return lineas.filter((l) => prods.has(String(l.productoId))).reduce((acc, l) => acc + l.cantidad, 0);
+  return null;
+}
+
+/** Unidades (presentaciones con tamaño) del carrito que cuentan para el alcance de la oferta. */
+export function unidadesDelAlcance(o: OfertaCarta, lineas: LineaCarrito[], categorias: CategoriaCarta[]): number {
+  const prods = o.alcanceProductoId
+    ? new Set([String(o.alcanceProductoId)])
+    : new Set(
+        categorias
+          .filter((c) => (o.alcanceCategoriaIds?.length ? o.alcanceCategoriaIds : o.alcanceCategoriaId ? [o.alcanceCategoriaId] : []).map(String).includes(String(c.id)))
+          .flatMap((c) => (c.productos || []).map((p) => String(p.id))),
+      );
+  const valor = o.alcanceTamanoValorId ? String(o.alcanceTamanoValorId) : null;
+  return lineas
+    .filter(
+      (l) =>
+        prods.has(String(l.productoId)) &&
+        (!valor || tamanoValorDeLinea(l, categorias) === valor) &&
+        (!o.independiente || String(l.ofertaId ?? '') === String(o.id)),
+    )
+    .reduce((acc, l) => acc + l.cantidad, 0);
 }
 
 /** Vigente para la carta: activa, visible y con al menos un regalo. */
-function regaloVigente(o: OfertaItem): boolean {
+function regaloVigente(o: OfertaCarta): boolean {
   return o.tipo === 'REGALO' && o.activo !== false && o.visibleCarta !== false && o.vigenteAhora !== false && (o.regaloProductos?.length ?? 0) > 0;
 }
 
 /** La primera promo REGALO vigente que el carrito cumple, con sus productos de regalo. */
-export function regaloCumplido(ofertas: OfertaItem[], lineas: LineaCarrito[], subtotal: number, categorias: CategoriaCarta[]): RegaloCumplido | null {
+export function regaloCumplido(ofertas: OfertaCarta[], lineas: LineaCarrito[], subtotal: number, categorias: CategoriaCarta[]): RegaloCumplido | null {
   for (const o of ofertas) {
     if (!regaloVigente(o)) continue;
     const lleva = Number(o.lleva) || 0;
     const minima = Number(o.compraMinima) || 0;
     const porUnidades = lleva > 0 && unidadesDelAlcance(o, lineas, categorias) >= lleva;
-    const porMonto = minima > 0 && subtotal >= minima;
+    // Una promo independiente solo se activa por su paquete, nunca por monto
+    const porMonto = !o.independiente && minima > 0 && subtotal >= minima;
     if (porUnidades || porMonto) return { oferta: o, productos: o.regaloProductos ?? [] };
   }
   return null;
 }
 
 /** ¿Hay delivery gratis por promo? Un regalo cumplido con incluyeEnvioGratis, o un combo en el carrito que lo incluye. */
-export function promoDeliveryGratis(ofertas: OfertaItem[], lineas: LineaCarrito[], subtotal: number, categorias: CategoriaCarta[]): boolean {
+export function promoDeliveryGratis(ofertas: OfertaCarta[], lineas: LineaCarrito[], subtotal: number, categorias: CategoriaCarta[]): boolean {
   if (regaloCumplido(ofertas, lineas, subtotal, categorias)?.oferta.incluyeEnvioGratis) return true;
   return lineas.some((l) => l.ofertaId && ofertas.find((o) => String(o.id) === String(l.ofertaId))?.incluyeEnvioGratis === true);
 }
 
+/** Lo que hay que pedir de la promo, con su presentación: «Media docena de Donas» o «Donas». */
+function nombreAlcance(o: OfertaCarta): string {
+  const producto = o.productoNombre || o.categoriasNombres?.join(' o ') || 'producto';
+  return o.alcanceTamanoNombre ? `${o.alcanceTamanoNombre} de ${producto}` : producto;
+}
+
+/** «Compra 6 × Donas» o, con presentación exigida, «Compra 1 × Media docena de Donas». */
+function textoCompraCarta(o: OfertaCarta): string {
+  if (!o.alcanceTamanoNombre) return textoCompra(o);
+  return `Compra ${Number(o.lleva) || 0} × ${nombreAlcance(o)}`;
+}
+
 /**
  * Aviso de «te falta poco» para el regalo: a 2 unidades o menos (o S/ 20 o menos de compra mínima).
- * Null si no falta poco o ya cumple.
+ * Null si no falta poco o ya cumple. Las promos independientes no se completan solas: no avisan.
  */
-export function avisoRegaloFaltaPoco(ofertas: OfertaItem[], lineas: LineaCarrito[], subtotal: number, categorias: CategoriaCarta[]): string | null {
+export function avisoRegaloFaltaPoco(ofertas: OfertaCarta[], lineas: LineaCarrito[], subtotal: number, categorias: CategoriaCarta[]): string | null {
   if (lineas.length === 0 || subtotal <= 0) return null;
   for (const o of ofertas) {
-    if (!regaloVigente(o) || regaloCumplido([o], lineas, subtotal, categorias)) continue;
+    if (!regaloVigente(o) || o.independiente || regaloCumplido([o], lineas, subtotal, categorias)) continue;
     const regalos = textoRegalo(o, categorias);
     const lleva = Number(o.lleva) || 0;
     const minima = Number(o.compraMinima) || 0;
     if (lleva > 0) {
       const falta = lleva - unidadesDelAlcance(o, lineas, categorias);
-      const alcance = o.productoNombre || o.categoriasNombres?.join(' o ') || 'producto';
-      if (falta > 0 && falta <= 2) return `Agrega ${falta} más de ${alcance} y te regalamos ${regalos}`;
+      if (falta > 0 && falta <= 2) {
+        // Con presentación: «Agrega 1 Media docena de Donas»; sin ella: «Agrega 2 más de Donas»
+        const cuanto = o.alcanceTamanoNombre ? `${falta} ${nombreAlcance(o)}` : `${falta} más de ${nombreAlcance(o)}`;
+        return `Agrega ${cuanto} y te regalamos ${regalos}`;
+      }
     }
     if (minima > 0) {
       const falta = Number((minima - subtotal).toFixed(2));
@@ -80,6 +125,11 @@ export function avisoRegaloFaltaPoco(ofertas: OfertaItem[], lineas: LineaCarrito
 }
 
 /** Texto de la promo para la tarjeta de la carta: «Compra 6 × Donas y llévate de regalo: Frappé o Cappuccino». */
-export function textoRegaloTarjeta(o: OfertaItem, categorias: CategoriaCarta[] = []): string {
-  return `${textoCompra(o)} y llévate de regalo: ${textoRegalo(o, categorias)}`;
+export function textoRegaloTarjeta(o: OfertaCarta, categorias: CategoriaCarta[] = []): string {
+  return `${textoCompraCarta(o)} y llévate de regalo: ${textoRegalo(o, categorias)}`;
+}
+
+/** Paquete de una promo independiente: «1 × Media docena de Donas». */
+export function textoPaquete(o: OfertaCarta): string {
+  return `${Number(o.lleva) || 1} × ${nombreAlcance(o)}`;
 }

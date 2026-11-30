@@ -1,17 +1,17 @@
 import { textoCondicionMedios } from '@caprichos/compartido';
-import { useMemo } from 'react';
-import { OfertaItem } from '../admin/ofertas/ofertasApi';
+import { useMemo, useState } from 'react';
 import { CategoriaCarta, ProductoCarta } from './tipos';
 import { useCarrito } from './CarritoContext';
+import { VentanaProductoCarta } from './VentanaProductoCarta';
 import { TextoEd } from './edicion';
 import { useEsMovil } from './useEsMovil';
 import { etiquetaModalidades } from './modalidadOferta';
 import { textoEnvioGratisHasta } from '../comun/envioGratis';
-import { textoRegaloTarjeta } from './regaloPromo';
-import { textoElegirRegalo } from '../admin/ofertas/regaloTextos';
+import { OfertaCarta, textoPaquete, textoRegaloTarjeta } from './regaloPromo';
+import { textoElegirRegalo, textoRegalo } from '../admin/ofertas/regaloTextos';
 
 interface TarjetaOfertaProps {
-  oferta: OfertaItem;
+  oferta: OfertaCarta;
   productos: ProductoCarta[];
   categorias: CategoriaCarta[];
   onSeleccionarCategoria?: (categoriaId: string) => void;
@@ -30,15 +30,41 @@ export function TarjetaOferta({
   onSeleccionarCategoria,
   esMovilPreview,
 }: TarjetaOfertaProps) {
-  const { abrirModalProducto } = useCarrito();
+  const { abrirModalProducto, inventario } = useCarrito();
   const esMovilDetectado = useEsMovil();
   const movil = esMovilPreview !== undefined ? esMovilPreview : esMovilDetectado;
+  const [pidiendoPromo, setPidiendoPromo] = useState(false);
 
   // Buscar el producto vinculado si tiene alcanceProductoId
   const productoVinculado = useMemo(() => {
     if (!oferta.alcanceProductoId) return null;
     return productos.find((p) => String(p.id) === String(oferta.alcanceProductoId)) || null;
   }, [oferta.alcanceProductoId, productos]);
+
+  // Promo independiente: se pide como paquete (producto + presentación exigida + cantidad de la promo)
+  const independiente = oferta.tipo === 'REGALO' && oferta.independiente === true;
+  const lleva = Number(oferta.lleva) || 1;
+  const tamanoPromo = productoVinculado && oferta.alcanceTamanoValorId
+    ? productoVinculado.tamanos.find((t) => String(t.tamanoValorId) === String(oferta.alcanceTamanoValorId)) ?? null
+    : null;
+  const precioPaquete = productoVinculado ? (tamanoPromo ?? (oferta.alcanceTamanoValorId ? null : productoVinculado)) : null;
+  const precioPaqueteTotal = precioPaquete ? Number(precioPaquete.precio) * lleva : null;
+  // Por qué no se puede pedir ahora (null = se puede)
+  const motivoNoPedir = !independiente
+    ? null
+    : !productoVinculado
+      ? 'El producto de la promo no está en la carta'
+      : oferta.alcanceTamanoValorId && !tamanoPromo
+        ? `No hay ${oferta.alcanceTamanoNombre ?? 'ese tamaño'} en el menú`
+        : productoVinculado.disponible === false || inventario[String(productoVinculado.id)]?.disponible === false
+          ? 'Agotado por ahora'
+          : oferta.vigenteAhora === false
+            ? 'Hoy no aplica'
+            : null;
+  // La ventana del producto viene de la carta: su categoría decide si pide el nombre de cada bebida
+  // (misma lista que esCategoriaBebida de RaizCarta; se repite aquí para no importar la carta completa).
+  const categoriaProducto = categorias.find((c) => c.productos.some((p) => String(p.id) === String(productoVinculado?.id)))?.nombre;
+  const esBebidaProducto = ['FRAPPES', 'ICED', 'FROZEN', 'CALIENTES'].includes((categoriaProducto ?? '').toUpperCase());
 
   // Letra inicial igual que la carta para cuando no hay foto
   const inicial = (oferta.nombre.trim()[0] || 'P').toUpperCase();
@@ -61,6 +87,7 @@ export function TarjetaOferta({
     }
 
     if (oferta.tipo === 'REGALO') {
+      if (independiente && precioPaqueteTotal !== null) return { textoPrecio: fmt(precioPaqueteTotal), textoBadge: 'Promo' };
       return { textoPrecio: '🎁 Regalo', textoBadge: 'Regalo' };
     }
 
@@ -98,7 +125,7 @@ export function TarjetaOferta({
       textoPrecio: oferta.descuentoValor ? `- ${fmt(Number(oferta.descuentoValor))}` : 'Descuento',
       textoBadge: 'Descuento',
     };
-  }, [oferta, productoVinculado]);
+  }, [oferta, productoVinculado, independiente, precioPaqueteTotal]);
 
   // Vigencia
   const aplicaHoy = oferta.vigenteAhora !== false;
@@ -123,6 +150,10 @@ export function TarjetaOferta({
   const priceFs = movil ? 15 : 18;
 
   const handleAccion = () => {
+    if (independiente) {
+      if (!motivoNoPedir) setPidiendoPromo(true);
+      return;
+    }
     if (productoVinculado) {
       abrirModalProducto(productoVinculado);
       return;
@@ -411,7 +442,13 @@ export function TarjetaOferta({
           <TextoEd clave={`promo:${oferta.id}:nombre`} valor={oferta.nombre} ayuda="Nombre de la promoción" />
         </div>
 
-        {oferta.tipo === 'REGALO' && (
+        {oferta.tipo === 'REGALO' && independiente && (
+          <div data-testid="paquete-promo" style={{ fontSize: '12px', lineHeight: '17px', color: 'var(--cp-navy)', fontWeight: 600 }}>
+            {`${textoPaquete(oferta)}${precioPaqueteTotal !== null ? ` · ${fmt(precioPaqueteTotal)}` : ''} → de regalo: ${textoRegalo(oferta, categorias)}`}
+            {oferta.horaHasta ? ` · Hasta las ${oferta.horaHasta}` : ''}
+          </div>
+        )}
+        {oferta.tipo === 'REGALO' && !independiente && (
           <div data-testid="texto-regalo" style={{ fontSize: '12px', lineHeight: '17px', color: 'var(--cp-navy)', fontWeight: 600 }}>
             {textoRegaloTarjeta(oferta, categorias)}
             {oferta.horaHasta ? ` · Hasta las ${oferta.horaHasta}` : ''}
@@ -464,7 +501,35 @@ export function TarjetaOferta({
             {textoPrecio}
           </span>
 
-          {!sinPedir && (
+          {independiente ? (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px', minWidth: 0 }}>
+              <button
+                type="button"
+                data-testid="pedir-promo"
+                onClick={handleAccion}
+                disabled={motivoNoPedir !== null}
+                aria-label={`Pedir esta promo ${oferta.nombre}`}
+                style={{
+                  minHeight: '44px',
+                  padding: '0 16px',
+                  borderRadius: '12px',
+                  border: 0,
+                  backgroundColor: motivoNoPedir ? 'var(--cp-line)' : 'var(--cp-orange)',
+                  color: motivoNoPedir ? 'var(--cp-soft)' : 'var(--cp-navy)',
+                  fontWeight: 800,
+                  fontSize: '13px',
+                  cursor: motivoNoPedir ? 'not-allowed' : 'pointer',
+                }}
+              >
+                Pedir esta promo
+              </button>
+              {motivoNoPedir && (
+                <span data-testid="motivo-no-pedir" style={{ fontSize: '11px', color: 'var(--cp-rust)', textAlign: 'right' }}>
+                  {motivoNoPedir}
+                </span>
+              )}
+            </div>
+          ) : !sinPedir && (
           <button
             type="button"
             onClick={handleAccion}
@@ -486,6 +551,14 @@ export function TarjetaOferta({
           )}
         </div>
       </div>
+      {pidiendoPromo && productoVinculado && (
+        <VentanaProductoCarta
+          producto={productoVinculado}
+          esBebida={esBebidaProducto}
+          onCerrar={() => setPidiendoPromo(false)}
+          promoIndependiente={{ ofertaId: String(oferta.id), nombre: oferta.nombre, lleva, tamanoValorId: oferta.alcanceTamanoValorId ?? null }}
+        />
+      )}
     </article>
   );
 }

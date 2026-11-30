@@ -200,6 +200,8 @@ export interface LineaCarrito {
   llevar: number;
   /** Combo con parte fija: el combo y qué producto se eligió en cada parte (principal o reemplazo) */
   ofertaId?: string;
+  /** Promo independiente (paquete pedido desde la carta): nombre para mostrarla como «🎁 Promo: …» en el carrito. */
+  promoNombre?: string;
   comboElecciones?: { parteId: string; productoId: string; saborId?: string }[];
   unidades?: UnidadPersonalizada[];
   /** Mezcla de sabores: unidades que reparte cada media docena o docena (del tamaño elegido). */

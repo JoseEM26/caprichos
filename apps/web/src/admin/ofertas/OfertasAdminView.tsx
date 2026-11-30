@@ -370,7 +370,7 @@ export function OfertasAdminView() {
 
   // Catálogo para autocompletar y partes
   const [categorias, setCategorias] = useState<Array<{ id: string; nombre: string; productos: any[]; oculta?: boolean }>>([]);
-  const [productos, setProductos] = useState<Array<{ id: string; nombre: string; categoriaId?: string; categoria?: string; precio?: number; noSumaBeneficios?: boolean; fotoUrl?: string | null; sabores?: Array<{ id: string; nombre: string }>; tamanos?: Array<{ id: string; nombre: string; precio?: number; valorId?: string }> }>>([]);
+  const [productos, setProductos] = useState<Array<{ id: string; nombre: string; categoriaId?: string; categoria?: string; precio?: number; noSumaBeneficios?: boolean; fotoUrl?: string | null; sabores?: Array<{ id: string; nombre: string }>; tamanos?: Array<{ id: string; nombre: string; precio?: number; valorId?: string; unidades?: number }> }>>([]);
   const [, setCargando] = useState(false);
 
   // Estados de ayuda y modales
@@ -464,7 +464,7 @@ export function OfertasAdminView() {
                 fotoUrl: p.fotoUrl ?? null,
                 ...(p.oculto || c.oculta ? { oculto: true } : {}),
                 sabores: (p.sabores || []).map((x: any) => ({ id: String(x.id), nombre: x.nombre })),
-                tamanos: (p.tamanos || []).map((t: any) => ({ id: String(t.id), nombre: t.nombre, precio: t.precio, valorId: t.tamanoValorId ? String(t.tamanoValorId) : undefined })),
+                tamanos: (p.tamanos || []).map((t: any) => ({ id: String(t.id), nombre: t.nombre, precio: t.precio, valorId: t.tamanoValorId ? String(t.tamanoValorId) : undefined, unidades: t.unidades ?? undefined })),
               });
             });
           });

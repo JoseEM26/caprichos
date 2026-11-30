@@ -35,3 +35,18 @@ describe('regaloTextos con categorías de regalo', () => {
     expect(resumenRegalo(o, bebidas)).toBe('Compra 6 × Donas → regalo: una de Bebidas · + delivery gratis');
   });
 });
+
+describe('regaloTextos con presentación e independiente', () => {
+  it('compra con tamaño: «Compra 1 × Media docena de Donas» y el resumen dice promo independiente', () => {
+    const o = {
+      ...base, lleva: 1, alcanceTamanoNombre: 'Media docena', incluyeEnvioGratis: true, independiente: true,
+      regaloProductoIds: ['20'], regaloCategoriaIds: [], regaloProductos: [{ id: '20', nombre: 'Frappé' }],
+    } as unknown as OfertaItem;
+    expect(resumenRegalo(o, bebidas)).toBe('Compra 1 × Media docena de Donas → regalo: Frappé · + delivery gratis · promo independiente');
+  });
+
+  it('sin tamaño ni independiente no agrega nada al resumen', () => {
+    const o = { ...base, regaloProductoIds: ['20'], regaloCategoriaIds: [], regaloProductos: [{ id: '20', nombre: 'Frappé' }] } as unknown as OfertaItem;
+    expect(resumenRegalo(o, bebidas)).toBe('Compra 6 × Donas → regalo: Frappé');
+  });
+});

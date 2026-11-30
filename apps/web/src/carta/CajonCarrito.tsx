@@ -334,6 +334,12 @@ export function CajonCarrito({
                       {linea.nombre}
                     </div>
 
+                    {linea.promoNombre && (
+                      <div data-testid="linea-promo" style={{ fontSize: '12px', fontWeight: 700, color: 'var(--cp-rust)', marginTop: '2px' }}>
+                        🎁 Promo: {linea.promoNombre}
+                      </div>
+                    )}
+
                     {linea.tamanoNombre && (
                       <div style={{ fontSize: '12px', color: 'var(--cp-soft)', marginTop: '2px' }}>
                         Tamaño: {linea.tamanoNombre}

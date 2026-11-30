@@ -150,7 +150,8 @@ describe('PedidosService', () => {
           Promise.resolve(where?.controla_stock ? [] : [mockProductoCafe]),
         ),
       },
-      oferta: { findMany: jest.fn().mockResolvedValue([]), update: jest.fn() },
+      // findUnique: el pedido consulta si una línea marcada es promo REGALO (null = línea normal o combo)
+      oferta: { findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn().mockResolvedValue(null), update: jest.fn() },
       parametro: {
         findMany: jest.fn().mockResolvedValue([]),
         findUnique: jest.fn().mockImplementation(({ where }) => {

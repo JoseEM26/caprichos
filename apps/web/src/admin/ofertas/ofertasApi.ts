@@ -1,5 +1,16 @@
 import { api, clienteFetch } from '../../comun/api';
 
+/** Presentación de un producto (tamaño): «Unidad» = 1 unidad, «Media docena» = 6. */
+export interface TamanoProductoItem {
+  id: string;
+  nombre: string;
+  precio?: number;
+  /** Id del valor de la lista de tamaños (lo que guarda la oferta). */
+  valorId?: string;
+  /** Unidades que trae la presentación. */
+  unidades?: number;
+}
+
 export interface ComboPrecioItem {
   tamanoValorId?: string;
   tamanoNombre: string;
@@ -149,6 +160,12 @@ export interface OfertaItem {
   regaloCantidad?: number;
   /** REGALO y COMBO: el pedido lleva delivery gratis cuando cumple la promo. */
   incluyeEnvioGratis?: boolean;
+  /** REGALO: tamaño exigido del producto que hay que comprar (id del valor de tamaño); null = cualquier presentación. Solo con producto. */
+  alcanceTamanoValorId?: string | null;
+  /** REGALO (salida): nombre de ese tamaño, para el resumen («Media docena»). */
+  alcanceTamanoNombre?: string | null;
+  /** REGALO: promo independiente; el regalo y el delivery gratis solo se dan si el cliente la pide desde la carta. Exige producto. */
+  independiente?: boolean;
   /** REGALO (lectura): productos de regalo ya expandidos por el servidor (sueltos + los de las categorías, sin repetir). */
   regaloProductos?: { id: string; nombre: string }[];
   usosActuales?: number;

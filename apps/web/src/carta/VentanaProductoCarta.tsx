@@ -67,6 +67,8 @@ interface Props {
   numerarPreguntas?: boolean;
   /** Solo la vista previa del editor: resalta (borde suave) la pregunta de este grupo. */
   destacarGrupoId?: string | null;
+  /** Promo independiente pedida como paquete: la línea que se agrega lleva su ofertaId, la presentación y la cantidad de la promo. */
+  promoIndependiente?: { ofertaId: string; nombre: string; lleva: number; tamanoValorId: string | null } | null;
 }
 
 const fmt = (n: number): string => `S/ ${n.toFixed(2)}`;
@@ -92,7 +94,7 @@ const nombreCorto = (g: GrupoOpcionesCarta): string => (g.nombre.includes(' · '
  * previa de la etiqueta del vaso, y los combos armados paso a paso. (La personalización unidad por
  * unidad, DT-62, es del pedido de caja y mozo: VentanaProducto.)
  */
-export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura = false, esMovilPreview, oferta = null, numerarPreguntas = false, destacarGrupoId = null }: Props) {
+export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura = false, esMovilPreview, oferta = null, numerarPreguntas = false, destacarGrupoId = null, promoIndependiente = null }: Props) {
   const { agregarLinea, inventario, lineas } = useCarrito();
   const cuentaCtx = useCuentaOpcional();
   const esMovilDetectado = useEsMovil();
@@ -104,7 +106,10 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
   const gruposProducto = comboConBebidas(oferta) ? producto.grupos.filter((g) => !esGrupoBebidaDuplicado(g.nombre)) : producto.grupos;
   const gruposCarta = producto.saboresConStock === true ? gruposProducto.filter((g) => !(g.obligatorio || g.minimo >= 1)) : gruposProducto;
 
-  const [tamanoId, setTamanoId] = useState<string | null>(producto.tamanos[0]?.id ?? null);
+  // Promo independiente: el tamaño que exige la promo queda elegido de entrada
+  const [tamanoId, setTamanoId] = useState<string | null>(
+    () => producto.tamanos.find((t) => promoIndependiente?.tamanoValorId && String(t.tamanoValorId) === String(promoIndependiente.tamanoValorId))?.id ?? producto.tamanos[0]?.id ?? null,
+  );
   const tamano = producto.tamanos.find((t) => t.id === tamanoId) ?? null;
   // Un combo trae por tamaño su foto, descripción y cantidad de cada parte (opcionales)
   const precioCombo = precioComboDeTamano(oferta, tamano?.tamanoValorId);
@@ -131,7 +136,8 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
   const [juguetes, setJuguetes] = useState<Record<string, Reparto>>({});
   // Partes de bebidas: la bebida elegida en cada paso «Bebida N» (clave del producto; '' = sin elegir)
   const [bebidas, setBebidas] = useState<Record<string, string[]>>({});
-  const [cantidad, setCantidad] = useState(1);
+  // Promo independiente: arranca con las presentaciones que pide la promo (el cliente puede subir)
+  const [cantidad, setCantidad] = useState(promoIndependiente?.lleva || 1);
   // Opciones distintas por bebida: con cantidad 2 o más cada vaso puede llevar su propia elección
   const [porBebida, setPorBebida] = useState(false);
   const [selUnidad, setSelUnidad] = useState<Record<number, Record<string, string[]>>>({});
@@ -449,6 +455,7 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
           unidadesTamano: unidadesMezcla,
           precioBase,
           cantidad: grupo.length,
+          ...(promoIndependiente ? { ofertaId: promoIndependiente.ofertaId, promoNombre: promoIndependiente.nombre } : {}),
           opciones: grupo[0].opciones,
           personas: grupo.map((u) => u.persona ?? ''),
           unidades: grupo,
@@ -484,6 +491,7 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
       ...(saborMode ? {} : { unidadesTamano: unidadesMezcla }),
       nota: [notaReemplazos(partesRe, reemplazos), nota.trim()].filter(Boolean).join(' · ') || undefined,
       ...(oferta && elecciones.length > 0 ? { ofertaId: String(oferta.id), comboElecciones: elecciones } : {}),
+      ...(promoIndependiente ? { ofertaId: promoIndependiente.ofertaId, promoNombre: promoIndependiente.nombre } : {}),
       precioUnitario: unitario,
       subtotal: Number((unitario * cantidad).toFixed(2)),
     });
