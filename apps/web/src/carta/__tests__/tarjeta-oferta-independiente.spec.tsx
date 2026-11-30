@@ -67,6 +67,16 @@ describe('TarjetaOferta de promo independiente', () => {
     expect(document.body.contains(agregar)).toBe(true);
   });
 
+  it('con la promo, la presentación queda fija: no se ofrece Unidad ni otra', () => {
+    render(<TarjetaOferta oferta={base} productos={[dona]} categorias={categorias} esMovilPreview={false} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pedir esta promo Media docena + Frappé' }));
+    const opciones = screen.getAllByTestId('tamano-fijo-promo');
+    expect(opciones).toHaveLength(1);
+    expect(opciones[0].textContent).toContain('Media docena');
+    expect(screen.queryByText(/Unidad/)).toBeNull();
+    expect(screen.getByText('FIJO EN LA PROMO')).toBeInTheDocument();
+  });
+
   it('el producto agotado deshabilita el botón con el motivo', () => {
     inventario = { '10': { controlaStock: true, quedan: 0, disponible: false } };
     render(<TarjetaOferta oferta={base} productos={[dona]} categorias={categorias} esMovilPreview={false} />);

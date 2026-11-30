@@ -110,6 +110,9 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
   const [tamanoId, setTamanoId] = useState<string | null>(
     () => producto.tamanos.find((t) => promoIndependiente?.tamanoValorId && String(t.tamanoValorId) === String(promoIndependiente.tamanoValorId))?.id ?? producto.tamanos[0]?.id ?? null,
   );
+  // Promo independiente con presentación exigida: solo esa presentación (no se puede cambiar a Unidad ni a otra)
+  const tamanoFijo = !!promoIndependiente?.tamanoValorId && producto.tamanos.some((t) => String(t.tamanoValorId) === String(promoIndependiente.tamanoValorId));
+  const tamanosMostrados = tamanoFijo ? producto.tamanos.filter((t) => String(t.tamanoValorId) === String(promoIndependiente!.tamanoValorId)) : producto.tamanos;
   const tamano = producto.tamanos.find((t) => t.id === tamanoId) ?? null;
   // Un combo trae por tamaño su foto, descripción y cantidad de cada parte (opcionales)
   const precioCombo = precioComboDeTamano(oferta, tamano?.tamanoValorId);
@@ -586,7 +589,7 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
 
   const controlCantidad = (
               <div style={{ display: 'flex', alignItems: 'center', border: '1.5px solid var(--cp-navy)', borderRadius: 12 }}>
-                <button onClick={() => setCantidad((c) => Math.max(1, c - 1))} aria-label="Menos" style={{ width: 44, height: 48, border: 0, background: 'transparent', color: 'var(--cp-navy)', fontSize: 22, fontWeight: 800 }}>
+                <button onClick={() => setCantidad((c) => Math.max(promoIndependiente?.lleva || 1, c - 1))} aria-label="Menos" style={{ width: 44, height: 48, border: 0, background: 'transparent', color: 'var(--cp-navy)', fontSize: 22, fontWeight: 800 }}>
                   −
                 </button>
                 <span style={{ minWidth: 28, textAlign: 'center', fontWeight: 700 }}>{cantidad}</span>
@@ -772,10 +775,10 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
               <div data-testid="paso-tamano">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                   <span style={{ ...titulo, fontWeight: 700, fontSize: 15 }}>Tamaño</span>
-                  <span style={{ fontSize: 11, fontWeight: 700, background: 'var(--cp-navy)', color: 'var(--cp-cream)', borderRadius: 9999, padding: '2px 10px' }}>OBLIGATORIO</span>
+                  <span style={{ fontSize: 11, fontWeight: 700, background: 'var(--cp-navy)', color: 'var(--cp-cream)', borderRadius: 9999, padding: '2px 10px' }}>{tamanoFijo ? 'FIJO EN LA PROMO' : 'OBLIGATORIO'}</span>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(132px, 1fr))', gap: 8 }}>
-                  {producto.tamanos.map((t) => {
+                  {tamanosMostrados.map((t) => {
                     const on = t.id === tamanoId;
                     const noCabe = tamanoSinStock(t.unidades ?? 1);
                     return (
@@ -783,6 +786,7 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
                         key={t.id}
                         onClick={() => setTamanoId(t.id)}
                         aria-pressed={on}
+                        data-testid={tamanoFijo ? 'tamano-fijo-promo' : undefined}
                         disabled={noCabe}
                         style={{ minHeight: 64, borderRadius: 14, border: `2px solid ${on && !noCabe ? 'var(--cp-orange)' : 'var(--cp-line)'}`, background: 'var(--cp-white)', color: 'var(--cp-navy)', padding: '8px 10px', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: 2, textAlign: 'left', opacity: noCabe ? 0.5 : 1, cursor: noCabe ? 'not-allowed' : 'pointer' }}
                       >
