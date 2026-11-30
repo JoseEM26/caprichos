@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { PrismaService } from '../../comun/prisma/prisma.service';
 import { obtenerFechaHoraLima } from './cocina.util';
 
 /**
@@ -39,4 +40,27 @@ export async function asignarNumeroDia(
     });
   }
   return numero;
+}
+
+/** Estados de un pedido que ya pasó por cocina: si no tiene número del día, se le da el que le tocaba. */
+export const ESTADOS_CON_NUMERO_DIA = ['PREPARANDO', 'PREP', 'LISTO', 'EN_CAMINO', 'RUTA', 'ENTREGADO'];
+
+/**
+ * Da número del día a un pedido que avanzó sin pasar por la pantalla de cocina (por ejemplo, entregado desde Caja
+ * cuando nadie tenía Cocina abierta: el número solo se asignaba al crear la comanda). El día es el de su creación.
+ * Idempotente y sin error: si ya tiene número, o lo toma otra transacción a la vez, devuelve null.
+ */
+export async function asegurarNumeroDia(
+  prisma: Pick<PrismaService, 'pedido' | '$transaction'>,
+  pedidoId: bigint,
+  instante?: Date | null,
+): Promise<number | null> {
+  const p = await prisma.pedido.findUnique({ where: { id: pedidoId }, select: { numero_dia: true, estado: true, creado_en: true } });
+  if (!p || p.numero_dia != null || !ESTADOS_CON_NUMERO_DIA.includes(String(p.estado))) return null;
+  try {
+    return await prisma.$transaction((tx) => asignarNumeroDia(tx, pedidoId, instante ?? p.creado_en ?? new Date()));
+  } catch (e: any) {
+    if (e?.response?.codigo === 'NUMERO_DIA_YA_ASIGNADO') return null;
+    throw e;
+  }
 }

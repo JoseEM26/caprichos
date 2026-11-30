@@ -1,3 +1,4 @@
+import { asegurarNumeroDia, ESTADOS_CON_NUMERO_DIA } from '../cocina/numero-dia';
 import { CODIGO_PAGO_ONLINE_PENDIENTE, MENSAJE_PAGO_ONLINE_PENDIENTE, SIN_ABANDONADOS_EN_LINEA, WHERE_ABANDONADO_EN_LINEA, esPendienteDePagoOnline } from '../../comun/pago-online-pendiente';
 import { AnulacionPagadoService } from './anulacion-pagado.service';
 import { exigirMediosActivos } from '../../comun/medios-pago-canal';
@@ -392,6 +393,18 @@ export class PedidosEstadoService {
         ? this.prisma.pedido.groupBy({ by: ['estado', 'pago_estado'], where: whereResumen, _count: { _all: true }, _sum: { total: true } })
         : Promise.resolve(null),
     ]);
+
+    // Un pedido que avanzó sin pasar por la pantalla de cocina (entregado desde Caja) aún no tiene número del día: se le da aquí
+    for (const p of pedidos as Array<{ id: bigint; estado: string; numero_dia: number | null; creado_en: Date }>) {
+      if (p.numero_dia == null && ESTADOS_CON_NUMERO_DIA.includes(String(p.estado))) {
+        try {
+          const n = await asegurarNumeroDia(this.prisma, p.id, p.creado_en);
+          if (n != null) p.numero_dia = n;
+        } catch {
+          // el número es referencial: nunca debe tumbar la lista
+        }
+      }
+    }
 
     const ahora = new Date();
     const esAdmin = usuarioActual?.rol === 'ADMIN';

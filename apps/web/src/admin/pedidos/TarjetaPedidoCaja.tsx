@@ -130,13 +130,17 @@ export const TarjetaPedidoCaja = memo(function TarjetaPedidoCaja({
           enEsperaMesa={conMesa && /^en espera/i.test(o.mesa_nombre ?? '')}
           extraDe={o.pedido_origen?.codigo}
           fecha={fechaSiNoEsHoy(o.creado_en, ahora != null ? new Date(ahora) : undefined)}
-          derecha={<PastillaEspera creadoEn={o.creado_en} programadoPara={o.programado_para} cerrado={cerrado || o.estado === 'PROGRAMADO'} ahora={ahora} />}
         />
 
         <span className="cj2-canal" data-canal={canal}>
           <IconoCanal clave={canal} />
           {canalLabel(canal === 'WHATSAPP' ? 'WHATSAPP' : o.canal)}
           {o.creado_en && ` · ${hora(o.creado_en)}`}
+        </span>
+
+        {/* La espera va aquí y no en la cabecera: allí tapaba el número del día */}
+        <span className="cj2-espera-fila">
+          <PastillaEspera creadoEn={o.creado_en} programadoPara={o.programado_para} cerrado={cerrado || o.estado === 'PROGRAMADO'} ahora={ahora} />
         </span>
 
         {llevarOk && <ResumenParaLlevar lineas={lineas.filter((l) => !esCargoLibre(l))} />}

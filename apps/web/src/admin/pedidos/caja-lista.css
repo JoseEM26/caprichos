@@ -1285,3 +1285,5 @@
 .cj2-card .cpd-cod { font-size: 14px; }
 .cj2-sec-acciones { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 10px 6px; flex-wrap: wrap; }
 .cj2-sec-acciones .cj2-ver-detalle { padding: 0; }
+
+.cj2-espera-fila { display: flex; justify-content: center; }
