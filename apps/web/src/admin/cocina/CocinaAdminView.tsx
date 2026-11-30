@@ -49,6 +49,9 @@ import { BarraFiltros, FiltroCombo } from '../../comun/FiltroCombo';
 
 export type ModoCocina = 'area' | 'hist' | 'despacho';
 
+/** Alto fijo de las tarjetas de cocina: todas iguales; lo largo se desplaza dentro de la tarjeta. */
+const ALTO_TARJETA_COCINA = 470;
+
 const AREAS_MOCKUP = [
   { id: 'todas', n: 'Todas' },
   { id: 'bebidas', n: 'Bebidas' },
@@ -541,6 +544,7 @@ export function CocinaAdminView() {
       puedeDespachar={puedeDespachar && enTodas}
       alDespacharLinea={enTodas ? pedirDespachoLinea.bind(null, c) : undefined}
       alDespacharTodo={enTodas ? pedirDespachoTodo : undefined}
+      alto={enGrupo ? undefined : ALTO_TARJETA_COCINA}
     />
   );
   // Todas: original + extras (pedidoOrigenId) en una sola tarjeta; por área cada comanda sigue suelta
@@ -1111,7 +1115,7 @@ export function CocinaAdminView() {
               Sin pedidos para esta área.
             </div>
           ) : (
-            <RejillaComandas className={vista.clase} style={vista.estilo}>
+            <RejillaComandas className={vista.clase} style={vista.estilo} filasIguales>
               {pintarTarjetas()}
             </RejillaComandas>
           )}
@@ -1335,7 +1339,7 @@ export function CocinaAdminView() {
                   Sin pedidos para esta área.
                 </div>
               ) : (
-                <RejillaComandas className={vista.clase} style={vista.estilo}>
+                <RejillaComandas className={vista.clase} style={vista.estilo} filasIguales>
                   {pintarTarjetas()}
                 </RejillaComandas>
               )}

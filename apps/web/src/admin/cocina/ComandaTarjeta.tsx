@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { textoSabores } from './cocinaTipos';
 import type { ColorComanda, Comanda, LineaComanda } from './cocinaTipos';
+import { useTiempoEnVivo } from './tiempoEnVivo';
 import { COLOR_COMBO, InsigniaCombo, comboDeLinea } from './InsigniaCombo';
 import { colorPorMinutos } from './tiempoEnVivo';
 import { TiempoEspera } from './TiempoEspera';
@@ -29,6 +30,8 @@ export interface ComandaTarjetaProps {
   alDespacharTodo?: (comanda: Comanda) => void;
   /** La última unidad acaba de despejar el área: la tarjeta queda en verde con «Deshacer» un rato. */
   alDeshacerSalida?: () => void;
+  /** Alto fijo de la tarjeta (px): todas miden igual y lo largo se desplaza dentro. Sin valor, mide lo que pide su contenido. */
+  alto?: number;
   /** Dentro de una tarjeta de cuenta (original + extras): etiqueta de la sección; oculta cliente, mesa y modalidad (van en la cabecera única). */
   enGrupo?: string;
 }
@@ -565,7 +568,10 @@ export function ComandaTarjeta({
   alDespacharTodo,
   alDeshacerSalida,
   enGrupo,
+  alto,
 }: ComandaTarjetaProps) {
+  // Color de urgencia de la franja superior (el mismo umbral que la pastilla de tiempo)
+  const colorUrgencia = useTiempoEnVivo(comanda.espera_desde ?? comanda.creado_en, comanda.minutos ?? 0, comanda.umbrales).color;
   // Última línea que se completó: se puede deshacer unos segundos (vuelve a su cantidad anterior)
   const [deshacer, setDeshacer] = useState<{ linea: LineaComanda; previas: number } | null>(null);
   useEffect(() => {
@@ -602,8 +608,22 @@ export function ComandaTarjeta({
         boxSizing: 'border-box',
         boxShadow: '0 2px 8px rgba(11, 44, 62, 0.05)',
         width: '100%',
+        overflow: 'hidden',
+        ...(alto ? { height: `${alto}px` } : {}),
       }}
     >
+      {/* Franja de urgencia (azul en tiempo, naranja atención, roja urgente; verde si ya está lista) */}
+      <div
+        data-testid="barra-urgencia"
+        data-color={despejada ? 'LISTA' : colorUrgencia}
+        aria-hidden="true"
+        style={{
+          margin: '-10px -10px 2px',
+          height: '6px',
+          flex: 'none',
+          background: despejada ? VERDE_LISTO : colorUrgencia === 'ROJO' ? '#C73E2A' : colorUrgencia === 'NARANJA' ? 'var(--cp-orange)' : '#2C7FA3',
+        }}
+      />
       {enGrupo ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           <strong data-testid="comanda-etiqueta-parte" style={{ fontSize: '13px', fontWeight: 900, textTransform: 'uppercase', color: comanda.extraDe ? 'var(--cp-rust)' : 'var(--cp-navy)' }}>{enGrupo}</strong>
@@ -750,6 +770,7 @@ export function ComandaTarjeta({
         <div
           data-testid="comanda-nota"
           style={{
+            ...(alto ? { maxHeight: '96px', overflowY: 'auto', flex: 'none' } : {}),
             background: '#FFF3C4',
             border: '2px solid #D99E39',
             borderRadius: '10px',
@@ -766,6 +787,31 @@ export function ComandaTarjeta({
         </div>
       )}
 
+      {(() => {
+        const todas = comanda.lineas ?? [];
+        const tot = todas.reduce((a, l) => a + (l.cantidad || 0), 0);
+        const hechas = todas.reduce((a, l) => a + Math.min(l.listas ?? 0, l.cantidad || 0), 0);
+        const pct = tot > 0 ? Math.round((hechas / tot) * 100) : 0;
+        return (
+          <div
+            data-testid="progreso-comanda"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={pct}
+            title={`${hechas} de ${tot} unidades listas`}
+            style={{ position: 'relative', height: '20px', flex: 'none', borderRadius: '9999px', background: 'var(--cp-line)', overflow: 'hidden' }}
+          >
+            <div style={{ height: '100%', width: `${pct}%`, background: VERDE_LISTO, transition: 'width .3s' }} />
+            <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 10px', fontSize: '12px', fontWeight: 900, color: 'var(--cp-navy)', textShadow: '0 0 3px #fff, 0 0 3px #fff' }}>
+              <span>{hechas} de {tot} listas</span>
+              <span>{pct}%</span>
+            </div>
+          </div>
+        );
+      })()}
+
+      <div data-testid="lineas-scroll" style={alto ? { flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', paddingRight: '2px' } : undefined}>
       <LineasComanda
         comanda={comanda}
         mostrarArea={mostrarArea}
@@ -782,6 +828,7 @@ export function ComandaTarjeta({
         }
         alDespacharLinea={puedeDespachar && comanda.modalidad?.toUpperCase() !== 'DELIVERY' ? alDespacharLinea : undefined}
       />
+      </div>
 
       {puedeDespachar &&
         alDespacharTodo &&

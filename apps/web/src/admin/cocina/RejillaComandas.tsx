@@ -14,11 +14,14 @@ export function RejillaComandas({
   anchoColumna = 290,
   className,
   style,
+  filasIguales = false,
 }: {
   children: ReactNode;
   anchoColumna?: number;
   className?: string;
   style?: CSSProperties;
+  /** Cuadrícula de filas iguales: todas las comandas miden lo mismo (se usa con el alto fijo de la tarjeta). */
+  filasIguales?: boolean;
 }) {
   const fija = className?.split(' ').includes('vt-fija') ?? false;
   return (
@@ -26,16 +29,18 @@ export function RejillaComandas({
       data-testid="rejilla-comandas"
       className={className || undefined}
       style={{
-        ...(fija
-          ? { display: 'grid', alignItems: 'start', rowGap: '10px', columnGap: '10px' }
-          : { columnWidth: `${anchoColumna}px`, columnGap: '10px' }),
+        ...(filasIguales
+          ? { display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${anchoColumna}px, 1fr))`, alignItems: 'start', gap: '12px' }
+          : fija
+            ? { display: 'grid', alignItems: 'start', rowGap: '10px', columnGap: '10px' }
+            : { columnWidth: `${anchoColumna}px`, columnGap: '10px' }),
         width: '100%',
         boxSizing: 'border-box',
         ...style,
       }}
     >
       {Children.map(children, (hijo) => (
-        <div style={fija ? { display: 'block', minWidth: 0 } : { breakInside: 'avoid', marginBottom: '10px', display: 'block' }}>{hijo}</div>
+        <div style={filasIguales || fija ? { display: 'block', minWidth: 0 } : { breakInside: 'avoid', marginBottom: '10px', display: 'block' }}>{hijo}</div>
       ))}
     </div>
   );
