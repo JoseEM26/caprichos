@@ -61,4 +61,22 @@ describe('cabecera de pedido en Despacho', () => {
     expect(within(t2).getByTestId('comanda-cliente')).toHaveTextContent('Luis');
     expect(within(t2).getByTestId('cabecera-modalidad')).toHaveAttribute('aria-label', 'Delivery');
   });
+
+  it('todas las tarjetas miden lo mismo (alto fijo) aunque un pedido tenga muchas líneas, y las áreas se desplazan dentro', async () => {
+    const muchas = Array.from({ length: 10 }, (_, i) => ({ id: `l${i}`, nombre: `Producto ${i}`, cantidad: 1, opciones: [], personas: [], nota: null }));
+    vi.spyOn(cocinaApi, 'listarDespacho').mockResolvedValue({
+      ahoraServidor: new Date().toISOString(),
+      umbrales: { naranjaMin: 35, rojoMin: 50 },
+      pedidos: [
+        pedido({ pedidoId: '1', codigo: 'CP-001', numeroDia: 1 }),
+        pedido({ pedidoId: '2', codigo: 'CP-002', numeroDia: 2, areas: [{ areaId: '1', areaNombre: 'Cocina', listo: true, lineas: muchas as any }] }),
+      ],
+    } as any);
+    render(<DespachoView />);
+    const t1 = await screen.findByTestId('pedido-despacho-1');
+    const t2 = screen.getByTestId('pedido-despacho-2');
+    expect(t1.style.height).toBe('680px');
+    expect(t2.style.height).toBe('680px');
+    expect(within(t2).getByTestId('areas-2').style.overflowY).toBe('auto');
+  });
 });

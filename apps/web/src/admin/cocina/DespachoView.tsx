@@ -83,14 +83,17 @@ function Areas({
   puedeDevolver,
   alDevolver,
   ocupado,
+  flexible = false,
 }: {
   p: PedidoDespacho;
+  /** Tarjeta de alto fijo: las áreas ocupan el espacio que sobra y se desplazan dentro. */
+  flexible?: boolean;
   puedeDevolver: boolean;
   alDevolver: (p: PedidoDespacho, a: AreaDespacho) => void;
   ocupado: boolean;
 }) {
   return (
-    <div data-testid={`areas-${p.pedidoId}`} style={{ display: 'flex', flexDirection: 'column', gap: '11px', maxHeight: '380px', overflowY: 'auto', overflowX: 'hidden', paddingRight: '4px', overflowWrap: 'anywhere' }}>
+    <div data-testid={`areas-${p.pedidoId}`} style={{ display: 'flex', flexDirection: 'column', gap: '11px', ...(flexible ? { flex: 1, minHeight: '90px' } : { maxHeight: '380px' }), overflowY: 'auto', overflowX: 'hidden', paddingRight: '4px', overflowWrap: 'anywhere' }}>
       {p.areas.map((a) => {
         const e = estadoArea(a);
         return (
@@ -170,6 +173,9 @@ type Pendiente = { tipo: 'parcial'; p: PedidoDespacho } | { tipo: 'devolver'; p:
  * «Todo completo · despachar» solo se activa cuando todas las áreas están listas. Si algo se manda aparte,
  * «Despachar lo que está listo» (con confirmación) deja el resto pendiente. Tiempo real por socket.
  */
+/** Alto fijo de las tarjetas de despacho: todas iguales; lo largo se desplaza dentro de la tarjeta. */
+const ALTO_TARJETA_DESPACHO = 680;
+
 export function DespachoView({ puedeDespachar = true, puedeDevolver = true }: { puedeDespachar?: boolean; puedeDevolver?: boolean }) {
   const [pedidos, setPedidos] = useState<PedidoDespachoNumerado[]>([]);
   const [umbrales, setUmbrales] = useState<UmbralesCocina | undefined>();
@@ -291,7 +297,7 @@ export function DespachoView({ puedeDespachar = true, puedeDevolver = true }: { 
         </div>
       )}
 
-      <RejillaComandas anchoColumna={340}>
+      <RejillaComandas anchoColumna={340} filasIguales>
         {grupos.map((g) => {
           const p = g.principal;
           const multi = g.partes.length > 1;
@@ -318,6 +324,8 @@ export function DespachoView({ puedeDespachar = true, puedeDevolver = true }: { 
                 width: '100%',
                 minWidth: 0,
                 maxWidth: '100%',
+                height: `${ALTO_TARJETA_DESPACHO}px`,
+                overflow: 'hidden',
                 overflowWrap: 'anywhere',
                 background: despachadoTodo ? FONDO_TARJETA_DESPACHADO : FONDO_TARJETA,
                 color: NAVY,
@@ -355,6 +363,7 @@ export function DespachoView({ puedeDespachar = true, puedeDevolver = true }: { 
                 <div style={{ fontSize: '15px', color: '#2C4C5D', overflowWrap: 'anywhere' }}>{[p.direccion, p.referencia].filter(Boolean).join(' · ')}</div>
               )}
 
+              <div style={multi ? { flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', display: 'flex', flexDirection: 'column', gap: '8px' } : { display: 'contents' }}>
               {g.partes.map((x, i) => {
                 const faltan = x.areas.filter((a) => !a.listo);
                 const algoListo = x.areas.some((a) => a.listo && !a.despachada);
@@ -365,7 +374,7 @@ export function DespachoView({ puedeDespachar = true, puedeDevolver = true }: { 
                     data-testid={multi ? `parte-${x.pedidoId}` : undefined}
                     data-completo={x.completo}
                     aria-label={multi ? `${etiqueta} ${x.codigo}` : undefined}
-                    style={multi ? { display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px', borderRadius: '12px', border: `2px solid ${x.despachado ? '#E3D6C6' : x.completo ? VERDE : '#E3D6C6'}`, background: x.despachado ? FONDO_TARJETA_DESPACHADO : '#FFFFFF' } : { display: 'flex', flexDirection: 'column', gap: '8px' }}
+                    style={multi ? { display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px', borderRadius: '12px', border: `2px solid ${x.despachado ? '#E3D6C6' : x.completo ? VERDE : '#E3D6C6'}`, background: x.despachado ? FONDO_TARJETA_DESPACHADO : '#FFFFFF' } : { display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, minHeight: 0 }}
                   >
                     {multi && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -391,7 +400,7 @@ export function DespachoView({ puedeDespachar = true, puedeDevolver = true }: { 
                       {x.despachado ? 'DESPACHADO' : x.completo ? 'COMPLETO' : `Faltan ${faltan.length} de ${x.areas.length}`}
                     </span>
 
-                    <Areas p={x} puedeDevolver={puedeDespachar && puedeDevolver} alDevolver={(pe, area) => setPendiente({ tipo: 'devolver', p: pe, area })} ocupado={trabajando} />
+                    <Areas p={x} flexible={!multi} puedeDevolver={puedeDespachar && puedeDevolver} alDevolver={(pe, area) => setPendiente({ tipo: 'devolver', p: pe, area })} ocupado={trabajando} />
 
                     {!x.despachado && puedeDespachar && (
                       <footer style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -433,6 +442,7 @@ export function DespachoView({ puedeDespachar = true, puedeDevolver = true }: { 
                   </section>
                 );
               })}
+              </div>
 
               {multi && !despachadoTodo && puedeDespachar && (
                 <button
