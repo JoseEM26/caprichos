@@ -35,6 +35,7 @@ export interface PedidoVenta {
     producto_id: bigint | null;
     oferta_id: bigint | null;
     es_cortesia: boolean;
+    es_regalo?: boolean;
     cargo_libre?: boolean;
     producto?: { categoria?: { nombre: string } | null } | null;
   }>;
@@ -116,7 +117,8 @@ export function agregarVentas(todos: PedidoVenta[], rango: { dias: number; turno
     for (const l of p.lineas) {
       if (l.es_cortesia) continue; // cortesía: no es venta
       const lc = centimos(l.subtotal);
-      const esCombo = l.oferta_id != null;
+      // Un regalo de promo (es_regalo) lleva oferta_id pero es un producto a S/ 0, no un combo vendido
+      const esCombo = l.oferta_id != null && !l.es_regalo;
       // «Servicio o producto» libre: un solo renglón agrupado, nunca un producto del catálogo
       const clave = l.cargo_libre ? 'cargo-libre' : esCombo ? `o${l.oferta_id}` : l.producto_id != null ? `p${l.producto_id}` : `n${l.nombre}`;
       const f = productos.get(clave) ?? { nombre: l.cargo_libre ? 'Servicio o producto libre' : l.nombre, categoria: l.cargo_libre ? 'Servicio o producto libre' : esCombo ? 'Combos' : (l.producto?.categoria?.nombre ?? 'Sin categoría'), unidades: 0, c: 0, ids: new Set<number>(), combo: esCombo };
@@ -251,7 +253,7 @@ export class VentasService {
         descuento_detalle: true,
         lineas: {
           where: { linea_combo_id: null },
-          select: { nombre: true, cantidad: true, subtotal: true, producto_id: true, oferta_id: true, es_cortesia: true, cargo_libre: true, producto: { select: { categoria: { select: { nombre: true } } } } },
+          select: { nombre: true, cantidad: true, subtotal: true, producto_id: true, oferta_id: true, es_cortesia: true, es_regalo: true, cargo_libre: true, producto: { select: { categoria: { select: { nombre: true } } } } },
         },
         cobros: { where: { anulado_en: null }, select: { pagos: { select: { medio: true, monto: true, origen: true } } } },
       },

@@ -128,8 +128,8 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
   const [sel, setSel] = useState<Record<string, string[]>>(() => {
     const inicial: Record<string, string[]> = {};
     for (const g of gruposCarta) {
-      // elección única y obligatoria: parte con la primera opción marcada
-      const primera = g.opciones.find((o) => o.disponible !== false);
+      // elección única y obligatoria: parte con la primera opción marcada (en el regalo, una sin costo)
+      const primera = g.opciones.find((o) => o.disponible !== false && !(modoRegalo && o.precioExtra > 0));
       inicial[g.id] = g.maximo === 1 && g.minimo >= 1 && primera ? [primera.id] : [];
     }
     return inicial;
@@ -595,20 +595,21 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
           {f.lista.map((o) => {
             const on = (selX[g.id] ?? []).includes(o.id);
             const agotada = o.disponible === false;
+            const conCosto = !!modoRegalo && o.precioExtra > 0;
             return (
               <button
                 key={o.id}
                 onClick={() => onAlt(o.id)}
                 aria-pressed={on}
                 aria-label={bebida === undefined ? undefined : `Bebida ${bebida + 1}, ${g.nombre}: ${o.nombre}`}
-                disabled={agotada && !on}
+                disabled={(agotada && !on) || conCosto}
                 style={{ minHeight: 44, maxWidth: '100%', borderRadius: 22, border: `2px solid ${on ? 'var(--cp-orange)' : 'var(--cp-line)'}`, background: 'var(--cp-white)', color: 'var(--cp-navy)', padding: '6px 14px 6px 10px', display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left', fontSize: 13, lineHeight: '17px', opacity: agotada ? 0.5 : 1, cursor: agotada && !on ? 'not-allowed' : 'pointer' }}
               >
                 <span style={{ width: 16, height: 16, borderRadius: g.maximo === 1 ? 10 : 6, border: '2px solid var(--cp-navy)', background: on ? 'var(--cp-orange)' : 'transparent', flex: 'none' }} />
                 <Miniatura url={fotoOpcion(producto, g, o)} tamano={32} />
                 <span style={{ fontWeight: 600 }}>{o.nombre}</span>
                 {agotada && <span style={{ fontWeight: 700, color: 'var(--cp-soft)' }}>Agotado</span>}
-                {o.precioExtra > 0 && <span style={{ fontWeight: 700, color: 'var(--cp-rust)' }}>+{fmt(o.precioExtra)}</span>}
+                {o.precioExtra > 0 && <span style={{ fontWeight: 700, color: 'var(--cp-rust)' }}>{modoRegalo ? 'sin costo en el regalo' : `+${fmt(o.precioExtra)}`}</span>}
               </button>
             );
           })}
@@ -691,6 +692,15 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
             </button>
           </div>
         )}
+        {modoRegalo && (
+          <div
+            data-testid="aviso-regalo"
+            role="note"
+            style={{ flex: 'none', ...titulo, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 4, background: 'var(--cp-cream)', border: '1.5px solid var(--cp-gold)', borderRadius: 12, padding: '8px 12px', margin: movil ? '8px 16px 0' : '12px 24px 0', fontSize: 13, fontWeight: 700, color: 'var(--cp-navy)' }}
+          >
+            {`🎁 Tu regalo de la promo «${modoRegalo.nombre}» · ${tamanoRegalo ? `incluye ${tamanoRegalo.nombre} · ` : ''}${fmt(0)}`}
+          </div>
+        )}
         <AsistenteCombo
           activo={asistente}
           navegacionLibre={soloLectura}
@@ -715,6 +725,11 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
           ) : undefined}
           avisosPie={
             <>
+              {modoRegalo && gruposCarta.some((g) => g.opciones.some((o) => o.precioExtra > 0)) && (
+                <div role="note" style={{ fontSize: 12, fontWeight: 700, color: 'var(--cp-soft)' }}>
+                  Los extras con costo no están incluidos en el regalo: no se cobran ni se agregan
+                </div>
+              )}
               {ayudaStock && <div role="status" className="ac-motivo">{ayudaStock}</div>}
               {ayudaSabores && <div role="status" className="ac-motivo">{ayudaSabores}</div>}
               {ayudaMezclas && <div role="status" className="ac-motivo">{ayudaMezclas}</div>}
@@ -757,11 +772,6 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
 
           <div style={{ flex: 'none', minWidth: 0, padding: movil ? '14px 16px 20px' : '20px 24px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
             {!asistente && <div>
-              {modoRegalo && (
-                <div data-testid="aviso-regalo" style={{ ...titulo, fontWeight: 800, fontSize: 13, color: 'var(--cp-navy)', background: 'var(--cp-sand)', borderRadius: 10, padding: '6px 10px', marginBottom: 8 }}>
-                  {`🎁 Regalo de «${modoRegalo.nombre}»: va gratis en tu pedido`}
-                </div>
-              )}
               <div style={{ ...titulo, fontWeight: 800, fontSize: 24, lineHeight: '30px' }}>{producto.nombre}</div>
               {descripcionMostrada && <div style={{ fontSize: 13, color: 'var(--cp-soft)', marginTop: 4 }}>{descripcionMostrada}</div>}
               {(() => {
@@ -1000,13 +1010,13 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
                                         key={o.id}
                                         onClick={() => alternar(g, o.id)}
                                         aria-pressed={on}
-                                        disabled={agotada && !on}
+                                        disabled={(agotada && !on) || (!!modoRegalo && o.precioExtra > 0)}
                                         style={{ minHeight: 44, maxWidth: '100%', padding: '6px 12px', borderRadius: 16, textAlign: 'left', lineHeight: '17px', border: `1.5px solid ${on ? 'var(--cp-orange)' : 'var(--cp-line)'}`, background: on ? 'rgba(230,121,41,0.16)' : 'var(--cp-white)', color: 'var(--cp-navy)', fontWeight: 600, fontSize: 13, opacity: agotada ? 0.5 : 1, cursor: agotada && !on ? 'not-allowed' : 'pointer' }}
                                       >
                                         {on ? '✓ ' : ''}
                                         {o.nombre}
                                         {agotada && <span style={{ fontWeight: 700, color: 'var(--cp-soft)' }}> · Agotado</span>}
-                                        {o.precioExtra > 0 && <span style={{ fontWeight: 700, color: 'var(--cp-rust)' }}> +{fmt(o.precioExtra)}</span>}
+                                        {o.precioExtra > 0 && <span style={{ fontWeight: 700, color: 'var(--cp-rust)' }}> {modoRegalo ? 'sin costo en el regalo' : `+${fmt(o.precioExtra)}`}</span>}
                                       </button>
                                     );
                                   })}

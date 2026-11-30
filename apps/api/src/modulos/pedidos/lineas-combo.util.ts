@@ -7,11 +7,12 @@ export function lineasDeCuenta<T>(lineas: T[]): T[] {
 }
 
 /**
- * Lo que va al comprobante electrónico y al PDF: la cuenta sin las partes de combo y SIN las cortesías
- * (una cortesía no es venta: no entra a SUNAT ni a la boleta; el total del pedido ya la excluye).
+ * Lo que va al comprobante electrónico y al PDF: la cuenta sin las partes de combo y SIN las cortesías ni los regalos de promo
+ * (una cortesía o un regalo no es venta: no entra a SUNAT ni a la boleta; el total del pedido ya los excluye).
  */
 export function lineasParaComprobante<T>(lineas: T[]): T[] {
-  return lineasDeCuenta(lineas).filter((l) => !(l as { es_cortesia?: boolean }).es_cortesia);
+  // Un regalo de promo tampoco es venta: sale a S/ 0 y SUNAT pide marcar los gratuitos de otra forma (códigos 11-16), así que no se declara
+  return lineasDeCuenta(lineas).filter((l) => !(l as { es_cortesia?: boolean }).es_cortesia && !(l as { es_regalo?: boolean }).es_regalo);
 }
 
 /**

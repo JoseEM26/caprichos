@@ -24,7 +24,7 @@ interface DatosTarjetaTV {
   creado?: string;
   umbrales?: UmbralesCocina;
   numero?: number | null;
-  items: Array<{ a: string; t: string; d: string; combo: boolean; comboNombre: string }>;
+  items: Array<{ a: string; t: string; d: string; combo: boolean; comboNombre: string; regalo?: boolean }>;
   hasNote: boolean;
   note: string;
 }
@@ -146,6 +146,11 @@ function TarjetaCocinaTV({ k }: { k: DatosTarjetaTV }) {
               >
                 <b>{it.t}</b>
                 {it.d && <span>{it.d}</span>}
+                {it.regalo && (
+                  <div data-testid="tv-regalo" style={{ fontSize: '12px', fontWeight: 900, color: '#8A5A00', background: '#FFF3C4', border: '1.5px solid #D99E39', borderRadius: 5, display: 'inline-block', padding: '0 6px', margin: '2px 0' }}>
+                    🎁 REGALO
+                  </div>
+                )}
                 {it.combo && (
                   <div
                     style={{
@@ -427,6 +432,7 @@ export function PantallaCocinaView({ acceso }: { acceso?: AccesoTv } = {}) {
           d: detalles ? ` · ${detalles}` : '',
           combo: Boolean(l.combo || l.combo_nombre),
           comboNombre: l.combo_nombre || l.combo || 'DÚO PARA COMPARTIR',
+          regalo: l.esRegalo === true,
         };
       }),
       hasNote: Boolean(c.nota),

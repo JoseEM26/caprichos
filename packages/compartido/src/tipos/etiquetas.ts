@@ -299,6 +299,8 @@ export interface EtiquetaAreaLinea {
   nota?: string | null;
   /** Combo del que es parte la línea («CAPRIKIDS»): sale en el sticker para que despacho no se equivoque. */
   combo?: string | null;
+  /** Producto regalado (promo REGALO): sale «REGALO» bajo el nombre para que cocina no lo cobre. */
+  regalo?: boolean;
 }
 
 export interface EtiquetaAreaDatos {

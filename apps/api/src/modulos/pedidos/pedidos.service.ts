@@ -1,3 +1,4 @@
+import { quedanProductos } from '../stock/producto-controlado';
 import { calcularDescuentoPersonal, fechaDiaLima, resolverPctPersonal, trabajadorDeCuentaCliente, validarColaborador } from '../creditos/descuento-personal';
 import { exigirMediosActivos, leerMediosPagoCanal } from '../../comun/medios-pago-canal';
 import { medioActivo } from '@caprichos/compartido';
@@ -344,12 +345,24 @@ export class PedidosService {
     // armar completo (bebida sin nombre de vaso, grupo obligatorio, producto agotado) no se da, pero NUNCA se rechaza el pedido.
     // Con detalles (la carta nueva los manda) el error sí se devuelve para que el cliente lo corrija.
     const traeDetalles = !!detalles && ((detalles.opciones?.length ?? 0) > 0 || (detalles.sabores?.length ?? 0) > 0 || (detalles.personas?.length ?? 0) > 0 || !!detalles.nota || (detalles.tamanoId !== undefined && detalles.tamanoId !== null && detalles.tamanoId !== ''));
+    // Producto que controla stock (donas, galletas): sin detalles, si el saldo no alcanza para el regalo MÁS lo ya pedido del mismo producto,
+    // el regalo no se da (descontar el stock tumbaría el pedido entero con STOCK_INSUFICIENTE).
+    if (!traeDetalles) {
+      const saldo = (await quedanProductos(this.prisma, [producto.id])).get(producto.id.toString());
+      if (saldo !== undefined) {
+        const unidadesPorRegalo = tamanoId ? Number(producto.tamanos.find((t) => String(t.id) === String(tamanoId))?.unidades ?? 1) : 1;
+        const yaPedidas = lineas
+          .filter((l) => String(l.productoId) === String(producto.id))
+          .reduce((suma, l) => suma + ((l.sabores ?? []).reduce((x: number, sb: any) => x + Number(sb.cantidad), 0) || Number(l.cantidad)), 0);
+        if (saldo < yaPedidas + oferta.regalo_cantidad * unidadesPorRegalo) return null;
+      }
+    }
     let linea: any;
     try {
       linea = await this.validarLineaPedido(lineaDto, producto, { ahora: new Date(), origen, modalidad });
     } catch (e: any) {
       const codigo = e?.getResponse?.()?.codigo;
-      if (traeDetalles || !['NOMBRE_VASO_REQUERIDO', 'OPCIONES_INVALIDAS', 'PRODUCTO_AGOTADO'].includes(codigo)) throw e;
+      if (traeDetalles || !['NOMBRE_VASO_REQUERIDO', 'OPCIONES_INVALIDAS', 'PRODUCTO_AGOTADO', 'SABORES_INVALIDOS', 'SABOR_AGOTADO'].includes(codigo)) throw e;
       if (codigo !== 'NOMBRE_VASO_REQUERIDO') return null;
       // Bebida regalada sin nombre de vaso (la carta no lo pide en promos no independientes): se entrega con «Regalo» como nombre
       try {

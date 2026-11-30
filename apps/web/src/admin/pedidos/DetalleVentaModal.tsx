@@ -10,6 +10,7 @@ import { SeccionComprobantesPedido } from './SeccionComprobantesPedido';
 import { SeccionClientePedido } from './SeccionClientePedido';
 import { SeccionVouchersPedido } from './SeccionVouchersPedido';
 import { RecuadroPagoCulqi } from './RecuadroPagoCulqi';
+import { notaSinRegalo } from './detalleCaja';
 import './detalle-venta.css';
 
 const hora = (iso: string | null | undefined) => {
@@ -86,11 +87,12 @@ function PestanaVenta({ p }: { p: PedidoExtra }) {
               {(p.lineas ?? []).map((l) => (
                 <tr key={l.id}>
                   <td>{l.nombre}{l.tamano ? ` (${l.tamano})` : ''}
+                    {l.es_regalo && <small>🎁 Regalo</small>}
                     {opcionesDe(l) && <small>{opcionesDe(l)}</small>}
-                    {l.nota && <small>Nota: {l.nota}</small>}
+                    {notaSinRegalo(l.nota) && <small>Nota: {notaSinRegalo(l.nota)}</small>}
                   </td>
                   <td className="dv-num">{l.cantidad}</td>
-                  <td className="dv-num">{formatearSoles(l.subtotal)}</td>
+                  <td className="dv-num">{l.es_regalo ? `${formatearSoles(l.subtotal)} · Gratis` : formatearSoles(l.subtotal)}</td>
                 </tr>
               ))}
             </tbody>

@@ -71,6 +71,7 @@ describe('Pedir esta promo: el paso «Elige tu regalo» y la ventana del regalo'
     pedirPromo();
     agregarPaquete();
     fireEvent.click(screen.getByRole('button', { name: 'Frappé' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Elegir este regalo' }));
 
     // Ventana del regalo: precio 0, tamaño más barato fijo, sin botones de cantidad
     expect(screen.getByRole('dialog', { name: 'Detalles de Frappé Oreo' })).toBeInTheDocument();
@@ -121,7 +122,7 @@ describe('Pedir esta promo: el paso «Elige tu regalo» y la ventana del regalo'
     render(<TarjetaOferta oferta={promo} productos={[dona]} categorias={categorias} esMovilPreview={false} />);
     pedirPromo();
     agregarPaquete();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ahora no' }));
     expect(screen.queryByRole('dialog', { name: 'Elige tu regalo' })).toBeNull();
     expect(agregarLinea).toHaveBeenCalledTimes(1);
   });

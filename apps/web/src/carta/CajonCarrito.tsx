@@ -18,6 +18,7 @@ import {
 import { AjusteSaboresLinea } from './AjusteSaboresLinea';
 import { AvisoProgramar, type ProgramarCarta } from './ProgramarPedido';
 import { ElegirRegaloPromo } from './ElegirRegaloPromo';
+import { FotoRegalo } from './FotoRegalo';
 
 export interface CajonCarritoProps {
   estadoLocal: EstadoLocalCarta | null;
@@ -264,28 +265,35 @@ export function CajonCarrito({
                   <div
                     key={linea.id}
                     data-testid="linea-regalo"
-                    style={{ backgroundColor: 'var(--cp-white)', border: '1.5px dashed var(--cp-orange)', borderRadius: '14px', padding: '12px', display: 'flex', flexDirection: 'column', gap: '2px' }}
+                    style={{ backgroundColor: 'var(--cp-white)', border: '1.5px solid var(--cp-gold)', borderRadius: '14px', padding: '12px', display: 'flex', gap: '12px', alignItems: 'flex-start' }}
                   >
-                    <div style={{ fontFamily: 'var(--fuente-titulos)', fontWeight: 700, fontSize: '14px', lineHeight: '18px', color: 'var(--cp-navy)' }}>
-                      🎁 Regalo: {linea.nombre}
+                    <FotoRegalo url={linea.fotoUrl} nombre={linea.nombre} tamano={60} />
+                    <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                      <span
+                        data-testid="chip-regalo"
+                        style={{ alignSelf: 'flex-start', fontSize: '11px', fontWeight: 800, background: 'var(--cp-gold)', color: 'var(--cp-navy)', borderRadius: '9999px', padding: '2px 8px', marginBottom: '2px' }}
+                      >
+                        🎁 REGALO
+                      </span>
+                      <div style={{ fontFamily: 'var(--fuente-titulos)', fontWeight: 700, fontSize: '14px', lineHeight: '18px', color: 'var(--cp-navy)' }}>{linea.nombre}</div>
+                      {linea.tamanoNombre && <div style={{ fontSize: '12px', color: 'var(--cp-soft)' }}>Tamaño: {linea.tamanoNombre}</div>}
+                      {linea.opciones && linea.opciones.length > 0 && (
+                        <div style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>{linea.opciones.map((o) => o.nombre).join(', ')}</div>
+                      )}
+                      {personasRegalo && <div style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>Para: {personasRegalo}</div>}
+                      {linea.nota && <div style={{ fontSize: '11px', color: 'var(--cp-soft)', fontStyle: 'italic' }}>Nota: {linea.nota}</div>}
+                      <div style={{ fontFamily: 'var(--fuente-titulos)', fontWeight: 800, fontSize: '14px', color: 'var(--cp-green)', marginTop: '4px' }}>Gratis</div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          eliminarLinea(linea.id);
+                          setRegaloCambiando(String(linea.regaloDeOfertaId));
+                        }}
+                        style={{ alignSelf: 'flex-start', border: 0, backgroundColor: 'transparent', color: 'var(--cp-navy)', fontSize: '12px', fontWeight: 700, textDecoration: 'underline', minHeight: '32px', padding: 0, cursor: 'pointer' }}
+                      >
+                        Cambiar regalo
+                      </button>
                     </div>
-                    {linea.tamanoNombre && <div style={{ fontSize: '12px', color: 'var(--cp-soft)' }}>Tamaño: {linea.tamanoNombre}</div>}
-                    {linea.opciones && linea.opciones.length > 0 && (
-                      <div style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>{linea.opciones.map((o) => o.nombre).join(', ')}</div>
-                    )}
-                    {personasRegalo && <div style={{ fontSize: '11px', color: 'var(--cp-navy)', fontWeight: 600 }}>Para: {personasRegalo}</div>}
-                    {linea.nota && <div style={{ fontSize: '11px', color: 'var(--cp-rust)', fontStyle: 'italic' }}>Nota: {linea.nota}</div>}
-                    <div style={{ fontFamily: 'var(--fuente-titulos)', fontWeight: 800, fontSize: '14px', color: 'var(--cp-rust)', marginTop: '4px' }}>Gratis</div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        eliminarLinea(linea.id);
-                        setRegaloCambiando(String(linea.regaloDeOfertaId));
-                      }}
-                      style={{ alignSelf: 'flex-start', border: 0, backgroundColor: 'transparent', color: 'var(--cp-navy)', fontSize: '12px', fontWeight: 700, textDecoration: 'underline', minHeight: '32px', padding: 0, cursor: 'pointer' }}
-                    >
-                      Cambiar regalo
-                    </button>
                   </div>
                 );
               }

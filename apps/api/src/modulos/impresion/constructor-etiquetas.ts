@@ -238,6 +238,7 @@ export function construirEtiquetasArea(pedido: any): EtiquetaAreaDatos[] {
         opciones,
         nota: notaDeLinea(l, lineas) || null,
         combo: nombreComboDeLinea(l, lineas),
+        regalo: l.es_regalo === true,
       };
     });
 

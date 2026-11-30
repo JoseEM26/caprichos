@@ -97,6 +97,8 @@ export interface EtiquetaAreaLinea {
   tamano?: string | null;
   opciones: string[];
   nota?: string | null;
+  combo?: string | null;
+  regalo?: boolean;
 }
 
 export interface EtiquetaAreaDatos {
@@ -212,6 +214,7 @@ export function armarEtiquetas(pedido: Pedido): ResumenEtiquetas {
         nota: l.nota || null,
         // Parte de un combo: el sticker real lleva «COMBO: NOMBRE» (el de la línea madre)
         combo: l.linea_combo_id != null ? (lineas.find((m) => String(m.id) === String(l.linea_combo_id))?.nombre?.trim() || null) : null,
+        regalo: l.es_regalo === true,
       };
     });
 

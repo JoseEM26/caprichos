@@ -144,6 +144,8 @@ export interface LineaPedido {
   } | null;
   /** Cortesía: la línea sale a S/ 0 y su valor de lista va en cortesia.valor_lista */
   es_cortesia?: boolean;
+  /** Producto regalado por una promo REGALO: precio 0, sin cobro (no suma al total). */
+  es_regalo?: boolean;
   cortesia?: FichaCortesia | null;
   /** «Servicio o producto» libre: quién lo agregó y cuándo (agregadoPor puede faltar en listas viejas) */
   cargoLibre?: boolean;

@@ -358,3 +358,19 @@ describe('construirTicketPago: detalle de cada línea y descuentos', () => {
     expect(t.lineas[0].nombre).toBe('Café');
   });
 });
+
+describe('etiqueta de área: línea de regalo', () => {
+  it('la línea con es_regalo sale con regalo: true; la normal, no', () => {
+    const pedido: any = {
+      id: 201n, codigo: 'CP-201', modalidad: 'LLEVAR', cliente_nombre: 'Ana', canal: 'CARTA', nota: null,
+      creado_en: new Date('2026-11-10T17:00:00.000Z'),
+      lineas: [
+        { id: 1n, cantidad: 1, nombre: 'Café', tamano: 'Pequeño', nota: 'Regalo: Media docena', es_regalo: true, area: { id: 1n, nombre: 'Barra' }, opciones: [] },
+        { id: 2n, cantidad: 1, nombre: 'Dona', area: { id: 1n, nombre: 'Barra' }, opciones: [] },
+      ],
+    };
+    const [barra] = construirEtiquetasArea(pedido);
+    expect((barra.lineas.find((l) => l.nombre === 'Café') as any)?.regalo).toBe(true);
+    expect((barra.lineas.find((l) => l.nombre === 'Dona') as any)?.regalo).toBe(false);
+  });
+});

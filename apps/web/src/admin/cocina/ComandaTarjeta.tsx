@@ -4,6 +4,7 @@ import { textoSabores } from './cocinaTipos';
 import type { ColorComanda, Comanda, LineaComanda } from './cocinaTipos';
 import { useTiempoEnVivo } from './tiempoEnVivo';
 import { COLOR_COMBO, InsigniaCombo, comboDeLinea } from './InsigniaCombo';
+import { COLOR_REGALO, InsigniaRegalo } from './InsigniaRegalo';
 import { colorPorMinutos } from './tiempoEnVivo';
 import { TiempoEspera } from './TiempoEspera';
 import { InsigniaMesa, textoMesa } from './InsigniaMesa';
@@ -274,6 +275,7 @@ function LineaFila({
         alignItems: 'flex-start',
         opacity: atenuada || todoDespachado ? 0.6 : 1,
         ...(comboDeLinea(it) ? { borderLeft: `5px solid ${COLOR_COMBO.borde}`, paddingLeft: '6px' } : {}),
+        ...(it.esRegalo ? { borderLeft: `5px solid ${COLOR_REGALO.borde}`, paddingLeft: '6px' } : {}),
         ...(it.paraLlevar ? { background: '#FFF1E6', borderLeft: '4px solid #E67929', borderRadius: '6px', padding: '2px 6px' } : {}),
       }}
     >
@@ -316,6 +318,11 @@ function LineaFila({
         {comboDeLinea(it) && (
           <div>
             <InsigniaCombo nombre={comboDeLinea(it)!} />
+          </div>
+        )}
+        {it.esRegalo && (
+          <div>
+            <InsigniaRegalo />
           </div>
         )}
         {it.cantidad > 1 && !todoDespachado && (

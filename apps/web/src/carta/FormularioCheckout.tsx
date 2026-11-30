@@ -46,6 +46,7 @@ import {
 } from './tipos';
 import type { OfertaItem } from '../admin/ofertas/ofertasApi';
 import { BloqueRegalo } from './BloqueRegalo';
+import { FotoRegalo } from './FotoRegalo';
 import { promoDeliveryGratis, regaloCumplido } from './regaloPromo';
 import { EncabezadoDetalle } from './ElegirEnTarjetas';
 import { leerNombreInvitado } from './nombreInvitado';
@@ -2690,7 +2691,7 @@ export function FormularioCheckout({
 
                   {/* Resumen de totales */}
                   {!tieneCelularReal(telefono) && !tieneCelularReal(clienteCuenta?.telefono) && <AvisoSinCelular />}
-                  {!tarjetasPago && !regalo?.oferta.independiente && <BloqueRegalo regalo={regalo} elegidoId={productoRegaloId} onElegir={setRegaloElegidoId} />}
+                  {!tarjetasPago && !regalo?.oferta.independiente && <BloqueRegalo regalo={regalo} elegidoId={productoRegaloId} onElegir={setRegaloElegidoId} categorias={categoriasRegalo} />}
                   {!tarjetasPago && (
                   <div
                     style={{
@@ -2715,6 +2716,13 @@ export function FormularioCheckout({
                       </div>
                     )}
                     <TituloBloque id="bloque-resumen">Resumen</TituloBloque>
+                    {lineaRegaloCarrito && (
+                      <div data-testid="resumen-regalo" style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px' }}>
+                        <FotoRegalo url={lineaRegaloCarrito.fotoUrl} nombre={lineaRegaloCarrito.nombre} tamano={36} radio={8} />
+                        <span style={{ flex: 1, minWidth: 0 }}>🎁 Regalo: {lineaRegaloCarrito.nombre}</span>
+                        <span style={{ fontWeight: 800, color: 'var(--cp-green)' }}>Gratis</span>
+                      </div>
+                    )}
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '14px' }}>
                       <span>Subtotal productos</span>
                       <span style={{ fontWeight: 700 }}>S/ {subtotal.toFixed(2)}</span>

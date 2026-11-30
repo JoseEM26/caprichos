@@ -17,6 +17,14 @@ export interface ItemCaja {
   partes: ItemCaja[];
   /** Se empaca para llevar (pedido de mesa o de salón). */
   paraLlevar: boolean;
+  /** Producto regalado (promo REGALO): precio 0, no suma al total. */
+  regalo: boolean;
+}
+
+/** La nota sin el trozo «Regalo: …» (la línea ya sale marcada como regalo). */
+export function notaSinRegalo(nota: string | null | undefined): string | null {
+  const t = (nota ?? '').split(' · ').map((x) => x.trim()).filter((x) => x && !/^regalo:/i.test(x)).join(' · ');
+  return t || null;
 }
 
 /** Línea del pedido (API de Caja) con la forma que usa Despacho, para reutilizar sus reglas. */
@@ -42,9 +50,10 @@ function item(l: LineaPedido, todas: LineaPedido[]): ItemCaja {
     nombre: l.nombre,
     detalle: detalleLinea(c).join(' · '),
     sabores: textoSabores(c) ?? '',
-    nota: (l.nota ?? '').trim(),
+    nota: notaSinRegalo(l.nota) ?? '',
     partes: l.id == null ? [] : todas.filter((h) => h.linea_combo_id != null && String(h.linea_combo_id) === String(l.id)).map((h) => item(h, todas)),
     paraLlevar: l.paraLlevar === true,
+    regalo: l.es_regalo === true,
   };
 }
 

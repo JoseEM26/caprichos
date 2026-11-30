@@ -72,7 +72,9 @@ describe('carrito: la línea de regalo', () => {
   it('se ve como «🎁 Regalo» con su tamaño, opciones, «Para …», gratis y sin botones de cantidad ni de quitar', () => {
     abrir([paquete, regalo]);
     const tarjeta = screen.getByTestId('linea-regalo');
-    expect(within(tarjeta).getByText('🎁 Regalo: Frappé Oreo')).toBeInTheDocument();
+    expect(within(tarjeta).getByTestId('chip-regalo').textContent).toBe('🎁 REGALO');
+    expect(within(tarjeta).getByText('Frappé Oreo')).toBeInTheDocument();
+    expect(within(tarjeta).getByTestId('foto-regalo-inicial')).toBeInTheDocument();
     expect(within(tarjeta).getByText('Tamaño: Pequeño')).toBeInTheDocument();
     expect(within(tarjeta).getByText('Entera')).toBeInTheDocument();
     expect(within(tarjeta).getByText('Para: Lucía')).toBeInTheDocument();
@@ -102,7 +104,7 @@ describe('carrito: la línea de regalo', () => {
     abrir([paquete, regalo]);
     fireEvent.click(screen.getByRole('button', { name: 'Cambiar regalo' }));
     expect(screen.getByRole('dialog', { name: 'Elige tu regalo' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ahora no' }));
     // Al volver al carrito, el paquete sigue y ya no tiene regalo
     expect(screen.getByText('Donas Artesanales')).toBeInTheDocument();
     expect(screen.queryByTestId('linea-regalo')).toBeNull();

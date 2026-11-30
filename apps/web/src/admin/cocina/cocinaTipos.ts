@@ -47,6 +47,8 @@ export interface LineaComanda {
   nota?: string | null;
   /** Se empaca para llevar (pedido de mesa o de salón): cocina la destaca para empacarla aparte. */
   paraLlevar?: boolean;
+  /** Producto regalado por una promo REGALO: precio 0, cocina lo prepara igual y lo marca con 🎁 REGALO. */
+  esRegalo?: boolean;
   area?: string;
 }
 

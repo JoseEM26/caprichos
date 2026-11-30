@@ -60,6 +60,20 @@ export function distribucionSabores(l: { sabores?: Array<{ sabor_nombre: string;
   return lista.length > 0 ? lista.map((s) => `${s.cantidad} ${s.sabor_nombre}`).join(' · ') : null;
 }
 
+/** La nota sin el trozo «Regalo: …» (la insignia 🎁 REGALO ya lo dice). */
+export function notaSinRegalo(nota: string | null | undefined): string | null {
+  const t = (nota ?? '').split(' · ').map((x) => x.trim()).filter((x) => x && !/^regalo:/i.test(x)).join(' · ');
+  return t || null;
+}
+
+/** Nota que ve cocina: sin «Combo: …» en las partes de combo y sin «Regalo: …» en la línea regalada. */
+export function notaParaCocina(l: { linea_combo_id?: unknown; nota?: string | null; es_regalo?: boolean }, todas: Array<{ id?: unknown; nota?: string | null }>): string | null {
+  let nota = notaDeLinea(l, todas);
+  if (l.linea_combo_id != null) nota = notaSinCombo(nota);
+  if (l.es_regalo === true) nota = notaSinRegalo(nota);
+  return nota;
+}
+
 /**
  * Líneas del pedido que pertenecen a un área, con los campos que usa la pantalla de cocina.
  * `resaltado`: opciones resaltadas (manual «siempre» o automática «menos pedida»); cada opción elegida lleva
@@ -86,8 +100,9 @@ export function lineasDeArea(lineas: any[], areaId: bigint, resaltado?: Resaltad
           return { ...o, pocoPedida: motivo !== null, ...(motivo ? { motivoResaltado: motivo } : {}) };
         }),
         personas: l.nombres_persona ?? [],
-        nota: l.linea_combo_id != null ? notaSinCombo(notaDeLinea(l, lineas)) : notaDeLinea(l, lineas),
+        nota: notaParaCocina(l, lineas),
         paraLlevar: l.para_llevar === true,
+        esRegalo: l.es_regalo === true,
       };
     });
 }
@@ -1408,8 +1423,9 @@ export class ComandasService {
           combo: nombreComboDeLinea(l, p.lineas) ?? extraerNombreCombo(l),
           opciones: extraerOpciones(l),
           personas: l.nombres_persona ?? [],
-          nota: l.linea_combo_id != null ? notaSinCombo(notaDeLinea(l, p.lineas)) : notaDeLinea(l, p.lineas),
+          nota: notaParaCocina(l, p.lineas),
           paraLlevar: l.para_llevar === true,
+          esRegalo: l.es_regalo === true,
         }));
 
       const mesa = mesaDePedido(p);

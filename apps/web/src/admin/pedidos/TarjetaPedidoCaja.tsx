@@ -55,6 +55,7 @@ function ProductoTarjeta({ it }: { it: ItemCaja }) {
       <span className="cj2-prod-nombre">{it.cantidad}× {it.nombre}</span>
       {texto && <span className="cj2-prod-det" data-testid="producto-detalle">{texto}</span>}
       {it.paraLlevar && <ChipParaLlevar compacto />}
+      {it.regalo && <span data-testid="producto-regalo" style={{ fontWeight: 800, color: '#0B2C3E', background: '#FFF3C4', border: '1px solid #D99E39', borderRadius: 6, padding: '0 6px' }}>🎁 Regalo</span>}
       {it.nota && <span className="cj2-prod-nota">Nota: {it.nota}</span>}
       {it.partes.map((p) => (
         <span key={p.id} className="cj2-prod-parte" data-testid="producto-parte">→ {p.nombre}{textoDetalle(p) ? ` · ${textoDetalle(p)}` : ''}</span>

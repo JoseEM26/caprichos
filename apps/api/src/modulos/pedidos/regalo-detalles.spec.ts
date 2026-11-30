@@ -3,6 +3,7 @@ jest.mock('../../comun/socket/eventos.gateway', () => ({ EventosGateway: class {
 // party-puntos.service importa clientes.service (@nestjs/jwt, ESM): en las pruebas basta con un doble
 jest.mock('../clientes/party-puntos.service', () => ({ PartyPuntosService: class {} }));
 // Las promos REGALO vigentes se fijan en cada prueba; lo demás de regalo-compra es real
+jest.mock('../stock/producto-controlado', () => ({ ...jest.requireActual('../stock/producto-controlado'), quedanProductos: jest.fn().mockResolvedValue(new Map()) }));
 jest.mock('../ofertas/regalo-compra', () => ({
   ...jest.requireActual('../ofertas/regalo-compra'),
   regalosDisponibles: jest.fn(),
@@ -11,6 +12,7 @@ import { BadRequestException } from '@nestjs/common';
 import { PedidosService } from './pedidos.service';
 import { PagoPlanService } from './pago-plan.service';
 import { regalosDisponibles } from '../ofertas/regalo-compra';
+import { quedanProductos } from '../stock/producto-controlado';
 
 const regalosMock = regalosDisponibles as jest.Mock;
 
@@ -148,6 +150,23 @@ describe('Regalo con detalles (tamaño, opciones, vaso, nota)', () => {
     productos = [{ ...productoFrappe, grupos: [] } as any];
     const r = await regaloDelPedido([], 0, 'CARTA', 'MESA', { ofertaId: '10', productoId: '40' }, origen);
     expect(r.linea).toMatchObject({ esRegalo: true, precioUnitario: 0, nombresPersona: ['Regalo'] });
+  });
+
+  it('regalo automático de un producto que controla stock sin saldo suficiente: no se da y no tumba el pedido', async () => {
+    productos = [productoDona];
+    regalosMock.mockResolvedValue([{ oferta: { ...oferta, regalo_producto_ids: [41n] }, cumple: true }]);
+    (quedanProductos as jest.Mock).mockResolvedValueOnce(new Map([['41', 0]]));
+    await expect(regaloDelPedido([], 0, 'CAJA', 'MESA', undefined, { canal: 'CAJA' } as any)).resolves.toBeNull();
+  });
+
+  it('con saldo suficiente (contando lo ya pedido del mismo producto) el regalo sí se da', async () => {
+    productos = [productoDona];
+    regalosMock.mockResolvedValue([{ oferta: { ...oferta, regalo_producto_ids: [41n] }, cumple: true }]);
+    (quedanProductos as jest.Mock).mockResolvedValueOnce(new Map([['41', 7]]));
+    const r = await regaloDelPedido([{ productoId: 41n, cantidad: 6, sabores: [] }], 0, 'CAJA', 'MESA', undefined, { canal: 'CAJA' } as any);
+    expect(r.linea).toMatchObject({ esRegalo: true, precioUnitario: 0 });
+    (quedanProductos as jest.Mock).mockResolvedValueOnce(new Map([['41', 6]]));
+    await expect(regaloDelPedido([{ productoId: 41n, cantidad: 6, sabores: [] }], 0, 'CAJA', 'MESA', undefined, { canal: 'CAJA' } as any)).resolves.toBeNull();
   });
 
   it('el mismo regalo automático con el producto agotado tampoco tumba el pedido', async () => {

@@ -2,8 +2,8 @@ import { useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CategoriaCarta, ProductoCarta } from './tipos';
 import { VentanaProductoCarta } from './VentanaProductoCarta';
-import type { OfertaCarta } from './regaloPromo';
-import { Miniatura } from '../comun/Miniatura';
+import { FotoRegalo } from './FotoRegalo';
+import { CATEGORIAS_BEBIDA, productoDeCarta, tamanoMasBarato, textoPresentacionRegalo, textoQueElige, type OfertaCarta } from './regaloPromo';
 import { useDialogoAccesible } from '../comun/useDialogoAccesible';
 
 interface ElegirRegaloPromoProps {
@@ -14,30 +14,27 @@ interface ElegirRegaloPromoProps {
   onCerrar: () => void;
 }
 
-/** Misma lista que RaizCarta y TarjetaOferta: las bebidas piden el nombre de quien la toma. */
-const CATEGORIAS_BEBIDA = ['FRAPPES', 'ICED', 'FROZEN', 'CALIENTES'];
-
-function buscarProducto(categorias: CategoriaCarta[], productoId: string): { producto: ProductoCarta; categoria: string } | null {
-  for (const c of categorias) {
-    const producto = (c.productos ?? []).find((p) => String(p.id) === String(productoId));
-    if (producto) return { producto, categoria: c.nombre ?? '' };
-  }
-  return null;
+interface OpcionRegalo {
+  id: string;
+  nombre: string;
+  producto: ProductoCarta | null;
+  categoria: string;
 }
 
 /**
- * Paso «Elige tu regalo» de una promo independiente. Con varios regalos muestra la lista (foto y nombre);
- * con uno abre directo su ventana. La ventana es la del producto en modo regalo (precio 0, tamaño fijo).
- * Todo va en un portal a body: la tarjeta de la carta tiene transform al pasar el mouse.
+ * Paso «Elige tu regalo» de una promo independiente. Dice qué es libre, muestra cada regalo con su foto,
+ * agrupado por categoría cuando hay más de una, y deja elegir uno antes de abrir su ventana (precio 0, tamaño fijo).
+ * Con un solo regalo abre directo su ventana. Todo va en un portal a body: la tarjeta de la carta tiene transform.
  */
 export function ElegirRegaloPromo({ oferta, categorias, onCerrar }: ElegirRegaloPromoProps) {
   const regalos = oferta.regaloProductos ?? [];
   const [elegidoId, setElegidoId] = useState<string | null>(() => (regalos.length === 1 ? String(regalos[0].id) : null));
+  const [seleccion, setSeleccion] = useState<string | null>(null);
   const dialogoRef = useRef<HTMLDivElement>(null);
   const alTeclear = useDialogoAccesible(dialogoRef, onCerrar);
   const cantidad = Number(oferta.regaloCantidad) || 1;
 
-  const encontrado = useMemo(() => (elegidoId ? buscarProducto(categorias, elegidoId) : null), [categorias, elegidoId]);
+  const encontrado = useMemo(() => (elegidoId ? productoDeCarta(categorias, elegidoId) : null), [categorias, elegidoId]);
 
   if (elegidoId && encontrado) {
     const esBebida = CATEGORIAS_BEBIDA.includes(encontrado.categoria.toUpperCase());
@@ -69,34 +66,95 @@ export function ElegirRegaloPromo({ oferta, categorias, onCerrar }: ElegirRegalo
     );
   }
 
+  // Cada regalo con su producto (foto, tamaños) y su categoría; agrupados en el orden de la oferta
+  const opciones: OpcionRegalo[] = regalos.map((r) => {
+    const hallado = productoDeCarta(categorias, String(r.id));
+    return { id: String(r.id), nombre: r.nombre, producto: hallado?.producto ?? null, categoria: hallado?.categoria ?? '' };
+  });
+  const grupos = new Map<string, OpcionRegalo[]>();
+  for (const op of opciones) grupos.set(op.categoria, [...(grupos.get(op.categoria) ?? []), op]);
+  const productosRegalo = opciones.flatMap((op) => (op.producto ? [op.producto] : []));
+  const elegida = opciones.find((op) => op.id === seleccion) ?? null;
+
   return createPortal(
     <>
       <div onClick={onCerrar} style={{ position: 'fixed', inset: 0, zIndex: 30, background: 'rgba(11,44,62,0.55)' }} />
       <div role="dialog" aria-modal="true" aria-label="Elige tu regalo" ref={dialogoRef} onKeyDown={alTeclear} style={dialogoEstilo}>
-        <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto', color: 'var(--cp-navy)' }}>
-          <div style={{ fontWeight: 800, fontSize: 18 }}>🎁 Elige tu regalo</div>
-          <div style={{ fontSize: 13, color: 'var(--cp-soft)' }}>Te lo regalamos con «{oferta.nombre}». Después eliges sus detalles.</div>
-          {regalos.map((r) => {
-            const prod = buscarProducto(categorias, String(r.id))?.producto;
-            return (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => setElegidoId(String(r.id))}
-                style={{ minHeight: 56, display: 'flex', alignItems: 'center', gap: 12, padding: '6px 12px', borderRadius: 14, border: '1.5px solid var(--cp-line)', background: 'var(--cp-white)', color: 'var(--cp-navy)', textAlign: 'left', fontWeight: 700, fontSize: 14, cursor: 'pointer' }}
-              >
-                {prod?.fotoUrl ? (
-                  <Miniatura url={prod.fotoUrl} tamano={44} />
-                ) : (
-                  <span aria-hidden="true" style={{ width: 44, height: 44, borderRadius: 8, background: 'var(--cp-sand)', flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>
-                    {r.nombre.trim()[0]?.toUpperCase() ?? 'R'}
-                  </span>
-                )}
-                <span>{r.nombre}</span>
-              </button>
-            );
-          })}
-          <button type="button" onClick={onCerrar} style={botonSecundario}>Cancelar</button>
+        <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 12, overflowY: 'auto', color: 'var(--cp-navy)' }}>
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 18 }}>🎁 Elige tu regalo</div>
+            <div style={{ fontSize: 12, color: 'var(--cp-soft)', marginTop: 2 }}>De la promo «{oferta.nombre}»</div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, lineHeight: '18px' }}>
+            <div style={{ fontWeight: 800 }}>{textoQueElige(oferta, categorias)}</div>
+            <div style={{ color: 'var(--cp-soft)' }}>{textoPresentacionRegalo(productosRegalo)}</div>
+          </div>
+
+          {[...grupos.entries()].map(([categoria, items]) => (
+            <div key={categoria || 'sin-categoria'}>
+              {grupos.size > 1 && (
+                <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.06em', color: 'var(--cp-soft)', margin: '2px 0 8px' }}>
+                  {categoria ? categoria.toUpperCase() : 'OTROS'}
+                </div>
+              )}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: 10 }}>
+                {items.map((op) => {
+                  const on = seleccion === op.id;
+                  const presentacion = op.producto ? tamanoMasBarato(op.producto) : null;
+                  return (
+                    <button
+                      key={op.id}
+                      type="button"
+                      aria-pressed={on}
+                      aria-label={op.nombre}
+                      onClick={() => setSeleccion(op.id)}
+                      style={{
+                        position: 'relative',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                        padding: 8,
+                        minHeight: 44,
+                        borderRadius: 14,
+                        border: `2px solid ${on ? 'var(--cp-orange)' : 'var(--cp-line)'}`,
+                        background: 'var(--cp-white)',
+                        color: 'var(--cp-navy)',
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {on && (
+                        <span
+                          aria-hidden="true"
+                          style={{ position: 'absolute', top: 12, right: 12, width: 26, height: 26, borderRadius: 13, background: 'var(--cp-orange)', color: 'var(--cp-navy)', fontWeight: 800, fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                        >
+                          ✓
+                        </span>
+                      )}
+                      <FotoRegalo url={op.producto?.fotoUrl} nombre={op.nombre} llenar radio={10} />
+                      <span style={{ fontWeight: 800, fontSize: 14, lineHeight: '18px' }}>{op.nombre}</span>
+                      {op.categoria && (
+                        <span style={{ alignSelf: 'flex-start', fontSize: 10, fontWeight: 700, background: 'var(--cp-sand)', borderRadius: 9999, padding: '1px 8px' }}>{op.categoria}</span>
+                      )}
+                      <span style={{ fontWeight: 800, fontSize: 13, color: 'var(--cp-rust)' }}>Regalo · S/ 0.00</span>
+                      {presentacion && <span style={{ fontSize: 11, color: 'var(--cp-soft)' }}>Incluye: {presentacion.nombre}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+
+          <button
+            type="button"
+            disabled={!elegida}
+            onClick={() => elegida && setElegidoId(elegida.id)}
+            style={{ minHeight: 48, borderRadius: 12, border: 0, background: elegida ? 'var(--cp-orange)' : 'var(--cp-line)', color: elegida ? 'var(--cp-navy)' : 'var(--cp-soft)', fontWeight: 800, fontSize: 14, cursor: elegida ? 'pointer' : 'not-allowed' }}
+          >
+            Elegir este regalo
+          </button>
+          <button type="button" onClick={onCerrar} style={botonSecundario}>Ahora no</button>
         </div>
       </div>
     </>,
@@ -110,7 +168,7 @@ const dialogoEstilo = {
   left: '50%',
   top: '50%',
   transform: 'translate(-50%, -50%)',
-  width: 'min(420px, calc(100% - 24px))',
+  width: 'min(560px, calc(100% - 24px))',
   maxHeight: 'calc(100% - 24px)',
   overflow: 'hidden',
   display: 'flex',

@@ -1,6 +1,6 @@
 import type { OfertaItem } from '../admin/ofertas/ofertasApi';
-import { textoCompra, textoRegalo } from '../admin/ofertas/regaloTextos';
-import type { CategoriaCarta, LineaCarrito } from './tipos';
+import { textoCompra, textoRegalo, unirLista } from '../admin/ofertas/regaloTextos';
+import type { CategoriaCarta, LineaCarrito, ProductoCarta, TamanoCarta } from './tipos';
 
 /**
  * Promo «Regalo por compra» en la carta. La regla es la del servidor: cumple si las unidades del alcance
@@ -132,4 +132,46 @@ export function textoRegaloTarjeta(o: OfertaCarta, categorias: CategoriaCarta[] 
 /** Paquete de una promo independiente: «1 × Media docena de Donas». */
 export function textoPaquete(o: OfertaCarta): string {
   return `${Number(o.lleva) || 1} × ${nombreAlcance(o)}`;
+}
+
+/** Producto completo de la carta (foto, tamaños) con el nombre de su categoría; null si ya no está en la carta. */
+export function productoDeCarta(categorias: CategoriaCarta[], productoId: string): { producto: ProductoCarta; categoria: string } | null {
+  for (const c of categorias) {
+    const producto = (c.productos ?? []).find((p) => String(p.id) === String(productoId));
+    if (producto) return { producto, categoria: c.nombre ?? '' };
+  }
+  return null;
+}
+
+/** La presentación más barata del producto: es la que incluye el regalo. Null si no tiene tamaños. */
+export function tamanoMasBarato(p: ProductoCarta): TamanoCarta | null {
+  if (!p.tamanos?.length) return null;
+  return p.tamanos.reduce((m, t) => (Number(t.precio) < Number(m.precio) ? t : m));
+}
+
+/** Categorías de bebida: su regalo se pide con el nombre de quien la toma (misma lista que la carta). */
+export const CATEGORIAS_BEBIDA = ['FRAPPES', 'ICED', 'FROZEN', 'CALIENTES'];
+
+/** Nombres reales de las categorías de regalo de la oferta (solo las que la carta conoce). */
+export function categoriasDeRegalo(o: OfertaCarta, categorias: CategoriaCarta[]): string[] {
+  return (o.regaloCategoriaIds ?? []).map((id) => categorias.find((c) => String(c.id) === String(id))?.nombre).filter((n): n is string => !!n);
+}
+
+/** Qué se elige, con los nombres reales: «Elige 1 bebida de la categoría FRAPPES o CALIENTES», «Elige 1 de estos productos», «… o de la categoría X». */
+export function textoQueElige(o: OfertaCarta, categorias: CategoriaCarta[]): string {
+  if (!o.regaloCategoriaIds?.length) return 'Elige 1 de estos productos';
+  const cats = categoriasDeRegalo(o, categorias);
+  const nombres = cats.length ? unirLista(cats) : 'del regalo';
+  if (o.regaloProductoIds?.length) return `Elige 1 de estos productos o de la categoría ${nombres}`;
+  const bebidas = cats.length > 0 && cats.every((n) => CATEGORIAS_BEBIDA.includes(n.toUpperCase()));
+  return bebidas ? `Elige 1 bebida de la categoría ${nombres}` : `Elige 1 producto de la categoría ${nombres}`;
+}
+
+/** Presentación que incluye el regalo: «Incluye la presentación más pequeña (Regular 12 oz) sin costo. …». */
+export function textoPresentacionRegalo(productos: ProductoCarta[]): string {
+  const resto = 'Otro tamaño o extras se piden aparte como un producto normal.';
+  const nombres = [...new Set(productos.map((p) => tamanoMasBarato(p)?.nombre).filter((n): n is string => !!n))];
+  if (nombres.length === 0) return 'Los extras se piden aparte como un producto normal.';
+  const cual = nombres.length === 1 ? ` (${nombres[0]})` : ' de cada producto';
+  return `Incluye la presentación más pequeña${cual} sin costo. ${resto}`;
 }

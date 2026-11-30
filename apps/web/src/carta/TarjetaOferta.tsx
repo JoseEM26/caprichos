@@ -8,8 +8,9 @@ import { TextoEd } from './edicion';
 import { useEsMovil } from './useEsMovil';
 import { etiquetaModalidades } from './modalidadOferta';
 import { textoEnvioGratisHasta } from '../comun/envioGratis';
-import { OfertaCarta, textoPaquete, textoRegaloTarjeta } from './regaloPromo';
-import { textoElegirRegalo, textoRegalo } from '../admin/ofertas/regaloTextos';
+import { CATEGORIAS_BEBIDA, OfertaCarta, categoriasDeRegalo, productoDeCarta, textoPaquete, textoRegaloTarjeta } from './regaloPromo';
+import { textoRegalo } from '../admin/ofertas/regaloTextos';
+import { FotoRegalo } from './FotoRegalo';
 import { ElegirRegaloPromo } from './ElegirRegaloPromo';
 
 interface TarjetaOfertaProps {
@@ -184,6 +185,15 @@ export function TarjetaOferta({
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   };
+
+  // Regalo: fotos de los productos que se regalan (las primeras 3) y, si es de categoría, qué se elige
+  const fotosRegalo = oferta.tipo === 'REGALO'
+    ? (oferta.regaloProductos ?? []).map((r) => ({ id: String(r.id), nombre: r.nombre, foto: productoDeCarta(categorias, String(r.id))?.producto.fotoUrl ?? null }))
+    : [];
+  const catsRegalo = categoriasDeRegalo(oferta, categorias);
+  const sonBebidas = catsRegalo.length > 0 && catsRegalo.every((n) => CATEGORIAS_BEBIDA.includes(n.toUpperCase()));
+  const unirY = (xs: string[]): string => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`);
+  const eleccionCategoria = catsRegalo.length > 0 ? `1 ${sonBebidas ? 'bebida' : 'producto'} a elegir de ${unirY(catsRegalo)}` : null;
 
   const botonLabel = (() => {
     if (oferta.tipo === 'COMBO') {
@@ -458,9 +468,18 @@ export function TarjetaOferta({
             {oferta.horaHasta ? ` · Hasta las ${oferta.horaHasta}` : ''}
           </div>
         )}
-        {oferta.tipo === 'REGALO' && (oferta.regaloCategoriaIds?.length ?? 0) > 0 && (
+        {eleccionCategoria && (
           <div data-testid="elige-regalo" style={{ fontSize: '12px', lineHeight: '17px', color: 'var(--cp-navy)', fontWeight: 700 }}>
-            {textoElegirRegalo(oferta, categorias)}
+            {eleccionCategoria}
+          </div>
+        )}
+        {fotosRegalo.length > 0 && (
+          <div data-testid="de-regalo" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px', fontSize: '12px', color: 'var(--cp-navy)', fontWeight: 700 }}>
+            <span>De regalo:</span>
+            {fotosRegalo.slice(0, 3).map((r) => (
+              <FotoRegalo key={r.id} url={r.foto} nombre={r.nombre} tamano={28} radio={6} />
+            ))}
+            {fotosRegalo.length > 3 && <span data-testid="mas-regalos">+{fotosRegalo.length - 3} más</span>}
           </div>
         )}
 
