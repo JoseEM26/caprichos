@@ -198,6 +198,13 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
   const sucio = useCambiosSinGuardar(abierto, firma);
   const { cerrar, confirmando, setConfirmando } = useCierreConConfirmacion(sucio, onCerrar);
 
+  // Presentaciones que existen en los productos (por nombre), para fijar la del regalo
+  const presentacionesRegalo = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const p of productosDisponibles) for (const t of p.tamanos ?? []) if (t.valorId) m.set(t.valorId, t.nombre);
+    if (ofertaAEditar?.regaloTamanoValorId && ofertaAEditar.regaloTamanoNombre) m.set(String(ofertaAEditar.regaloTamanoValorId), ofertaAEditar.regaloTamanoNombre);
+    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [productosDisponibles, ofertaAEditar]);
   if (!abierto) return null;
 
   const alternarDia = (codigo: string) => {
@@ -281,13 +288,6 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
     const precio = t.precio != null && !isNaN(Number(t.precio)) ? ` · S/ ${Number(t.precio).toFixed(2)}` : '';
     return `${t.nombre} · ${t.unidades ?? 1} × ${productoElegido?.nombre ?? 'producto'}${precio}`;
   };
-  // Presentaciones que existen en los productos (por nombre), para fijar la del regalo
-  const presentacionesRegalo = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const p of productosDisponibles) for (const t of p.tamanos ?? []) if (t.valorId) m.set(t.valorId, t.nombre);
-    if (ofertaAEditar?.regaloTamanoValorId && ofertaAEditar.regaloTamanoNombre) m.set(String(ofertaAEditar.regaloTamanoValorId), ofertaAEditar.regaloTamanoNombre);
-    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [productosDisponibles, ofertaAEditar]);
   const elegidosTxt = unirLista([...prodsElegidos.map(nombreDe), ...catsElegidas.map((id) => `categoría ${nombreCategoria(id)}`)]);
 
   return (
