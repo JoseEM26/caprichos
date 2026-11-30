@@ -59,7 +59,7 @@ export function unidadesDelAlcance(o: OfertaCarta, lineas: LineaCarrito[], categ
 
 /** Vigente para la carta: activa, visible y con al menos un regalo. */
 function regaloVigente(o: OfertaCarta): boolean {
-  return o.tipo === 'REGALO' && o.activo !== false && o.visibleCarta !== false && o.vigenteAhora !== false && (o.regaloProductos?.length ?? 0) > 0;
+  return o.tipo === 'REGALO' && o.activo !== false && o.vigenteAhora !== false && (o.regaloProductos?.length ?? 0) > 0;
 }
 
 /** La primera promo REGALO vigente que el carrito cumple, con sus productos de regalo. */
