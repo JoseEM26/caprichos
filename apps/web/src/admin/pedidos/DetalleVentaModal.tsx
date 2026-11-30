@@ -92,7 +92,7 @@ function PestanaVenta({ p }: { p: PedidoExtra }) {
                     {notaSinRegalo(l.nota) && <small>Nota: {notaSinRegalo(l.nota)}</small>}
                   </td>
                   <td className="dv-num">{l.cantidad}</td>
-                  <td className="dv-num">{l.es_regalo ? `${formatearSoles(l.subtotal)} · Gratis` : formatearSoles(l.subtotal)}</td>
+                  <td className="dv-num">{l.es_regalo && Number(l.subtotal) <= 0 ? `${formatearSoles(l.subtotal)} · Gratis` : formatearSoles(l.subtotal)}</td>
                 </tr>
               ))}
             </tbody>

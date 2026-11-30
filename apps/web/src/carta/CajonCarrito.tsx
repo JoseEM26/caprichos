@@ -282,7 +282,7 @@ export function CajonCarrito({
                       )}
                       {personasRegalo && <div style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>Para: {personasRegalo}</div>}
                       {linea.nota && <div style={{ fontSize: '11px', color: 'var(--cp-soft)', fontStyle: 'italic' }}>Nota: {linea.nota}</div>}
-                      <div style={{ fontFamily: 'var(--fuente-titulos)', fontWeight: 800, fontSize: '14px', color: 'var(--cp-green)', marginTop: '4px' }}>Gratis</div>
+                      <div style={{ fontFamily: 'var(--fuente-titulos)', fontWeight: 800, fontSize: '14px', color: 'var(--cp-green)', marginTop: '4px' }}>{Number(linea.subtotal) > 0 ? `Gratis + extras S/ ${Number(linea.subtotal).toFixed(2)}` : 'Gratis'}</div>
                       <button
                         type="button"
                         onClick={() => {

@@ -109,6 +109,24 @@ describe('Pedir esta promo: el paso «Elige tu regalo» y la ventana del regalo'
     expect(screen.queryByRole('dialog', { name: 'Detalles de Frappé Oreo' })).toBeNull();
   });
 
+  it('una opción con costo (leche +S/ 1) se puede elegir en el regalo y solo se cobra ese extra; hay indicador de pasos', () => {
+    render(<TarjetaOferta oferta={promo} productos={[dona]} categorias={categorias} esMovilPreview={false} />);
+    pedirPromo();
+    agregarPaquete();
+    expect(screen.getByTestId('pasos-regalo')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Frappé' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Elegir este regalo' }));
+    expect(screen.getByTestId('progreso-regalo')).toBeInTheDocument();
+    const stevia = screen.getByRole('button', { name: /Stevia/ });
+    expect(stevia).not.toBeDisabled();
+    fireEvent.click(stevia);
+    fireEvent.change(screen.getByRole('textbox', { name: /Ingresa el nombre de la persona/i }), { target: { value: 'Lucía' } });
+    fireEvent.click(screen.getByRole('button', { name: /Agregar regalo al pedido/i }));
+    const regalo = agregarLinea.mock.calls[1][0];
+    expect(regalo).toMatchObject({ esRegalo: true, precioUnitario: 1, subtotal: 1 });
+    expect(regalo.opciones.map((o: { id: string }) => o.id)).toEqual(['stevia']);
+  });
+
   it('con un solo regalo, abre su ventana directo (sin lista)', () => {
     const unico = { ...promo, regaloProductos: [{ id: '20', nombre: 'Frappé' }] } as unknown as OfertaCarta;
     render(<TarjetaOferta oferta={unico} productos={[dona]} categorias={categorias} esMovilPreview={false} />);

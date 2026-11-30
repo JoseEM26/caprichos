@@ -86,6 +86,11 @@ export function ElegirRegaloPromo({ oferta, categorias, onCerrar }: ElegirRegalo
             <div style={{ fontSize: 12, color: 'var(--cp-soft)', marginTop: 2 }}>De la promo «{oferta.nombre}»</div>
           </div>
 
+          <nav aria-label="Pasos del regalo" data-testid="pasos-regalo" className="ca-pasos">
+            <span className="ca-pchip" data-hecho="no" aria-current="step">{`1 Elige tu regalo ${elegida ? '✓' : '·'}`}</span>
+            <span className="ca-pchip" data-hecho="opc">2 Personaliza y agrega</span>
+          </nav>
+
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, lineHeight: '18px' }}>
             <div style={{ fontWeight: 800 }}>{textoQueElige(oferta, categorias)}</div>
             <div style={{ color: 'var(--cp-soft)' }}>{textoPresentacionRegalo(productosRegalo, oferta)}</div>

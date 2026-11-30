@@ -107,7 +107,7 @@ describe('Regalo con detalles (tamaño, opciones, vaso, nota)', () => {
 
   const origen = { canal: 'CARTA' } as any;
 
-  it('regalo con tamaño, opciones, vaso y nota queda en la línea a precio 0 con sus detalles', async () => {
+  it('regalo con tamaño, opciones, vaso y nota: el producto sale a S/ 0 y solo se cobra el extra de la leche con costo', async () => {
     const linea = await regaloDelPedido([], 0, 'CARTA', 'MESA', {
       ofertaId: '10',
       productoId: '40',
@@ -122,15 +122,15 @@ describe('Regalo con detalles (tamaño, opciones, vaso, nota)', () => {
       productoId: 40n,
       regaloOfertaId: 10n,
       esRegalo: true,
-      precioUnitario: 0,
-      subtotal: 0,
+      precioUnitario: 2,
+      subtotal: 2,
       cantidad: 1,
       tamano: '12 oz',
       nombresPersona: ['Ana'],
       areaId: 1n,
     });
     expect(linea.linea.opciones).toEqual([
-      expect.objectContaining({ id: 200n, nombre: 'Leche de Almendras', precio_extra: 0, grupo_nombre: 'Tipo de Leche' }),
+      expect.objectContaining({ id: 200n, nombre: 'Leche de Almendras', precio_extra: 2, grupo_nombre: 'Tipo de Leche' }),
     ]);
     expect(linea.linea.nota).toBe('Regalo: Frappé gratis · sin hielo');
   });

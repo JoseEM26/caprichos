@@ -374,6 +374,7 @@ export class PedidosService {
         return null;
       }
     }
+    const precioExtras = Number(linea.opciones.reduce((s: number, o: any) => s + Number(o.precio_extra || 0), 0).toFixed(2));
     return {
       oferta,
       linea: {
@@ -382,14 +383,14 @@ export class PedidosService {
         regaloOfertaId: oferta.id,
         esRegalo: true,
         noSumaBeneficios: true,
-        // Regalo a S/ 0: sin precio, sin cortesía y sin opciones cobradas (un extra del producto tampoco se cobra)
-        precioUnitario: 0,
-        subtotal: 0,
+        // El producto del regalo sale a S/ 0; lo único que paga el cliente son los extras con costo que elija (p. ej. leche +S/ 4)
+        precioUnitario: precioExtras,
+        subtotal: Number((precioExtras * oferta.regalo_cantidad).toFixed(2)),
         cortesia: null,
         contenedora: false,
         paraLlevar: false,
         nota: [`Regalo: ${oferta.nombre}`, linea.nota].filter(Boolean).join(' · '),
-        opciones: linea.opciones.map((o: any) => ({ ...o, precio_extra: 0 })),
+        opciones: linea.opciones,
       },
     };
   }
