@@ -7,6 +7,7 @@ import { AuditoriaService } from '../auditoria/auditoria.service';
 import { UsuarioAutenticado } from '../acceso/acceso.tipos';
 import { ZonasService } from '../zonas/zonas.service';
 import { calcularEnvioDelivery } from '../ofertas/envio-gratis-promo';
+import { envioGratisPorOfertasDelPedido } from '../ofertas/regalo-compra';
 import { Ventana24hService } from '../chatbot/servicios/ventana-24h.service';
 import { obtenerFechaHoraLima } from '../local/local.util';
 import { aCentimos, bloquearCaja, enPesos, MEDIOS_COBRO } from '../caja/caja.calculo';
@@ -129,6 +130,8 @@ export class CambioUbicacionService {
       canal: pedido.canal,
       ahora: pedido.creado_en,
       envioGratisCupon,
+      // Combo o regalo del pedido con envío gratis: el envío sigue en 0 al cambiar la ubicación
+      envioGratisOferta: await envioGratisPorOfertasDelPedido(db as unknown as PrismaService, pedido),
     });
     const totalNuevo = totalPedido({ subtotal, descuento: pedido.descuento, envio, puntosCanjeados: pedido.puntos_canjeados });
     const envioAnterior = Number(pedido.envio ?? 0);

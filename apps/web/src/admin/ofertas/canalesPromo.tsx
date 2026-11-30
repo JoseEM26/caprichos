@@ -5,7 +5,7 @@
  * ADMIN/LOCAL = Caja y mozo, WEB = carta, WHATSAPP = BOT.
  */
 
-export type TipoOfertaCanal = 'DESCUENTO' | 'LLEVA_PAGA' | 'COMBO' | 'ENVIO_GRATIS' | 'CUPON';
+export type TipoOfertaCanal = 'DESCUENTO' | 'LLEVA_PAGA' | 'COMBO' | 'ENVIO_GRATIS' | 'REGALO' | 'CUPON';
 
 /** ¿Para qué tipo de pedido? Todas marcadas = sin restricción (se guarda vacío). */
 export interface ModalidadesEstado {
@@ -212,6 +212,7 @@ export function ayudaCanales(tipo: TipoOfertaCanal, e: CanalesEstado): string {
     ENVIO_GRATIS: 'El bot de WhatsApp no cobra envío en el delivery dentro del horario, días y fechas elegidos.',
     DESCUENTO: 'El bot de WhatsApp aplica este descuento al total del pedido y lo muestra en el resumen.',
     LLEVA_PAGA: 'El bot de WhatsApp aplica esta promoción al total del pedido y la muestra en el resumen.',
+    REGALO: 'El bot de WhatsApp aplica el regalo solo cuando el pedido cumple la compra.',
     COMBO: 'El bot de WhatsApp la ofrece en sus promociones y guía al cliente paso a paso para armarla (tamaño y elecciones), con el mismo stock y plan B de la carta.',
   };
   return `${base} ${bot[tipo]}`;

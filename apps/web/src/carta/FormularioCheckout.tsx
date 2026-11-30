@@ -34,6 +34,7 @@ import { PagoDivididoCarta } from './PagoDivididoCarta';
 import { cargarScriptCulqi, culqiApi, METODO_CULQI } from './pagos/culqiApi';
 import { AVISO_PAGO_EN_LINEA } from './pagos/PagarEnLinea';
 import {
+  CategoriaCarta,
   ConsultaEnvioRespuesta,
   DatosLocalCarta,
   DireccionCliente,
@@ -44,6 +45,8 @@ import {
   TipoComprobante,
 } from './tipos';
 import type { OfertaItem } from '../admin/ofertas/ofertasApi';
+import { BloqueRegalo } from './BloqueRegalo';
+import { promoDeliveryGratis, regaloCumplido } from './regaloPromo';
 import { EncabezadoDetalle } from './ElegirEnTarjetas';
 import { leerNombreInvitado } from './nombreInvitado';
 import { nombreMedio, TarjetasMedioPago } from './MediosPago';
@@ -384,6 +387,29 @@ export function FormularioCheckout({
 
   // Combos del carrito que no valen para la modalidad elegida (se avisa; el servidor también los rechaza)
   const [ofertasCarta, setOfertasCarta] = useState<OfertaItem[]>([]);
+  // Promos del día (incluye «Regalo por compra» y combos con delivery gratis) y categorías para contar unidades
+  const [ofertasRegalo, setOfertasRegalo] = useState<OfertaItem[]>([]);
+  const [categoriasRegalo, setCategoriasRegalo] = useState<CategoriaCarta[]>([]);
+  const [regaloElegidoId, setRegaloElegidoId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!checkoutAbierto) return;
+    let vigente = true;
+    Promise.all([
+      api.get<OfertaItem[]>('/carta/ofertas').catch(() => []),
+      api.get<CategoriaCarta[]>('/carta').catch(() => []),
+    ]).then(([o, c]) => {
+      if (!vigente) return;
+      setOfertasRegalo(Array.isArray(o) ? o : []);
+      setCategoriasRegalo(Array.isArray(c) ? c : []);
+    });
+    return () => {
+      vigente = false;
+    };
+  }, [checkoutAbierto]);
+  const regalo = regaloCumplido(ofertasRegalo, lineas, subtotal, categoriasRegalo);
+  const productoRegaloId = regalo && regalo.productos.some((p) => p.id === regaloElegidoId) ? regaloElegidoId : regalo?.productos[0]?.id ?? null;
+  // Regalo que viaja al crear el pedido (solo si el carrito lo cumple)
+  const regaloElegidoPedido = regalo && productoRegaloId ? { ofertaId: String(regalo.oferta.id), productoId: productoRegaloId } : undefined;
   useEffect(() => {
     if (!checkoutAbierto || !lineas.some((l) => l.ofertaId)) return;
     let vigente = true;
@@ -446,7 +472,9 @@ export function FormularioCheckout({
   // Envío gratis: por cupón de envío (aplicado) o por la promo ENVIO_GRATIS vigente. El servidor decide al crear el pedido.
   const envioGratisCupon = cuponAplicado?.envioGratis === true;
   const envioGratisPromo = !envioGratisCupon && !!zonaEnvio && envioGratisPromoAplica(promoEnvio, subtotal);
-  const envioGratisActivo = envioGratisCupon || envioGratisPromo;
+  // Delivery gratis por la promo de regalo o de un combo (incluyeEnvioGratis), si el pedido es delivery y hay zona
+  const envioGratisPorOferta = !envioGratisCupon && !envioGratisPromo && !!zonaEnvio && promoDeliveryGratis(ofertasRegalo, lineas, subtotal, categoriasRegalo);
+  const envioGratisActivo = envioGratisCupon || envioGratisPromo || envioGratisPorOferta;
   const costoEnvioEfectivo = modalidad === 'DELIVERY' ? (envioGratisActivo ? 0 : costoEnvio) : 0;
   const resumenEnvio =
     modalidad === 'DELIVERY' && zonaEnvio && tarifaZona !== null
@@ -1002,6 +1030,7 @@ export function FormularioCheckout({
       cuponCodigo: cuponAplicado ? cuponAplicado.codigo : undefined,
       puntosCanje: !cuponAplicado && puntosAplicados > 0 ? puntosAplicados : undefined,
       propina: !conCredito && propinaCobrable > 0 ? propinaCobrable : undefined,
+      regaloElegido: regaloElegidoPedido,
     };
 
     try {
@@ -2637,6 +2666,7 @@ export function FormularioCheckout({
 
                   {/* Resumen de totales */}
                   {!tieneCelularReal(telefono) && !tieneCelularReal(clienteCuenta?.telefono) && <AvisoSinCelular />}
+                  {!tarjetasPago && <BloqueRegalo regalo={regalo} elegidoId={productoRegaloId} onElegir={setRegaloElegidoId} />}
                   {!tarjetasPago && (
                   <div
                     style={{
@@ -2716,7 +2746,9 @@ export function FormularioCheckout({
                             ? `Envío gratis (cupón ${cuponAplicado?.codigo})`
                             : envioGratisPromo && promoEnvio
                               ? `Envío gratis (promoción): ${promoEnvio.nombre}`
-                              : 'Costo de envío'}
+                              : envioGratisPorOferta
+                                ? 'Delivery gratis con tu promo'
+                                : 'Costo de envío'}
                         </span>
                         <span style={{ fontWeight: 700 }}>
                           {envioGratisActivo

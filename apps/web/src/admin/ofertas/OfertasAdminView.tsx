@@ -12,6 +12,8 @@ import { ModalCombo } from './ModalCombo';
 import { ModalLlevaPaga } from './ModalLlevaPaga';
 import { ModalDescuento } from './ModalDescuento';
 import { ModalEnvioGratis } from './ModalEnvioGratis';
+import { ModalRegalo } from './ModalRegalo';
+import { resumenRegalo } from './regaloTextos';
 import { chipsModalidades, estadoDesdeCanales, incluyeModalidadFiltro, OPCIONES_FILTRO_MODALIDAD } from './canalesPromo';
 import { ModalCupon } from './ModalCupon';
 import { ModalUsosCupon } from './ModalUsosCupon';
@@ -383,6 +385,8 @@ export function OfertasAdminView() {
   const [modalDescuentoAbierto, setModalDescuentoAbierto] = useState(false);
   const [modalEnvioAbierto, setModalEnvioAbierto] = useState(false);
   const [envioAEditar, setEnvioAEditar] = useState<OfertaItem | null>(null);
+  const [modalRegaloAbierto, setModalRegaloAbierto] = useState(false);
+  const [regaloAEditar, setRegaloAEditar] = useState<OfertaItem | null>(null);
   const [descuentoAEditar, setDescuentoAEditar] = useState<OfertaItem | null>(null);
 
   const [modalCuponAbierto, setModalCuponAbierto] = useState(false);
@@ -495,7 +499,7 @@ export function OfertasAdminView() {
 
   // Las promos de envío gratis viven en esta pestaña: se aplican solas, sin código, como los descuentos
   const descuentos = useMemo(
-    () => ofertas.filter((o) => (o.tipo === 'DESCUENTO' || o.tipo === 'DESCUENTO_AUTOMATICO' || o.tipo === 'ENVIO_GRATIS') && incluyeModalidadFiltro(o.modalidades, filtroModalidad)),
+    () => ofertas.filter((o) => (o.tipo === 'DESCUENTO' || o.tipo === 'DESCUENTO_AUTOMATICO' || o.tipo === 'ENVIO_GRATIS' || o.tipo === 'REGALO') && incluyeModalidadFiltro(o.modalidades, filtroModalidad)),
     [ofertas, filtroModalidad],
   );
 
@@ -633,6 +637,8 @@ export function OfertasAdminView() {
       await ofertasApi.actualizarOferta(descuentoAEditar.id, datos);
     } else if (envioAEditar) {
       await ofertasApi.actualizarOferta(envioAEditar.id, datos);
+    } else if (regaloAEditar) {
+      await ofertasApi.actualizarOferta(regaloAEditar.id, datos);
     } else {
       await ofertasApi.crearOferta(datos);
     }
@@ -640,6 +646,7 @@ export function OfertasAdminView() {
     setLlevaPagaAEditar(null);
     setDescuentoAEditar(null);
     setEnvioAEditar(null);
+    setRegaloAEditar(null);
     await cargarDatos();
   };
 
@@ -1029,6 +1036,7 @@ export function OfertasAdminView() {
                   </div>
 
                   <ChipsModalidad modalidades={pr.modalidades} />
+                  {pr.incluyeEnvioGratis && <div style={{ fontSize: '12px', fontWeight: 700 }}>+ Delivery gratis</div>}
                   <div style={{ fontSize: '12px', lineHeight: '16px', color: 'var(--cp-soft)' }}>
                     {horarioTxt}
                   </div>
@@ -1185,10 +1193,15 @@ export function OfertasAdminView() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: '12px' }}>
             {descuentos.map((d) => {
               const esEnvio = d.tipo === 'ENVIO_GRATIS';
-              const valorBig = esEnvio
+              const esRegalo = d.tipo === 'REGALO';
+              const valorBig = esRegalo
+                ? '🎁 Regalo'
+                : esEnvio
                 ? 'Envío gratis'
                 : d.descuentoTipo === 'PORCENTAJE' ? `${d.descuentoValor} %` : `s/ ${d.descuentoValor}`;
-              const aplicaTxt = esEnvio
+              const aplicaTxt = esRegalo
+                ? ''
+                : esEnvio
                 ? 'en el delivery, todas las zonas'
                 : d.alcanceCategoriaId || d.categoriaNombre
                   ? `en ${d.categoriaNombre || 'Categoría'}`
@@ -1307,6 +1320,7 @@ export function OfertasAdminView() {
                     </span>
                   </div>
 
+                  {esRegalo && <div style={{ fontSize: '13px', lineHeight: '18px' }}>{resumenRegalo(d)}</div>}
                   <ChipsModalidad modalidades={d.modalidades} />
                   <div style={{ fontSize: '12px', lineHeight: '16px', color: 'var(--cp-soft)' }}>
                     {horarioTxt}
@@ -1318,6 +1332,11 @@ export function OfertasAdminView() {
                     <button
                       type="button"
                       onClick={() => {
+                        if (esRegalo) {
+                          setRegaloAEditar(d);
+                          setModalRegaloAbierto(true);
+                          return;
+                        }
                         if (esEnvio) {
                           setEnvioAEditar(d);
                           setModalEnvioAbierto(true);
@@ -2291,6 +2310,11 @@ export function OfertasAdminView() {
           setLlevaPagaAEditar(null);
           setModalLlevaPagaAbierto(true);
         }}
+        onElegirRegalo={() => {
+          setModalArmarOfertaAbierto(false);
+          setRegaloAEditar(null);
+          setModalRegaloAbierto(true);
+        }}
         onElegirDescuento={() => {
           setModalArmarOfertaAbierto(false);
           setDescuentoAEditar(null);
@@ -2329,6 +2353,18 @@ export function OfertasAdminView() {
         onCerrar={() => {
           setModalEnvioAbierto(false);
           setEnvioAEditar(null);
+        }}
+        onGuardar={guardarOfertaHandler}
+      />
+
+      <ModalRegalo
+        abierto={modalRegaloAbierto}
+        ofertaAEditar={regaloAEditar}
+        productosDisponibles={productos}
+        categorias={categorias}
+        onCerrar={() => {
+          setModalRegaloAbierto(false);
+          setRegaloAEditar(null);
         }}
         onGuardar={guardarOfertaHandler}
       />

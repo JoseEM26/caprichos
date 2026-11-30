@@ -243,6 +243,14 @@ export class ReservaPedidoDto {
   confirmarCapacidad?: boolean;
 }
 
+export class RegaloElegidoDto {
+  @IsString({ message: 'ofertaId debe ser texto' })
+  ofertaId!: string;
+
+  @IsString({ message: 'productoId debe ser texto' })
+  productoId!: string;
+}
+
 export class CrearPedidoDto {
   @ValidateNested()
   @Type(() => ClienteDto)
@@ -296,6 +304,12 @@ export class CrearPedidoDto {
   @IsOptional()
   @IsString()
   cuponDarId?: string;
+
+  /** Regalo de una promo REGALO: la oferta y el producto que eligió el cliente (si la oferta tiene varios). */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => RegaloElegidoDto)
+  regaloElegido?: RegaloElegidoDto;
 
   /** Puntos de la cuenta que se canjean como descuento; solo con sesión de cliente */
   @IsOptional()

@@ -49,10 +49,12 @@ export function aplicaPromoEnvio(promo: PromoEnvioGratis | null, subtotal: numbe
  */
 export async function calcularEnvioDelivery(
   prisma: PrismaService,
-  params: { subtotal: number; tarifaZona: number; canal: string; ahora?: Date; envioGratisCupon?: boolean; modalidad?: string },
+  params: { subtotal: number; tarifaZona: number; canal: string; ahora?: Date; envioGratisCupon?: boolean; envioGratisOferta?: boolean; modalidad?: string },
 ): Promise<{ envio: number; promo: PromoEnvioGratis | null }> {
   // Cupón de envío gratis canjeado en el pedido: gana sobre la promo y sobre el monto (se cuenta su uso aparte)
   if (params.envioGratisCupon) return { envio: 0, promo: null };
+  // Combo o regalo del pedido que incluye envío gratis (solo delivery; lo decide regalo-compra): gana sobre la tarifa
+  if (params.envioGratisOferta) return { envio: 0, promo: null };
   const promo = await promoEnvioGratisVigente(prisma, params.canal, params.ahora, params.modalidad);
   if (aplicaPromoEnvio(promo, params.subtotal)) return { envio: 0, promo };
   const regla: ReglaEnvioGratis = await leerReglaEnvioGratis(prisma);

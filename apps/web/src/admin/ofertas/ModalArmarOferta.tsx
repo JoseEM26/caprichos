@@ -4,6 +4,7 @@ interface ModalArmarOfertaProps {
   onElegirCombo: () => void;
   onElegirPromo: () => void;
   onElegirDescuento: () => void;
+  onElegirRegalo?: () => void;
 }
 
 export function ModalArmarOferta({
@@ -12,6 +13,7 @@ export function ModalArmarOferta({
   onElegirCombo,
   onElegirPromo,
   onElegirDescuento,
+  onElegirRegalo,
 }: ModalArmarOfertaProps) {
   if (!abierto) return null;
 
@@ -175,6 +177,35 @@ export function ModalArmarOferta({
               Ejemplo: 10 % en waffles los domingos
             </span>
           </button>
+          {onElegirRegalo && (
+            <button
+              type="button"
+              onClick={onElegirRegalo}
+              style={{
+                textAlign: 'left',
+                border: '1.5px solid var(--cp-navy)',
+                borderRadius: '14px',
+                backgroundColor: 'var(--cp-white)',
+                color: 'var(--cp-navy)',
+                padding: '14px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px',
+                cursor: 'pointer',
+                fontFamily: 'inherit',
+              }}
+            >
+              <span style={{ fontFamily: 'Montserrat, sans-serif', fontWeight: 800, fontSize: '16px' }}>
+                🎁 Regalo por compra
+              </span>
+              <span style={{ fontSize: '13px', lineHeight: '18px' }}>
+                El cliente compra cierta cantidad y se lleva de regalo uno de los productos que elijas. Puede incluir delivery gratis.
+              </span>
+              <span style={{ fontSize: '12px', color: 'var(--cp-soft)' }}>
+                Ejemplo: compra 6 donas y llévate un Frappé de regalo, hasta las 10 pm
+              </span>
+            </button>
+          )}
         </div>
       </div>
     </div>

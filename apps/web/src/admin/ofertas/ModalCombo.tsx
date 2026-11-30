@@ -136,6 +136,7 @@ export function ModalCombo({
   const [fechaHasta, setFechaHasta] = useState('');
   const [canales, setCanales] = useState<CanalesEstado>(canalesPorDefecto('COMBO'));
   const [visibleCarta, setVisibleCarta] = useState(true);
+  const [incluyeEnvioGratis, setIncluyeEnvioGratis] = useState(false);
 
   // Estados de control
   const [mensajeError, setMensajeError] = useState('');
@@ -202,6 +203,7 @@ export function ModalCombo({
       setFechaHasta(fHasta ? fHasta.slice(0, 10) : '');
       setCanales(estadoDesdeOferta(comboAEditar));
       setVisibleCarta(comboAEditar.visibleCarta !== false);
+      setIncluyeEnvioGratis(comboAEditar.incluyeEnvioGratis === true);
       setPestana('datos');
       setVerErrores(false);
       setMensajeError('');
@@ -222,6 +224,7 @@ export function ModalCombo({
       setFechaDesde('');
       setFechaHasta('');
       setCanales(canalesPorDefecto('COMBO'));
+      setIncluyeEnvioGratis(false);
       setPestana('datos');
       setVerErrores(false);
       setMensajeError('');
@@ -327,7 +330,7 @@ export function ModalCombo({
     const hay = verErrores && !!erroresPestanas.find((e) => e.id === id)?.error;
     return hay ? { insignia: '!', insigniaError: true } : {};
   };
-  const firma = JSON.stringify([nombre, descripcion, categoriaId, fotoArchivoId, partes, vigentes, dias, horaDesde, horaHasta, fechaDesde, fechaHasta, canales, visibleCarta]);
+  const firma = JSON.stringify([nombre, descripcion, categoriaId, fotoArchivoId, partes, vigentes, dias, horaDesde, horaHasta, fechaDesde, fechaHasta, canales, visibleCarta, incluyeEnvioGratis]);
   const sucio = useCambiosSinGuardar(abierto, firma);
   const { cerrar, confirmando, setConfirmando } = useCierreConConfirmacion(sucio, onCerrar);
 
@@ -383,6 +386,7 @@ export function ModalCombo({
         modalidades: modalidadesDesdeEstado(canales.modalidades),
         activo: comboAEditar ? comboAEditar.activo : true,
         ...(comboAEditar ? { visibleCarta } : {}),
+        incluyeEnvioGratis,
         imagenArchivoId: fotoArchivoId,
         tamanos: vigentes.map((t) => ({
           ...(t.tamanoValorId ? { tamanoValorId: t.tamanoValorId } : {}),
@@ -966,6 +970,10 @@ export function ModalCombo({
                 <div style={{ flex: 1, minWidth: '140px' }}>
                   <SelectorCanales id="canal-combo" tipo="COMBO" valor={canales} onChange={setCanales} />
                   {comboAEditar && <SelectorVisibleCarta id="combo-visible-carta" visibleCarta={visibleCarta} onChange={setVisibleCarta} />}
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 700, minHeight: '44px', marginTop: '8px' }}>
+                    <input type="checkbox" checked={incluyeEnvioGratis} onChange={(e) => setIncluyeEnvioGratis(e.target.checked)} />
+                    Incluye delivery gratis
+                  </label>
                 </div>
               </div>
             </div>

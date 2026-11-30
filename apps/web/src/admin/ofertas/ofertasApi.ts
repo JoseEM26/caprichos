@@ -102,9 +102,12 @@ export interface LlevaPagaConfig {
   }>;
 }
 
+/** Tipos de oferta. REGALO = «Compra N × producto y llévate de regalo…» (con o sin delivery gratis). */
+export type TipoOferta = 'COMBO' | 'LLEVA_PAGA' | 'DESCUENTO' | 'DESCUENTO_AUTOMATICO' | 'ENVIO_GRATIS' | 'REGALO';
+
 export interface OfertaItem {
   id: string;
-  tipo: 'COMBO' | 'LLEVA_PAGA' | 'DESCUENTO' | 'DESCUENTO_AUTOMATICO' | 'ENVIO_GRATIS';
+  tipo: TipoOferta;
   nombre: string;
   descripcion?: string | null;
   lleva?: number | null;
@@ -138,6 +141,14 @@ export interface OfertaItem {
   /** Medios de pago con los que vale (promo por medio); vacío = cualquier medio */
   mediosPago?: string[];
   limiteUsos?: number | null;
+  /** REGALO: productos que se pueden regalar (con más de uno, el cliente elige uno). */
+  regaloProductoIds?: string[];
+  /** REGALO: unidades que se regalan (def. 1). */
+  regaloCantidad?: number;
+  /** REGALO y COMBO: el pedido lleva delivery gratis cuando cumple la promo. */
+  incluyeEnvioGratis?: boolean;
+  /** REGALO (lectura): nombres de los productos de regalo. */
+  regaloProductos?: { id: string; nombre: string }[];
   usosActuales?: number;
   noSumaBeneficios?: boolean;
   mostrarEnSaludoBot?: boolean;
@@ -333,6 +344,12 @@ export interface RevisionCupon {
   canje?: { en: string | null; por: string | null; canal: string | null; pedido: string | null } | null;
 }
 
+/** Campos que se envían al crear o actualizar una oferta (los de REGALO solo cuando aplican). */
+export type OfertaPayload = Partial<Omit<OfertaItem, 'id' | 'tipo' | 'regaloProductos' | 'creadoEn'>> & {
+  nombre: string;
+  tipo: TipoOferta;
+};
+
 export const ofertasApi = {
   // Ofertas (Promos y Descuentos)
   async listarOfertas(tipo?: string, soloActivas?: boolean, canal?: string): Promise<OfertaItem[]> {
@@ -344,11 +361,12 @@ export const ofertasApi = {
     return api.get<OfertaItem[]>(`/admin/ofertas${query}`);
   },
 
-  async crearOferta(payload: any): Promise<OfertaItem> {
+  /** Crear: el payload ya lleva `tipo`, y en REGALO, `regaloProductoIds`, `regaloCantidad` e `incluyeEnvioGratis`. */
+  async crearOferta(payload: OfertaPayload): Promise<OfertaItem> {
     return api.post<OfertaItem>('/admin/ofertas', payload);
   },
 
-  async actualizarOferta(id: string, payload: any): Promise<OfertaItem> {
+  async actualizarOferta(id: string, payload: OfertaPayload): Promise<OfertaItem> {
     return api.put<OfertaItem>(`/admin/ofertas/${id}`, payload);
   },
 

@@ -946,6 +946,8 @@ model ClienteFacturacion {
 
 model PedidoLinea {
   es_cortesia      Boolean            @default(false)
+  /// Producto regalado por una oferta REGALO: precio 0, no suma al total, puntos ni comisiones
+  es_regalo        Boolean            @default(false)
   /// Comer en el local (MESA/COMER_LOCAL): esta línea se lleva empacada. Solo el personal la marca; no aplica a delivery ni a recoger.
   para_llevar      Boolean            @default(false)
   /// «Servicio o producto» libre: descripción en `nombre`, monto en `precio_unit` (cantidad 1). Sin producto ni stock.
@@ -1903,7 +1905,7 @@ model ContactMechanism {
 
 model Oferta {
   id                   BigInt         @id @default(autoincrement())
-  tipo                 String         // COMBO | LLEVA_PAGA | DESCUENTO | ENVIO_GRATIS
+  tipo                 String         // COMBO | LLEVA_PAGA | DESCUENTO | ENVIO_GRATIS | REGALO
   nombre               String         @unique
   descripcion          String?
   lleva                Int?
@@ -1938,8 +1940,13 @@ model Oferta {
   solo_primera_compra  Boolean        @default(false)
   // Se muestra en la carta virtual (no apaga el descuento: solo la vista de la promoción)
   visible_carta        Boolean        @default(true)
+  // REGALO: productos que se regalan (si hay varios, el cliente elige uno) y cuántas unidades
+  regalo_producto_ids  BigInt[]       @default([])
+  regalo_cantidad      Int            @default(1)
+  // COMBO o REGALO: con delivery, el envío del pedido queda en S/ 0
+  incluye_envio_gratis Boolean        @default(false)
 
-  categoria            Categoria?     @relation(fields: [alcance_categoria_id], references: [id])
+  categoria           Categoria?     @relation(fields: [alcance_categoria_id], references: [id])
   producto             Producto?      @relation(fields: [alcance_producto_id], references: [id])
   imagen_archivo       Archivo?       @relation(fields: [imagen_archivo_id], references: [id])
   combosPrecio         ComboPrecio[]

@@ -1464,7 +1464,8 @@ describe('PedidosService', () => {
         const res = await service.crear({ ...pedidoBaseDto, modalidad: 'RECOGER', entrega: undefined }, 'idemp-promo-recoger', { canal: 'CARTA' });
 
         expect(res.envio).toBe(0);
-        expect(prismaMock.oferta.findMany).not.toHaveBeenCalled();
+        // La promo de envío no se consulta en recoger (el regalo por compra sí se consulta en toda modalidad)
+        expect(prismaMock.oferta.findMany).not.toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ tipo: 'ENVIO_GRATIS' }) }));
         expect(prismaMock.oferta.update).not.toHaveBeenCalledWith(expect.objectContaining({ where: { id: 77n } }));
       });
     });

@@ -16,8 +16,8 @@ import { ComboParteDto, ComboPrecioDto, EsDescuentoValorValidoConstraint } from 
 
 export class ActualizarOfertaDto {
   @IsOptional()
-  @IsIn(['COMBO', 'LLEVA_PAGA', 'DESCUENTO', 'DESCUENTO_AUTOMATICO', 'ENVIO_GRATIS'], { message: 'Tipo de oferta no válido' })
-  tipo?: 'COMBO' | 'LLEVA_PAGA' | 'DESCUENTO' | 'DESCUENTO_AUTOMATICO' | 'ENVIO_GRATIS';
+  @IsIn(['COMBO', 'LLEVA_PAGA', 'DESCUENTO', 'DESCUENTO_AUTOMATICO', 'ENVIO_GRATIS', 'REGALO'], { message: 'Tipo de oferta no válido' })
+  tipo?: 'COMBO' | 'LLEVA_PAGA' | 'DESCUENTO' | 'DESCUENTO_AUTOMATICO' | 'ENVIO_GRATIS' | 'REGALO';
 
   @IsOptional()
   @IsString({ message: 'El nombre debe ser un texto' })
@@ -122,6 +122,22 @@ export class ActualizarOfertaDto {
   @IsInt()
   @Min(1)
   limiteUsos?: number | null;
+
+  /** REGALO: productos que se regalan (si hay varios, el cliente elige uno) */
+  @IsOptional()
+  @IsArray({ message: 'regaloProductoIds debe ser un arreglo' })
+  regaloProductoIds?: (string | number)[];
+
+  /** REGALO: unidades que se regalan (por defecto 1) */
+  @IsOptional()
+  @IsInt({ message: 'regaloCantidad debe ser un entero' })
+  @Min(1, { message: 'regaloCantidad debe ser al menos 1' })
+  regaloCantidad?: number;
+
+  /** COMBO o REGALO: con delivery, el envío queda en S/ 0 */
+  @IsOptional()
+  @IsBoolean()
+  incluyeEnvioGratis?: boolean;
 
   @IsOptional()
   @IsBoolean()

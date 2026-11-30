@@ -13,6 +13,7 @@ import { AuditoriaService } from '../auditoria/auditoria.service';
 import { UsuarioAutenticado } from '../acceso/acceso.tipos';
 import { ZonasService } from '../zonas/zonas.service';
 import { calcularEnvioDelivery } from '../ofertas/envio-gratis-promo';
+import { envioGratisPorOfertasDelPedido } from '../ofertas/regalo-compra';
 import { UbicarPedidoDto } from './dto/ubicar-pedido.dto';
 import { totalPedido } from '../../comun/total-pedido';
 
@@ -83,6 +84,8 @@ export class UbicarPedidoService {
       canal: pedido.canal,
       ahora: pedido.creado_en,
       envioGratisCupon,
+      // Combo o regalo del pedido con envío gratis: el envío sigue en 0 al ubicarlo
+      envioGratisOferta: await envioGratisPorOfertasDelPedido(this.prisma, pedido),
     });
     const total = totalPedido({ subtotal, descuento: pedido.descuento, envio, puntosCanjeados: pedido.puntos_canjeados });
 

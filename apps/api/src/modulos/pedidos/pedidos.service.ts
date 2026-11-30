@@ -24,6 +24,7 @@ import { EventosGateway } from '../../comun/socket/eventos.gateway';
 import { LocalService } from '../local/local.service';
 import { ZonasService } from '../zonas/zonas.service';
 import { calcularEnvioDelivery, PromoEnvioGratis } from '../ofertas/envio-gratis-promo';
+import { incluyeEnvioGratisPorOferta, productoRegaloElegido, regalosDisponibles } from '../ofertas/regalo-compra';
 import { OfertasService } from '../ofertas/ofertas.service';
 import { sumarUsoCompartido } from '../ofertas/cupon-canje';
 import { darCuponAlCrear, type ResultadoCuponAlCrear } from './cupon-al-crear';
@@ -262,6 +263,58 @@ export class PedidosService {
       });
     }
     return r.monto;
+  }
+
+  /**
+   * Promo REGALO que aplica a la compra: la que eligió el cliente si cumple; si no, la primera que cumple.
+   * Devuelve la oferta y la línea a S/ 0 del producto regalado (sin precio, total, puntos ni comisión).
+   */
+  private async regaloDelPedido(
+    lineas: any[],
+    subtotal: number,
+    canal: string,
+    modalidad: string | undefined,
+    elegido?: { ofertaId: string; productoId: string },
+  ): Promise<{ oferta: { id: bigint; nombre: string; regalo_cantidad: number }; linea: any } | null> {
+    const cumplen = (
+      await regalosDisponibles(this.prisma, { lineas: lineas.filter((l) => !l.cortesia), subtotal, canal, modalidad })
+    ).filter((d) => d.cumple);
+    if (cumplen.length === 0) return null;
+    const elegida = cumplen.find((d) => String(d.oferta.id) === elegido?.ofertaId) ?? cumplen[0];
+    const productoElegido = String(elegida.oferta.id) === elegido?.ofertaId ? elegido?.productoId : null;
+    const productoId = productoRegaloElegido(elegida.oferta.regalo_producto_ids, productoElegido);
+    if (productoId === null) return null;
+    const producto = await this.prisma.producto.findUnique({ where: { id: productoId }, include: { categoria: true } });
+    if (!producto || producto.oculto) return null;
+    const oferta = elegida.oferta;
+    return {
+      oferta,
+      linea: {
+        productoId: producto.id,
+        ofertaId: null,
+        regaloOfertaId: oferta.id,
+        esRegalo: true,
+        categoriaId: producto.categoria_id,
+        noSumaBeneficios: true,
+        nombre: producto.nombre,
+        tamano: null,
+        cantidad: oferta.regalo_cantidad,
+        unidadesTamano: 1,
+        precioUnitario: 0,
+        subtotal: 0,
+        cortesia: null,
+        contenedora: false,
+        areaId: producto.categoria?.area_id ?? null,
+        nota: `Regalo: ${oferta.nombre}`,
+        paraLlevar: false,
+        nombresPersona: [],
+        personasEntrada: [],
+        partesCombo: [],
+        opciones: [],
+        sabores: [],
+        requisitosOpcion: [],
+      },
+    };
   }
 
   private async clienteIdentificado(dto: CrearPedidoDto, origen?: OrigenPedido): Promise<bigint | null> {
@@ -620,7 +673,7 @@ export class PedidosService {
         data: {
           pedido_id: pedidoId,
           producto_id: lin.contenedora ? null : lin.productoId,
-          oferta_id: lin.ofertaId ?? null,
+          oferta_id: lin.ofertaId ?? lin.regaloOfertaId ?? null,
           nombre: lin.nombre,
           tamano: lin.tamano,
           cantidad: lin.cantidad,
@@ -631,6 +684,7 @@ export class PedidosService {
           nota: lin.nota,
           para_llevar: lin.paraLlevar === true,
           es_cortesia: !!lin.cortesia,
+          es_regalo: lin.esRegalo === true,
           opciones: lin.opciones.map((o: any) => ({
             id: o.id.toString(),
             nombre: o.nombre,
@@ -1082,6 +1136,7 @@ export class PedidosService {
       clienteConSesion: canalPedido === 'CARTA' && !!origen?.clientePartyId,
     });
 
+
     // Pedido del personal (mozo/caja): lleva el descuento del personal desde que se crea, sobre lo elegible,
     // y su total queda a cargo del trabajador (se acumula en Créditos del personal, no se cobra en caja)
     let colaboradorId: bigint | null = null;
@@ -1259,6 +1314,23 @@ export class PedidosService {
       envio = 0;
       zonaId = null;
       entregaOrigen = null;
+    }
+
+    // Promo REGALO («compra N y lleva un regalo»): si la compra cumple, el producto va como línea a S/ 0.
+    // Va después de la promo de envío para que ambas consultas no se mezclen; el regalo no suma al total ni a puntos.
+    const regalo = await this.regaloDelPedido(lineasCalculadas, subtotalCalculado, canalPedido, dto.modalidad, dto.regaloElegido);
+    // Combo o regalo que trae envío gratis: con delivery el envío queda en 0 (gana sobre la tarifa y sobre la promo de envío)
+    const envioGratisOferta = await incluyeEnvioGratisPorOferta(this.prisma, {
+      lineas: lineasCalculadas.filter((lin) => !lin.cortesia),
+      subtotal: subtotalCalculado,
+      canal: canalPedido,
+      modalidad: dto.modalidad,
+      ofertaIdsEnPedido: [...lineasCalculadas.filter((lin) => lin.ofertaId).map((lin) => lin.ofertaId), ...(regalo ? [regalo.oferta.id] : [])],
+    });
+    if (regalo) lineasCalculadas.push(regalo.linea);
+    if (envioGratisOferta) {
+      envio = 0;
+      envioPromo = null;
     }
 
     // Pedido extra: el envío ya se cobró en el original
@@ -1625,6 +1697,10 @@ export class PedidosService {
           where: { id: BigInt(desgloseDescuento.ofertaId) },
           data: { usos_actuales: { increment: 1 } },
         });
+      }
+      // Promo REGALO: cuenta un uso al crear el pedido con el regalo
+      if (regalo) {
+        await tx.oferta.update({ where: { id: regalo.oferta.id }, data: { usos_actuales: { increment: 1 } } });
       }
       // Envío gratis por promo: cuenta un uso solo si de verdad dejó el envío en 0
       if (envioPromo) {

@@ -1,9 +1,10 @@
 import { OfertaItem } from '../admin/ofertas/ofertasApi';
 import { CategoriaCarta, DatosLocalCarta, LineaCarrito } from './tipos';
 import { calcularValorBeneficio } from './useBeneficiosCarta';
+import { avisoRegaloFaltaPoco } from './regaloPromo';
 
 export interface AvisoTeFaltaPocoInfo {
-  tipo: 'LLEVA_PAGA' | 'DESCUENTO' | 'ENVIO_GRATIS';
+  tipo: 'LLEVA_PAGA' | 'REGALO' | 'DESCUENTO' | 'ENVIO_GRATIS';
   texto: string;
   productoIdParaAgregar?: string;
 }
@@ -92,6 +93,12 @@ export function obtenerAvisoTeFaltaPoco(params: {
 
   if (candidatoLlevaPaga) {
     return candidatoLlevaPaga;
+  }
+
+  // 1b. Evaluar REGALO (regalo por compra): unidades o monto que faltan para el regalo
+  const avisoRegalo = avisoRegaloFaltaPoco(ofertas, lineas, subtotal, categorias);
+  if (avisoRegalo) {
+    return { tipo: 'REGALO', texto: avisoRegalo };
   }
 
   // 2. Evaluar DESCUENTO con compra mínima

@@ -7,6 +7,7 @@ import { TextoEd } from './edicion';
 import { useEsMovil } from './useEsMovil';
 import { etiquetaModalidades } from './modalidadOferta';
 import { textoEnvioGratisHasta } from '../comun/envioGratis';
+import { textoRegaloTarjeta } from './regaloPromo';
 
 interface TarjetaOfertaProps {
   oferta: OfertaItem;
@@ -56,6 +57,10 @@ export function TarjetaOferta({
         }
       }
       return { textoPrecio: 'Combo especial', textoBadge: 'Combo' };
+    }
+
+    if (oferta.tipo === 'REGALO') {
+      return { textoPrecio: '🎁 Regalo', textoBadge: 'Regalo' };
     }
 
     if (oferta.tipo === 'ENVIO_GRATIS') {
@@ -321,6 +326,14 @@ export function TarjetaOferta({
               {condicionMedios}
             </span>
           )}
+          {oferta.incluyeEnvioGratis && (oferta.tipo === 'REGALO' || oferta.tipo === 'COMBO') && (
+            <span
+              data-testid="etiqueta-delivery-gratis"
+              style={{ fontSize: '11px', fontWeight: 700, background: 'color-mix(in srgb, #2E7D32 15%, var(--cp-cream))', color: '#2E7D32', borderRadius: '9999px', padding: '2px 8px' }}
+            >
+              + Delivery gratis
+            </span>
+          )}
           {soloModalidad && (
             <span
               data-testid="etiqueta-modalidad"
@@ -396,6 +409,13 @@ export function TarjetaOferta({
         >
           <TextoEd clave={`promo:${oferta.id}:nombre`} valor={oferta.nombre} ayuda="Nombre de la promoción" />
         </div>
+
+        {oferta.tipo === 'REGALO' && (
+          <div data-testid="texto-regalo" style={{ fontSize: '12px', lineHeight: '17px', color: 'var(--cp-navy)', fontWeight: 600 }}>
+            {textoRegaloTarjeta(oferta)}
+            {oferta.horaHasta ? ` · Hasta las ${oferta.horaHasta}` : ''}
+          </div>
+        )}
 
         {oferta.descripcion && (
           <div

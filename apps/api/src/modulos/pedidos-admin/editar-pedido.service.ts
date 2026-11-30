@@ -9,6 +9,7 @@ import { PagoPlanService, PlanPagoItem } from '../pedidos/pago-plan.service';
 import { ZonasService } from '../zonas/zonas.service';
 import { OfertasService } from '../ofertas/ofertas.service';
 import { calcularEnvioDelivery } from '../ofertas/envio-gratis-promo';
+import { envioGratisPorOfertasDelPedido } from '../ofertas/regalo-compra';
 import { ImpresionService } from '../impresion/impresion.service';
 import { DireccionesClienteService } from '../clientes/direcciones-cliente.service';
 import { PartyPuntosService } from '../clientes/party-puntos.service';
@@ -754,7 +755,7 @@ export class EditarPedidoService {
         throw new ConflictException({ codigo: 'FUERA_DE_COBERTURA', mensaje: 'La ubicación indicada se encuentra fuera de nuestra zona de cobertura' });
       }
       zonaId = zona.zonaId;
-      const calculo = await calcularEnvioDelivery(this.prisma, { subtotal, tarifaZona: Number(zona.tarifa), canal: pedido.canal, ahora: pedido.creado_en, envioGratisCupon: false });
+      const calculo = await calcularEnvioDelivery(this.prisma, { subtotal, tarifaZona: Number(zona.tarifa), canal: pedido.canal, ahora: pedido.creado_en, envioGratisCupon: false, envioGratisOferta: await envioGratisPorOfertasDelPedido(this.prisma, pedido) });
       envio = calculo.envio;
       promoId = calculo.promo ? String(calculo.promo.id) : null;
       origen = e?.origen ?? pedido.entrega_origen ?? 'GPS';

@@ -1,4 +1,4 @@
-export type TipoOferta = 'COMBO' | 'LLEVA_PAGA' | 'DESCUENTO' | 'ENVIO_GRATIS';
+export type TipoOferta = 'COMBO' | 'LLEVA_PAGA' | 'DESCUENTO' | 'ENVIO_GRATIS' | 'REGALO';
 export type TipoDescuento = 'PORCENTAJE' | 'MONTO' | 'ENVIO_GRATIS';
 export type TipoComboParte = 'A_ELECCION' | 'UNA_DE' | 'FIJO';
 export type ModoCupon = 'UNICO_COMPROBANTE' | 'COMPARTIDO' | 'ASIGNADO_PERSONAL';
@@ -140,6 +140,12 @@ export interface OfertaItem {
   vigenteAhora?: boolean;
   imagenArchivoId?: string | null;
   imagenUrl?: string | null;
+  /** REGALO: productos que se pueden regalar (el cliente elige uno si hay varios) y cuántos. */
+  regaloProductoIds?: string[];
+  regaloCantidad?: number;
+  regaloProductos?: { id: string; nombre: string }[];
+  /** COMBO o REGALO: con delivery, el envío queda en S/ 0. */
+  incluyeEnvioGratis?: boolean;
 }
 
 export interface ReglaAcumulacionItem {
