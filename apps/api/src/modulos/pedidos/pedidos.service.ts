@@ -24,7 +24,7 @@ import { EventosGateway } from '../../comun/socket/eventos.gateway';
 import { LocalService } from '../local/local.service';
 import { ZonasService } from '../zonas/zonas.service';
 import { calcularEnvioDelivery, PromoEnvioGratis } from '../ofertas/envio-gratis-promo';
-import { incluyeEnvioGratisPorOferta, productoRegaloElegido, regalosDisponibles } from '../ofertas/regalo-compra';
+import { incluyeEnvioGratisPorOferta, productoRegaloElegido, productosDeRegalo, regalosDisponibles } from '../ofertas/regalo-compra';
 import { OfertasService } from '../ofertas/ofertas.service';
 import { sumarUsoCompartido } from '../ofertas/cupon-canje';
 import { darCuponAlCrear, type ResultadoCuponAlCrear } from './cupon-al-crear';
@@ -282,7 +282,7 @@ export class PedidosService {
     if (cumplen.length === 0) return null;
     const elegida = cumplen.find((d) => String(d.oferta.id) === elegido?.ofertaId) ?? cumplen[0];
     const productoElegido = String(elegida.oferta.id) === elegido?.ofertaId ? elegido?.productoId : null;
-    const productoId = productoRegaloElegido(elegida.oferta.regalo_producto_ids, productoElegido);
+    const productoId = productoRegaloElegido(await productosDeRegalo(this.prisma, elegida.oferta), productoElegido);
     if (productoId === null) return null;
     const producto = await this.prisma.producto.findUnique({ where: { id: productoId }, include: { categoria: true } });
     if (!producto || producto.oculto) return null;

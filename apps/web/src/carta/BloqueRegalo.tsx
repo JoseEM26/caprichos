@@ -38,18 +38,21 @@ export function BloqueRegalo({ regalo, elegidoId, onElegir }: BloqueRegaloProps)
       {varios && (
         <fieldset style={{ border: 0, margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
           <legend style={{ fontSize: '12px', fontWeight: 700, marginBottom: '4px' }}>Elige un regalo</legend>
-          {productos.map((p) => (
-            <label key={p.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', minHeight: '40px', fontSize: '14px', fontWeight: 600 }}>
-              <input
-                type="radio"
-                name="regalo-elegido"
-                value={p.id}
-                checked={(elegidoId ?? productos[0]?.id) === p.id}
-                onChange={() => onElegir(p.id)}
-              />
-              {p.nombre}
-            </label>
-          ))}
+          {/* Con una categoría entera puede haber muchos: la lista tiene alto máximo y se desplaza */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '240px', overflowY: 'auto' }}>
+            {productos.map((p) => (
+              <label key={p.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', minHeight: '40px', fontSize: '14px', fontWeight: 600 }}>
+                <input
+                  type="radio"
+                  name="regalo-elegido"
+                  value={p.id}
+                  checked={(elegidoId ?? productos[0]?.id) === p.id}
+                  onChange={() => onElegir(p.id)}
+                />
+                {p.nombre}
+              </label>
+            ))}
+          </div>
         </fieldset>
       )}
     </section>

@@ -128,6 +128,11 @@ export class ActualizarOfertaDto {
   @IsArray({ message: 'regaloProductoIds debe ser un arreglo' })
   regaloProductoIds?: (string | number)[];
 
+  /** REGALO: categorías de las que el cliente elige un producto (se suman a los productos sueltos) */
+  @IsOptional()
+  @IsArray({ message: 'regaloCategoriaIds debe ser un arreglo' })
+  regaloCategoriaIds?: (string | number)[];
+
   /** REGALO: unidades que se regalan (por defecto 1) */
   @IsOptional()
   @IsInt({ message: 'regaloCantidad debe ser un entero' })

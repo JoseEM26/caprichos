@@ -143,11 +143,13 @@ export interface OfertaItem {
   limiteUsos?: number | null;
   /** REGALO: productos que se pueden regalar (con más de uno, el cliente elige uno). */
   regaloProductoIds?: string[];
+  /** REGALO: categorías de regalo; el cliente elige uno de sus productos activos. Debe haber productos o categorías. */
+  regaloCategoriaIds?: string[];
   /** REGALO: unidades que se regalan (def. 1). */
   regaloCantidad?: number;
   /** REGALO y COMBO: el pedido lleva delivery gratis cuando cumple la promo. */
   incluyeEnvioGratis?: boolean;
-  /** REGALO (lectura): nombres de los productos de regalo. */
+  /** REGALO (lectura): productos de regalo ya expandidos por el servidor (sueltos + los de las categorías, sin repetir). */
   regaloProductos?: { id: string; nombre: string }[];
   usosActuales?: number;
   noSumaBeneficios?: boolean;
@@ -344,7 +346,7 @@ export interface RevisionCupon {
   canje?: { en: string | null; por: string | null; canal: string | null; pedido: string | null } | null;
 }
 
-/** Campos que se envían al crear o actualizar una oferta (los de REGALO solo cuando aplican). */
+/** Campos que se envían al crear o actualizar una oferta (los de REGALO solo cuando aplican: `regaloProductoIds` y/o `regaloCategoriaIds`). */
 export type OfertaPayload = Partial<Omit<OfertaItem, 'id' | 'tipo' | 'regaloProductos' | 'creadoEn'>> & {
   nombre: string;
   tipo: TipoOferta;

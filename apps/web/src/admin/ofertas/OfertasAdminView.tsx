@@ -1320,7 +1320,7 @@ export function OfertasAdminView() {
                     </span>
                   </div>
 
-                  {esRegalo && <div style={{ fontSize: '13px', lineHeight: '18px' }}>{resumenRegalo(d)}</div>}
+                  {esRegalo && <div style={{ fontSize: '13px', lineHeight: '18px' }}>{resumenRegalo(d, categorias)}</div>}
                   <ChipsModalidad modalidades={d.modalidades} />
                   <div style={{ fontSize: '12px', lineHeight: '16px', color: 'var(--cp-soft)' }}>
                     {horarioTxt}

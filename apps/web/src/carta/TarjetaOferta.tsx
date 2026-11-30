@@ -8,6 +8,7 @@ import { useEsMovil } from './useEsMovil';
 import { etiquetaModalidades } from './modalidadOferta';
 import { textoEnvioGratisHasta } from '../comun/envioGratis';
 import { textoRegaloTarjeta } from './regaloPromo';
+import { textoElegirRegalo } from '../admin/ofertas/regaloTextos';
 
 interface TarjetaOfertaProps {
   oferta: OfertaItem;
@@ -25,7 +26,7 @@ function fmt(n: number): string {
 export function TarjetaOferta({
   oferta,
   productos,
-  categorias: _categorias,
+  categorias,
   onSeleccionarCategoria,
   esMovilPreview,
 }: TarjetaOfertaProps) {
@@ -412,8 +413,13 @@ export function TarjetaOferta({
 
         {oferta.tipo === 'REGALO' && (
           <div data-testid="texto-regalo" style={{ fontSize: '12px', lineHeight: '17px', color: 'var(--cp-navy)', fontWeight: 600 }}>
-            {textoRegaloTarjeta(oferta)}
+            {textoRegaloTarjeta(oferta, categorias)}
             {oferta.horaHasta ? ` · Hasta las ${oferta.horaHasta}` : ''}
+          </div>
+        )}
+        {oferta.tipo === 'REGALO' && (oferta.regaloCategoriaIds?.length ?? 0) > 0 && (
+          <div data-testid="elige-regalo" style={{ fontSize: '12px', lineHeight: '17px', color: 'var(--cp-navy)', fontWeight: 700 }}>
+            {textoElegirRegalo(oferta, categorias)}
           </div>
         )}
 

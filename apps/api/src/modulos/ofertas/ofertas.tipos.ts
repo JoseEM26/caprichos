@@ -142,7 +142,10 @@ export interface OfertaItem {
   imagenUrl?: string | null;
   /** REGALO: productos que se pueden regalar (el cliente elige uno si hay varios) y cuántos. */
   regaloProductoIds?: string[];
+  /** REGALO: categorías de las que el cliente elige un producto */
+  regaloCategoriaIds?: string[];
   regaloCantidad?: number;
+  /** REGALO: lista entre la que elige el cliente (productos sueltos + activos de las categorías), por nombre */
   regaloProductos?: { id: string; nombre: string }[];
   /** COMBO o REGALO: con delivery, el envío queda en S/ 0. */
   incluyeEnvioGratis?: boolean;

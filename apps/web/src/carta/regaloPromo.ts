@@ -60,7 +60,7 @@ export function avisoRegaloFaltaPoco(ofertas: OfertaItem[], lineas: LineaCarrito
   if (lineas.length === 0 || subtotal <= 0) return null;
   for (const o of ofertas) {
     if (!regaloVigente(o) || regaloCumplido([o], lineas, subtotal, categorias)) continue;
-    const regalos = textoRegalo(o);
+    const regalos = textoRegalo(o, categorias);
     const lleva = Number(o.lleva) || 0;
     const minima = Number(o.compraMinima) || 0;
     if (lleva > 0) {
@@ -80,6 +80,6 @@ export function avisoRegaloFaltaPoco(ofertas: OfertaItem[], lineas: LineaCarrito
 }
 
 /** Texto de la promo para la tarjeta de la carta: «Compra 6 × Donas y llévate de regalo: Frappé o Cappuccino». */
-export function textoRegaloTarjeta(o: OfertaItem): string {
-  return `${textoCompra(o)} y llévate de regalo: ${textoRegalo(o)}`;
+export function textoRegaloTarjeta(o: OfertaItem, categorias: CategoriaCarta[] = []): string {
+  return `${textoCompra(o)} y llévate de regalo: ${textoRegalo(o, categorias)}`;
 }

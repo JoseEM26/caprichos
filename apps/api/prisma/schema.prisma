@@ -1943,6 +1943,8 @@ model Oferta {
   // REGALO: productos que se regalan (si hay varios, el cliente elige uno) y cuántas unidades
   regalo_producto_ids  BigInt[]       @default([])
   regalo_cantidad      Int            @default(1)
+  // REGALO: categorías de las que el cliente elige un producto (además de regalo_producto_ids)
+  regalo_categoria_ids BigInt[]       @default([])
   // COMBO o REGALO: con delivery, el envío del pedido queda en S/ 0
   incluye_envio_gratis Boolean        @default(false)
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ModalConPestanas } from '../../comun/ModalConPestanas';
 import { AvisoErrorOferta, ConfirmarSalir, PieOferta, primeraConError, useCambiosSinGuardar, useCierreConConfirmacion } from './modalOfertaComun';
 import { OfertaItem } from './ofertasApi';
+import { unirLista } from './regaloTextos';
 import { CanalesEstado, ERROR_SIN_CANALES, SelectorCanales, SelectorVisibleCarta, canalesDesdeEstado, canalesPorDefecto, errorModalidades, estadoDesdeOferta, modalidadesDesdeEstado } from './canalesPromo';
 
 const DIAS = [
@@ -41,6 +42,10 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
   const [compraMinima, setCompraMinima] = useState('');
   const [incluyeEnvioGratis, setIncluyeEnvioGratis] = useState(false);
   const [regaloIds, setRegaloIds] = useState<string[]>([]);
+  const [regaloCategoriaIds, setRegaloCategoriaIds] = useState<string[]>([]);
+  // Qué puede regalar: productos sueltos, una o más categorías, o ambas (el cliente escoge uno)
+  const [modoProductos, setModoProductos] = useState(true);
+  const [modoCategorias, setModoCategorias] = useState(false);
   const [buscarRegalo, setBuscarRegalo] = useState('');
   const [regaloCantidad, setRegaloCantidad] = useState('1');
   const [dias, setDias] = useState<string[]>([]);
@@ -72,7 +77,12 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
       setLleva(ofertaAEditar.lleva ? String(ofertaAEditar.lleva) : '');
       setCompraMinima(ofertaAEditar.compraMinima ? String(ofertaAEditar.compraMinima) : '');
       setIncluyeEnvioGratis(ofertaAEditar.incluyeEnvioGratis === true);
-      setRegaloIds((ofertaAEditar.regaloProductoIds || []).map(String));
+      const regIds = (ofertaAEditar.regaloProductoIds || []).map(String);
+      const regCats = (ofertaAEditar.regaloCategoriaIds || []).map(String);
+      setRegaloIds(regIds);
+      setRegaloCategoriaIds(regCats);
+      setModoProductos(regIds.length > 0 || regCats.length === 0);
+      setModoCategorias(regCats.length > 0);
       setRegaloCantidad(String(ofertaAEditar.regaloCantidad || 1));
       setDias((ofertaAEditar.dias || []).map((d) => DIAS[(d - 1 + 7) % 7]?.[0] || 'lun'));
       setHoraDesde(ofertaAEditar.horaDesde || '');
@@ -92,6 +102,9 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
       setCompraMinima('');
       setIncluyeEnvioGratis(false);
       setRegaloIds([]);
+      setRegaloCategoriaIds([]);
+      setModoProductos(true);
+      setModoCategorias(false);
       setRegaloCantidad('1');
       setDias([]);
       setHoraDesde('');
@@ -130,8 +143,11 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
     if (hayMinima && (isNaN(minimaNum) || minimaNum < 0)) return 'La compra mínima debe ser un monto mayor o igual a 0, o déjala vacía.';
     return null;
   };
+  // Lo que cuenta como regalo: solo los modos encendidos
+  const prodsElegidos = modoProductos ? regaloIds : [];
+  const catsElegidas = modoCategorias ? regaloCategoriaIds : [];
   const errorRegalo = (): string | null => {
-    if (regaloIds.length === 0) return 'Elige al menos un producto de regalo.';
+    if (prodsElegidos.length === 0 && catsElegidas.length === 0) return 'Elige al menos un producto o una categoría de regalo.';
     const cant = parseInt(regaloCantidad, 10);
     if (isNaN(cant) || cant < 1) return 'La cantidad de regalo debe ser 1 o más.';
     return null;
@@ -153,7 +169,7 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
     const hay = verErrores && !!erroresPestanas.find((e) => e.id === id)?.error;
     return hay ? { insignia: '!', insigniaError: true } : {};
   };
-  const firma = JSON.stringify([nombre, alcance, productoId, categoriaIds, lleva, compraMinima, incluyeEnvioGratis, regaloIds, regaloCantidad, dias, horaDesde, horaHasta, fechaDesde, fechaHasta, canales, limiteUsos, orden, visibleCarta]);
+  const firma = JSON.stringify([nombre, alcance, productoId, categoriaIds, lleva, compraMinima, incluyeEnvioGratis, regaloIds, regaloCategoriaIds, modoProductos, modoCategorias, regaloCantidad, dias, horaDesde, horaHasta, fechaDesde, fechaHasta, canales, limiteUsos, orden, visibleCarta]);
   const sucio = useCambiosSinGuardar(abierto, firma);
   const { cerrar, confirmando, setConfirmando } = useCierreConConfirmacion(sucio, onCerrar);
 
@@ -167,6 +183,9 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
   };
   const alternarCategoria = (id: string) => {
     setCategoriaIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+  const alternarCategoriaRegalo = (id: string) => {
+    setRegaloCategoriaIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
   // Guardar: si hay un error, salta a la primera pestaña con error y lo muestra.
@@ -190,7 +209,8 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
         alcanceCategoriaIds: alcance === 'CATEGORIAS' ? categoriaIds : [],
         lleva: alcance === 'SOLO_MONTO' ? null : llevaNum,
         compraMinima: hayMinima ? minimaNum : null,
-        regaloProductoIds: regaloIds,
+        regaloProductoIds: prodsElegidos,
+        regaloCategoriaIds: catsElegidas,
         regaloCantidad: parseInt(regaloCantidad, 10),
         incluyeEnvioGratis,
         dias: diasNum,
@@ -222,13 +242,14 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
   const campo = { display: 'flex', flexDirection: 'column' as const, gap: '4px', fontSize: '13px', fontWeight: 700 };
   const input = { minHeight: '44px', padding: '0 10px', borderRadius: '10px', border: '1.5px solid var(--cp-line)', fontSize: '14px' };
   const filtrados = productosDisponibles.filter((p) => p.nombre.toLowerCase().includes(buscarRegalo.trim().toLowerCase()));
-  const elegidosTxt = regaloIds.map(nombreDe).join(', ');
+  const nombreCategoria = (id: string) => categorias.find((c) => String(c.id) === id)?.nombre ?? id;
+  const elegidosTxt = unirLista([...prodsElegidos.map(nombreDe), ...catsElegidas.map((id) => `categoría ${nombreCategoria(id)}`)]);
 
   return (
     <>
       <ModalConPestanas
         titulo={titulo}
-        subtitulo="El cliente compra lo que pidas y se lleva de regalo uno de los productos que elijas."
+        subtitulo="El cliente compra lo que pidas y se lleva de regalo uno de los productos o de una categoría que elijas."
         alCerrar={cerrar}
         bloquearCierre={guardando || confirmando}
         pestanaActiva={pestana}
@@ -324,23 +345,72 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
           { id: 'regalo', etiqueta: '¿Qué regalan?', ...marca('regalo'), contenido: (
             <>
             <div style={campo}>
-              Buscar producto de regalo
-              <input value={buscarRegalo} onChange={(e) => setBuscarRegalo(e.target.value)} style={input} placeholder="Escribe para filtrar" />
+              ¿Qué puede elegir el cliente?
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                {([
+                  [modoProductos, () => setModoProductos((v) => !v), 'Productos específicos'],
+                  [modoCategorias, () => setModoCategorias((v) => !v), 'Una categoría (el cliente elige uno de sus productos)'],
+                ] as const).map(([on, alternar, texto]) => (
+                  <button
+                    key={texto}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={alternar}
+                    style={{
+                      minHeight: '44px',
+                      borderRadius: '9999px',
+                      border: '1.5px solid var(--cp-navy)',
+                      backgroundColor: on ? 'var(--cp-navy)' : 'transparent',
+                      color: on ? 'var(--cp-cream)' : 'var(--cp-navy)',
+                      padding: '0 14px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {texto}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', maxHeight: '220px', overflowY: 'auto', border: '1px solid var(--cp-line)', borderRadius: '10px', padding: '6px' }}>
-              {filtrados.map((p) => (
-                <label key={p.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', minHeight: '40px', fontSize: '14px', fontWeight: 600 }}>
-                  <input type="checkbox" checked={regaloIds.includes(p.id)} onChange={() => alternarRegalo(p.id)} />
-                  {p.nombre}
-                </label>
-              ))}
-              {filtrados.length === 0 && <span style={{ fontSize: '13px', color: 'var(--cp-soft)' }}>Ningún producto coincide.</span>}
-            </div>
+
+            {modoProductos && (
+              <>
+              <div style={campo}>
+                Buscar producto de regalo
+                <input value={buscarRegalo} onChange={(e) => setBuscarRegalo(e.target.value)} style={input} placeholder="Escribe para filtrar" />
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', maxHeight: '220px', overflowY: 'auto', border: '1px solid var(--cp-line)', borderRadius: '10px', padding: '6px' }}>
+                {filtrados.map((p) => (
+                  <label key={p.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', minHeight: '40px', fontSize: '14px', fontWeight: 600 }}>
+                    <input type="checkbox" checked={regaloIds.includes(p.id)} onChange={() => alternarRegalo(p.id)} />
+                    {p.nombre}
+                  </label>
+                ))}
+                {filtrados.length === 0 && <span style={{ fontSize: '13px', color: 'var(--cp-soft)' }}>Ningún producto coincide.</span>}
+              </div>
+              </>
+            )}
+
+            {modoCategorias && (
+              <div style={campo}>
+                Categorías de regalo
+                {categorias.length === 0 && <span style={{ fontSize: '13px', color: 'var(--cp-soft)', fontWeight: 600 }}>No hay categorías cargadas.</span>}
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', fontWeight: 600 }}>
+                  {categorias.map((c) => (
+                    <label key={c.id} style={{ display: 'flex', alignItems: 'center', gap: '6px', minHeight: '36px', padding: '0 10px', borderRadius: '9999px', border: '1.5px solid var(--cp-line)' }}>
+                      <input type="checkbox" checked={regaloCategoriaIds.includes(c.id)} onChange={() => alternarCategoriaRegalo(c.id)} />
+                      {c.nombre}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div style={{ fontSize: '13px' }}>
-              {regaloIds.length > 0 ? <><b>Regalos elegidos:</b> {elegidosTxt}</> : 'Todavía no hay regalos elegidos.'}
+              {elegidosTxt ? <><b>Regalos elegidos:</b> {elegidosTxt}</> : 'Todavía no hay regalos elegidos.'}
             </div>
             <div style={{ fontSize: '12px', color: 'var(--cp-soft)' }}>
-              Si eliges varios, el cliente escoge uno.
+              Si eliges varios productos o una categoría, el cliente escoge uno.
             </div>
             <label style={{ ...campo, maxWidth: '200px' }}>
               Unidades que se regalan

@@ -374,7 +374,8 @@ export class OfertasService {
     this.validarModalidadesEnvio(tipoFinal, dto.modalidades);
     this.validarMediosPromo(tipoFinal, dto.mediosPago);
     const regaloIds = [...new Set((dto.regaloProductoIds ?? []).map(String))];
-    if (esRegalo) await this.validarRegalo({ lleva: dto.lleva ?? null, compraMinima: dto.compraMinima ?? null, regaloIds });
+    const regaloCatIds = [...new Set((dto.regaloCategoriaIds ?? []).map(String))];
+    if (esRegalo) await this.validarRegalo({ lleva: dto.lleva ?? null, compraMinima: dto.compraMinima ?? null, regaloIds, regaloCatIds });
 
     const creada = await this.prisma.$transaction(async (tx) => {
       const oferta = await tx.oferta.create({
@@ -413,6 +414,7 @@ export class OfertasService {
           activo: dto.activo ?? false,
           imagen_archivo_id: dto.imagenArchivoId ? BigInt(dto.imagenArchivoId) : null,
           regalo_producto_ids: esRegalo ? regaloIds.map((x) => BigInt(x)) : [],
+          regalo_categoria_ids: esRegalo ? regaloCatIds.map((x) => BigInt(x)) : [],
           regalo_cantidad: esRegalo ? (dto.regaloCantidad ?? 1) : 1,
           incluye_envio_gratis: (tipoFinal === 'COMBO' || esRegalo) && (dto.incluyeEnvioGratis ?? false),
         },
@@ -572,12 +574,14 @@ export class OfertasService {
     const esEnvioActualizado = tipoActualizado === 'ENVIO_GRATIS';
     const esRegaloActualizado = tipoActualizado === 'REGALO';
     const regaloIdsActualizar = dto.regaloProductoIds !== undefined ? [...new Set(dto.regaloProductoIds.map(String))] : null;
+    const regaloCatIdsActualizar = dto.regaloCategoriaIds !== undefined ? [...new Set(dto.regaloCategoriaIds.map(String))] : null;
     if (esRegaloActualizado) {
       // Se valida con lo que quedará guardado: lo que manda el DTO o, si no, lo que ya tenía la oferta
       await this.validarRegalo({
         lleva: dto.lleva !== undefined ? dto.lleva : ofertaExistente.lleva,
         compraMinima: dto.compraMinima !== undefined ? dto.compraMinima : ofertaExistente.compra_minima !== null ? Number(ofertaExistente.compra_minima) : null,
         regaloIds: regaloIdsActualizar ?? ofertaExistente.regalo_producto_ids.map(String),
+        regaloCatIds: regaloCatIdsActualizar ?? (ofertaExistente.regalo_categoria_ids ?? []).map(String),
       });
     }
     const descTipoCheck = dto.descuentoTipo !== undefined
@@ -679,11 +683,15 @@ export class OfertasService {
 
     // Regalo: productos y cantidad; el envío gratis solo cuenta en combo y regalo; los demás tipos no lo llevan
     if (regaloIdsActualizar !== null) data.regalo_producto_ids = regaloIdsActualizar.map((x) => BigInt(x));
+    if (regaloCatIdsActualizar !== null) data.regalo_categoria_ids = regaloCatIdsActualizar.map((x) => BigInt(x));
     if (dto.regaloCantidad !== undefined) data.regalo_cantidad = dto.regaloCantidad;
     if (dto.incluyeEnvioGratis !== undefined) data.incluye_envio_gratis = dto.incluyeEnvioGratis;
     // Solo al cambiar de tipo: los tipos que no son combo ni regalo no guardan estos campos
     if (dto.tipo !== undefined && tipoActualizado !== 'COMBO' && tipoActualizado !== 'REGALO') data.incluye_envio_gratis = false;
-    if (dto.tipo !== undefined && tipoActualizado !== 'REGALO') data.regalo_producto_ids = [];
+    if (dto.tipo !== undefined && tipoActualizado !== 'REGALO') {
+      data.regalo_producto_ids = [];
+      data.regalo_categoria_ids = [];
+    }
     if (esRegaloActualizado) Object.assign(data, { paga: null, descuento_tipo: null, descuento_valor: null });
 
     if (esEnvioActualizado) {
@@ -2909,15 +2917,22 @@ export class OfertasService {
 
   /** Agrega `disponible`, `motivoAgotado` y por parte `opcionesDisponibles` a los combos (tiempo real, no toca `activo`). */
   private async conDisponibilidad(items: OfertaItem[]): Promise<OfertaItem[]> {
-    // Nombres de los productos que se regalan (una consulta): el cliente elige entre ellos
-    const idsRegalo = [...new Set(items.flatMap((i) => i.regaloProductoIds ?? []))];
-    if (idsRegalo.length) {
-      const prods = await this.prisma.producto.findMany({ where: { id: { in: idsRegalo.map((x) => BigInt(x)) } }, select: { id: true, nombre: true } });
-      const nombreRegalo = new Map(prods.map((p) => [p.id.toString(), p.nombre]));
-      for (const i of items) {
-        if (i.regaloProductoIds?.length) {
-          i.regaloProductos = i.regaloProductoIds.filter((id) => nombreRegalo.has(id)).map((id) => ({ id, nombre: nombreRegalo.get(id)! }));
-        }
+    // Lista de regalo (una consulta): productos sueltos y productos activos de sus categorías, sin repetir, por nombre
+    const regalos = items.filter((i) => i.tipo === 'REGALO');
+    if (regalos.length) {
+      const idsRegalo = [...new Set(regalos.flatMap((i) => i.regaloProductoIds ?? []))].map((x) => BigInt(x));
+      const catsRegalo = [...new Set(regalos.flatMap((i) => i.regaloCategoriaIds ?? []))].map((x) => BigInt(x));
+      const prods = await this.prisma.producto.findMany({
+        where: { OR: [{ id: { in: idsRegalo } }, { categoria_id: { in: catsRegalo }, oculto: false }] },
+        select: { id: true, nombre: true, categoria_id: true, oculto: true },
+      });
+      for (const i of regalos) {
+        const ids = new Set(i.regaloProductoIds ?? []);
+        const cats = new Set(i.regaloCategoriaIds ?? []);
+        i.regaloProductos = prods
+          .filter((p) => ids.has(p.id.toString()) || (cats.has(p.categoria_id.toString()) && !p.oculto))
+          .map((p) => ({ id: p.id.toString(), nombre: p.nombre }))
+          .sort((a, b) => a.nombre.localeCompare(b.nombre));
       }
     }
     // Nombres de las categorías del alcance (una consulta); categoriaNombre las junta para los textos
@@ -3055,9 +3070,9 @@ export class OfertasService {
   }
 
   /** REGALO: al menos un producto que regalar (existente) y una condición de compra (cantidad o monto). */
-  private async validarRegalo(v: { lleva: number | null; compraMinima: number | null; regaloIds: string[] }): Promise<void> {
-    if (v.regaloIds.length === 0) {
-      throw new BadRequestException({ codigo: 'REGALO_SIN_PRODUCTO', mensaje: 'Elige al menos un producto para regalar' });
+  private async validarRegalo(v: { lleva: number | null; compraMinima: number | null; regaloIds: string[]; regaloCatIds: string[] }): Promise<void> {
+    if (v.regaloIds.length === 0 && v.regaloCatIds.length === 0) {
+      throw new BadRequestException({ codigo: 'REGALO_SIN_PRODUCTO', mensaje: 'Elige al menos un producto o una categoría para regalar' });
     }
     if (v.lleva == null && v.compraMinima == null) {
       throw new BadRequestException({
@@ -3071,6 +3086,13 @@ export class OfertasService {
       : 0;
     if (!idsValidos || existentes !== v.regaloIds.length) {
       throw new BadRequestException({ codigo: 'REGALO_PRODUCTO_NO_EXISTE', mensaje: 'Hay productos para regalar que no existen en la carta' });
+    }
+    const catsValidas = v.regaloCatIds.every((x) => /^\d+$/.test(x));
+    const categoriasExistentes = catsValidas
+      ? await this.prisma.categoria.count({ where: { id: { in: v.regaloCatIds.map((x) => BigInt(x)) } } })
+      : 0;
+    if (!catsValidas || categoriasExistentes !== v.regaloCatIds.length) {
+      throw new BadRequestException({ codigo: 'REGALO_CATEGORIA_NO_EXISTE', mensaje: 'Hay categorías para regalar que no existen en la carta' });
     }
   }
 
@@ -3181,6 +3203,7 @@ export class OfertasService {
       activo: o.activo,
       visibleCarta: o.visible_carta ?? true,
       regaloProductoIds: (o.regalo_producto_ids ?? []).map((x: bigint) => x.toString()),
+      regaloCategoriaIds: (o.regalo_categoria_ids ?? []).map((x: bigint) => x.toString()),
       regaloCantidad: o.regalo_cantidad ?? 1,
       incluyeEnvioGratis: o.incluye_envio_gratis ?? false,
       creadoEn: o.creado_en.toISOString(),

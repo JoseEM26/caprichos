@@ -49,13 +49,30 @@ export async function regalosDisponibles(prisma: PrismaService, ctx: ContextoReg
     orderBy: [{ orden: 'asc' }, { id: 'asc' }],
   });
   return candidatas
-    .filter((oferta) => oferta.tipo === 'REGALO' && (oferta.regalo_producto_ids ?? []).length > 0)
+    .filter((oferta) => oferta.tipo === 'REGALO' && ((oferta.regalo_producto_ids ?? []).length > 0 || (oferta.regalo_categoria_ids ?? []).length > 0))
     .filter((oferta) => estaVigente(oferta, ctx.canal, ctx.ahora ?? new Date(), ctx.modalidad))
     .map((oferta) => ({ oferta, cumple: cumpleCondicionRegalo(oferta, ctx) }));
 }
 
 /**
- * Producto que se regala: el elegido por el cliente si es uno de los de la oferta; si no, el primero.
+ * Productos entre los que el cliente elige un regalo: los explícitos (en su orden) y los activos (no ocultos)
+ * de sus categorías, sin repetir. Los de categoría van por nombre.
+ */
+export async function productosDeRegalo(prisma: PrismaService, oferta: { regalo_producto_ids: bigint[]; regalo_categoria_ids?: bigint[] | null }): Promise<bigint[]> {
+  const categorias = oferta.regalo_categoria_ids ?? [];
+  const deCategorias = categorias.length
+    ? await prisma.producto.findMany({
+        where: { categoria_id: { in: categorias }, oculto: false },
+        select: { id: true },
+        orderBy: [{ nombre: 'asc' }],
+      })
+    : [];
+  const ids = new Set([...oferta.regalo_producto_ids.map(String), ...deCategorias.map((p) => String(p.id))]);
+  return [...ids].map((id) => BigInt(id));
+}
+
+/**
+ * Producto que se regala: el elegido por el cliente si está en la unión de la oferta; si no, el primero.
  * Sin productos devuelve null.
  */
 export function productoRegaloElegido(productoIds: bigint[], elegido?: string | null): bigint | null {

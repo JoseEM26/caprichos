@@ -29,7 +29,7 @@ describe('ModalRegalo (Regalo por compra)', () => {
     fireEvent.change(screen.getByLabelText(/Cuántas unidades/), { target: { value: '6' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     // Sin regalo: salta a la pestaña «¿Qué regalan?» con el aviso
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/Elige al menos un producto de regalo/));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/Elige al menos un producto o una categoría de regalo/));
     expect(screen.getByRole('tab', { name: /Qué regalan/ }).getAttribute('aria-selected')).toBe('true');
     expect(onGuardar).not.toHaveBeenCalled();
   });
@@ -76,6 +76,54 @@ describe('ModalRegalo (Regalo por compra)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(onGuardar).toHaveBeenCalled());
     expect(onGuardar.mock.calls[0][0]).toMatchObject({ tipo: 'REGALO', alcanceProductoId: null, lleva: null, compraMinima: 60, regaloProductoIds: ['10'] });
+  });
+});
+
+describe('ModalRegalo: regalo por categoría', () => {
+  const categoriasRegalo = [{ id: '5', nombre: 'Bebidas' }, { id: '6', nombre: 'Postres' }];
+
+  function abrirConCategorias(onGuardar = vi.fn().mockResolvedValue(undefined)) {
+    render(<ModalRegalo abierto ofertaAEditar={null} productosDisponibles={productos} categorias={categoriasRegalo} onCerrar={() => {}} onGuardar={onGuardar} />);
+    return onGuardar;
+  }
+  function condicion() {
+    fireEvent.change(screen.getByLabelText(/Nombre de la promoción/), { target: { value: 'Regalo de donas' } });
+    fireEvent.change(screen.getByLabelText(/Producto que hay que comprar/), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText(/Cuántas unidades/), { target: { value: '6' } });
+  }
+
+  it('modo categoría arma el payload con regaloCategoriaIds y sin productos sueltos', async () => {
+    const onGuardar = abrirConCategorias();
+    condicion();
+    fireEvent.click(screen.getByRole('tab', { name: /Qué regalan/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Productos específicos/ })); // apaga productos
+    fireEvent.click(screen.getByRole('button', { name: /Una categoría/ }));
+    fireEvent.click(screen.getByLabelText('Bebidas'));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(onGuardar).toHaveBeenCalledTimes(1));
+    expect(onGuardar.mock.calls[0][0]).toMatchObject({ tipo: 'REGALO', regaloProductoIds: [], regaloCategoriaIds: ['5'] });
+  });
+
+  it('permite combinar productos sueltos con categorías', async () => {
+    const onGuardar = abrirConCategorias();
+    condicion();
+    fireEvent.click(screen.getByRole('tab', { name: /Qué regalan/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Una categoría/ }));
+    fireEvent.click(screen.getByLabelText('Frappé'));
+    fireEvent.click(screen.getByLabelText('Postres'));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(onGuardar).toHaveBeenCalledTimes(1));
+    expect(onGuardar.mock.calls[0][0]).toMatchObject({ regaloProductoIds: ['20'], regaloCategoriaIds: ['6'] });
+  });
+
+  it('exige al menos un producto o una categoría si se apagan los dos modos', async () => {
+    const onGuardar = abrirConCategorias();
+    condicion();
+    fireEvent.click(screen.getByRole('tab', { name: /Qué regalan/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Productos específicos/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/Elige al menos un producto o una categoría de regalo/));
+    expect(onGuardar).not.toHaveBeenCalled();
   });
 });
 
