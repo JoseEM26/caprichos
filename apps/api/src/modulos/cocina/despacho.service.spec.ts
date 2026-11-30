@@ -49,6 +49,12 @@ describe('DespachoService', () => {
     expect((await service.listar()).pedidos[0].mesa).toBe('Mesas 4 y 5');
   });
 
+  it('el correlativo del día viaja en el listado de despacho', async () => {
+    prisma.pedido.findMany.mockResolvedValue([pedido({ numero_dia: 4 }), pedido({ id: 2n, numero_dia: null })]);
+    const r = await service.listar();
+    expect(r.pedidos.map((p) => p.numeroDia)).toEqual([4, null]);
+  });
+
   it('completo cuando todas las áreas están listas', async () => {
     prisma.pedido.findMany.mockResolvedValue([
       pedido({

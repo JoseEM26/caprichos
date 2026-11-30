@@ -49,24 +49,24 @@ afterEach(() => {
 
 describe('Cuadrícula por ancho', () => {
   it.each([
-    [390, 1, 6], [820, 2, 8], [1366, 4, 12], [1920, 5, 15], [2560, 7, 21],
+    [390, 1, 6], [820, 2, 8], [1366, 4, 12], [1920, 6, 18], [2560, 7, 21],
   ])('ancho %i: %i columnas, %i por página (filas completas)', (w, cols, pag) => {
     expect(cuadriculaPorAncho(w)).toEqual({ columnas: cols, porPagina: pag });
   });
 });
 
 describe('Paginación en pantallas grandes', () => {
-  it('1920: 15 por página, columnas en la cuadrícula y rango correcto', async () => {
+  it('1920: 18 por página, columnas en la cuadrícula y rango correcto', async () => {
     ancho(1920);
     montar(Array.from({ length: 40 }, (_, i) => ped(i + 1)));
-    expect(await screen.findByTestId('rango-pagina')).toHaveTextContent('1–15 de 40');
+    expect(await screen.findByTestId('rango-pagina')).toHaveTextContent('1–18 de 40');
     const grid = document.querySelector('.cj2-cuadricula') as HTMLElement;
-    expect(grid.style.getPropertyValue('--cj2-cols')).toBe('5');
-    expect(grid.children).toHaveLength(15);
+    expect(grid.style.getPropertyValue('--cj2-cols')).toBe('6');
+    expect(grid.children).toHaveLength(18);
     fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
-    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('16–30 de 40');
+    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('19–36 de 40');
     fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
-    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('31–40 de 40');
+    expect(screen.getByTestId('rango-pagina')).toHaveTextContent('37–40 de 40');
   });
 
   it('con 5 o más páginas hay Primera, Última y salto directo', async () => {
@@ -118,18 +118,18 @@ describe('Insignia de modalidad de la tarjeta', () => {
     render(<TarjetaPedidoCaja pedido={ped(1, p)} seleccionado={false} resaltado={false} cajaCerradaEspera={false} cambioCobroPendiente={false} alSeleccionar={vi.fn()} />);
 
   it.each([
-    [{ modalidad: 'DELIVERY' }, 'DELIVERY'],
-    [{ modalidad: 'LLEVAR' }, 'PARA LLEVAR'],
-    [{ modalidad: 'MESA', mesa_nombre: '4' }, 'MESA'],
-    [{ modalidad: 'COMER_LOCAL' }, 'COMER EN EL LOCAL'],
-  ])('%j: icono propio en círculo y texto «%s», fuera de la barra de estado', (p, texto) => {
+    [{ modalidad: 'DELIVERY' }, 'Delivery'],
+    [{ modalidad: 'LLEVAR' }, 'Para llevar'],
+    [{ modalidad: 'MESA', mesa_nombre: '4' }, 'Salón (en mesa)'],
+    [{ modalidad: 'COMER_LOCAL' }, 'Comer en el local'],
+  ])('%j: ícono circular sin texto con aria-label «%s», fuera de la barra de estado', (p, rotulo) => {
     const { container } = pintar(p as Partial<Pedido>);
-    const ins = container.querySelector('.cj2-mod-texto')!;
-    expect(ins).toHaveTextContent(texto);
-    expect(ins.querySelector('.cj2-mod-ico svg')).not.toBeNull();
-    expect(ins.querySelector('.cj2-mod-txt')).toHaveTextContent(texto);
+    const ins = screen.getByTestId('cabecera-modalidad');
+    expect(ins).toHaveAttribute('aria-label', rotulo);
+    expect(ins.querySelector('svg')).not.toBeNull();
+    expect(ins.textContent).toBe('');
     expect(container.querySelector('.cj2-barra')!.contains(ins)).toBe(false);
-    expect(ins.closest('.cj2-mod')).not.toBeNull();
+    expect(ins.closest('.cj2-card')).not.toBeNull();
   });
 
   it('el canal conserva su icono', () => {

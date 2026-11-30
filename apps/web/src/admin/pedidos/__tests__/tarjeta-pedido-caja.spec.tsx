@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { TarjetaPedidoCaja } from '../TarjetaPedidoCaja';
+import { CabeceraPedido } from '../CabeceraPedido';
 import type { Pedido } from '../pedidosApi';
 
 const base = {
@@ -23,49 +24,58 @@ const pintar = (p: Partial<Pedido>) =>
   );
 
 describe('TarjetaPedidoCaja', () => {
-  it('muestra el nombre grande como título y el total', () => {
+  it('muestra el nombre del cliente en la cabecera y el total', () => {
     pintar({});
-    expect(screen.getByRole('heading', { name: 'Lucía Pérez' })).toHaveClass('cj-pc-nombre');
+    expect(screen.getByTestId('comanda-cliente')).toHaveTextContent('Lucía Pérez');
+    expect(screen.getByTestId('comanda-cliente')).toHaveClass('cpd-nombre');
     expect(screen.getByText('S/ 25.00')).toBeInTheDocument();
     expect(screen.getByText('12 min', { exact: false })).toBeInTheDocument();
   });
 
   it.each([
-    ['DELIVERY', 'DELIVERY', 'DELIVERY'],
-    ['RECOGER', 'PARA LLEVAR', 'LLEVAR'],
-    ['LLEVAR', 'PARA LLEVAR', 'LLEVAR'],
-    ['LOCAL', 'EN EL LOCAL', 'LOCAL'],
-    ['COMER_LOCAL', 'COMER EN EL LOCAL', 'COMER_LOCAL'],
-    ['MESA', 'MESA', 'MESA'],
-  ])('modalidad %s: línea con texto «%s» e ícono decorativo', (modalidad, texto, clave) => {
+    ['DELIVERY', 'Delivery', 'DELIVERY'],
+    ['RECOGER', 'Para llevar', 'LLEVAR'],
+    ['LLEVAR', 'Para llevar', 'LLEVAR'],
+    ['LOCAL', 'En el local', 'LOCAL'],
+    ['COMER_LOCAL', 'Comer en el local', 'COMER_LOCAL'],
+    ['MESA', 'Salón (en mesa)', 'MESA'],
+  ])('modalidad %s: ícono circular sin texto con aria-label «%s»', (modalidad, rotulo, clave) => {
     const { container } = pintar({ modalidad });
-    const ins = container.querySelector(`[data-modalidad="${clave}"]`)!;
-    expect(ins).toHaveTextContent(texto);
-    expect(ins.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="cabecera-pedido"]')).toHaveAttribute('data-modalidad', clave);
+    const ico = screen.getByTestId('cabecera-modalidad');
+    expect(ico).toHaveAttribute('aria-label', rotulo);
+    expect(ico.querySelector('svg')).not.toBeNull();
+    expect(ico.textContent).toBe('');
   });
 
-  it('mesa con nombre: «MESA 4» y «MESA 4 · Ana» en el nombre', () => {
-    const { container } = pintar({ modalidad: 'MESA', mesa_nombre: '4', cliente_nombre: 'Ana' });
-    expect(container.querySelector('[data-modalidad="MESA"]')).toHaveTextContent('MESA');
-    expect(screen.getByTestId('insignia-mesa')).toHaveTextContent('MESA 4');
-    expect(screen.getByRole('heading')).toHaveTextContent('Ana');
+  it('mesa con nombre: la mesa en su línea («Mesa 4») y el nombre del cliente aparte', () => {
+    pintar({ modalidad: 'MESA', mesa_nombre: '4', cliente_nombre: 'Ana' });
+    expect(screen.getByTestId('cabecera-modalidad')).toHaveAttribute('aria-label', 'Salón (en mesa)');
+    expect(screen.getByTestId('comanda-mesa')).toHaveAttribute('aria-label', 'Mesa 4');
+    expect(screen.getByTestId('comanda-mesa')).toHaveTextContent('Mesa 4');
+    expect(screen.getByTestId('comanda-cliente')).toHaveTextContent('Ana');
   });
 
-  it('delivery con zona: «DELIVERY · zona» y la dirección debajo', () => {
+  it('delivery con zona: la dirección en su propia línea con la zona al final', () => {
     const { container } = pintar({ modalidad: 'DELIVERY', zona: { nombre: 'Zona 2' }, entrega_direccion: 'Av. Los Olivos 245', entrega_lat: 1, entrega_lng: 2 } as Partial<Pedido>);
-    expect(container.querySelector('[data-modalidad="DELIVERY"]')).toHaveTextContent(/DELIVERY.*Zona 2/);
-    expect(screen.getByText('Av. Los Olivos 245')).toBeInTheDocument();
+    expect(screen.getByTestId('cabecera-modalidad')).toHaveAttribute('aria-label', 'Delivery');
+    expect(container.querySelector('.cj2-lugar')).toHaveTextContent('Av. Los Olivos 245 · Zona 2');
   });
 
-  it('sin nombre dice «Cliente»', () => {
+  it('sin nombre en la tarjeta: hoy cae al «Cliente» de TarjetaPedidoCaja', () => {
     pintar({ cliente_nombre: null });
-    expect(screen.getByRole('heading', { name: 'Cliente' })).toBeInTheDocument();
+    expect(screen.getByTestId('comanda-cliente')).toHaveTextContent('Cliente');
+  });
+
+  it('la cabecera sin nombre dice «Sin nombre»', () => {
+    render(<CabeceraPedido codigo="CP-0002" nombre={null} modalidad="LLEVAR" />);
+    expect(screen.getByTestId('comanda-cliente')).toHaveTextContent('Sin nombre');
   });
 
   it('código CP-W es canal WhatsApp', () => {
     const { container } = pintar({ codigo: 'CP-W041', canal: 'BOT' });
     expect(container.querySelector('[data-canal="WHATSAPP"]')).toHaveTextContent('WhatsApp');
-    expect(screen.getByText('CP-W041')).toBeInTheDocument();
+    expect(screen.getByTestId('comanda-codigo')).toHaveTextContent('CP-W041');
   });
 
   it('delivery sin ubicación avisa «📍 Falta ubicación»', () => {

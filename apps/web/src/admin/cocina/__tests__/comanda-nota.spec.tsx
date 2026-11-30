@@ -44,8 +44,8 @@ describe('Comanda: notas del cliente destacadas', () => {
     expect(getComputedStyle(notaLinea).backgroundColor).toBe('rgb(255, 243, 196)');
   });
 
-  it('el botón de la tarjeta dice Listo', () => {
+  it('el botón de la tarjeta dice Listo todo', () => {
     render(<ComandaTarjeta comanda={comanda()} onDespejar={() => {}} />);
-    expect(screen.getByRole('button', { name: 'Listo' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Listo todo' })).toBeInTheDocument();
   });
 });

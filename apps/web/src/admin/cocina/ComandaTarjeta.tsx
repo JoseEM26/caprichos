@@ -4,8 +4,9 @@ import { textoSabores } from './cocinaTipos';
 import type { ColorComanda, Comanda, LineaComanda } from './cocinaTipos';
 import { COLOR_COMBO, InsigniaCombo, comboDeLinea } from './InsigniaCombo';
 import { colorPorMinutos } from './tiempoEnVivo';
-import { NumeroDia, TiempoEspera } from './TiempoEspera';
-import { InsigniaMesa } from './InsigniaMesa';
+import { TiempoEspera } from './TiempoEspera';
+import { InsigniaMesa, textoMesa } from './InsigniaMesa';
+import { CabeceraPedido } from '../pedidos/CabeceraPedido';
 import { etiquetaParte } from './cuentaExtras';
 import type { GrupoCuenta } from './cuentaExtras';
 
@@ -427,7 +428,7 @@ function CasillaArea({ listo }: { listo: boolean }) {
 /**
  * Franja con una casilla por área del pedido. El área de la pantalla (vista de área) va resaltada.
  */
-function EstadoAreas({ comanda, areaActual }: { comanda: Comanda; areaActual?: string }) {
+export function EstadoAreas({ comanda, areaActual }: { comanda: Comanda; areaActual?: string }) {
   if (!comanda.areas || comanda.areas.length === 0) return null;
   return (
     <div
@@ -573,27 +574,14 @@ export function ComandaTarjeta({
     return () => clearTimeout(t);
   }, [deshacer]);
 
-  const formatoModalidad = () => {
-    const mod = (comanda.modalidad || '').toUpperCase();
-    if (mod === 'MESA' || mod === 'LOCAL') {
-      // El número de mesa va en la insignia grande de la cabecera
-      return comanda.enEsperaMesa ? 'En espera de mesa' : 'En mesa';
-    }
-    if (mod === 'DELIVERY') return 'Delivery';
-    if (mod === 'COMER_LOCAL') return 'Comer en el local';
-    if (mod === 'RECOGER' || mod === 'LLEVAR') return 'Para llevar';
-    return comanda.modalidad || 'Para llevar';
-  };
-
-  const modalName = formatoModalidad();
-  const canalTxt = comanda.canal ? `${comanda.canal}` : 'Web';
-  const whoTxt = comanda.enEsperaMesa
-    ? 'En espera de mesa'
-    : comanda.modalidad === 'COMER_LOCAL' && comanda.cliente
-    ? comanda.cliente
-    : comanda.mozo
-    ? `mozo ${comanda.mozo}`
-    : 'Cliente de mostrador';
+  // Combos presentes en el pedido (sin repetir): la franja morada los nombra bajo la cabecera
+  const nombresCombo = Array.from(
+    new Set(
+      [...(comanda.lineas || []), ...(comanda.areas || []).flatMap((a) => a.lineas || [])]
+        .map(comboDeLinea)
+        .filter((n): n is string => !!n),
+    ),
+  );
 
   const despejada = comanda.despejada === true;
   const faltan = areasQueFaltan(comanda);
@@ -609,11 +597,13 @@ export function ComandaTarjeta({
         padding: '10px',
         display: 'flex',
         flexDirection: 'column',
-        gap: '6px',
+        gap: '5px',
         fontFamily: 'Montserrat, system-ui, sans-serif',
         boxSizing: 'border-box',
         boxShadow: '0 2px 8px rgba(11, 44, 62, 0.05)',
         width: '100%',
+        // Tamaño fijo: todas las tarjetas miden lo mismo (se conserva el orden en la pantalla); lo largo se desplaza dentro
+        height: 'var(--alto-card, 440px)',
       }}
     >
       {enGrupo ? (
@@ -626,75 +616,38 @@ export function ComandaTarjeta({
         </div>
       ) : (
         <>
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '8px',
-        }}
-      >
-        {comanda.cliente ? (
-          <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-            <span
-              data-testid="comanda-cliente"
+          <CabeceraPedido
+            modalidad={comanda.modalidad}
+            numeroDia={comanda.numeroDia}
+            nombre={comanda.cliente}
+            codigo={comanda.ticket || comanda.codigo}
+            mesa={textoMesa({ modalidad: comanda.modalidad, mesa: comanda.mesa, enEsperaMesa: comanda.enEsperaMesa })}
+            enEsperaMesa={comanda.enEsperaMesa}
+            extraDe={comanda.extraDe}
+            derecha={
+              <TiempoEspera
+                desde={comanda.espera_desde ?? comanda.creado_en}
+                minutosRespaldo={comanda.minutos ?? 0}
+                umbrales={comanda.umbrales}
+              />
+            }
+          />
+          {nombresCombo.length > 0 && (
+            <div
+              data-testid="aviso-combo"
               style={{
-                fontFamily: 'Montserrat, sans-serif',
+                background: '#F1EAFB',
+                border: `2px solid ${COLOR_COMBO.borde}`,
+                borderRadius: '10px',
+                padding: '4px 8px',
+                fontSize: '13px',
                 fontWeight: 800,
-                fontSize: '20px',
-                lineHeight: '24px',
-                color: 'var(--cp-navy)',
-                overflowWrap: 'anywhere',
+                color: COLOR_COMBO.texto,
               }}
             >
-              {comanda.cliente}
-            </span>
-            <span
-              data-testid="comanda-codigo"
-              style={{ fontSize: '11px', fontWeight: 600, color: 'var(--cp-soft)' }}
-            >
-              {comanda.ticket || comanda.codigo}
-            </span>
-            {comanda.extraDe && (
-              <span data-testid="comanda-extra" style={{ fontSize: '11px', fontWeight: 800, color: 'var(--cp-rust)' }}>
-                EXTRA de {comanda.extraDe}
-              </span>
-            )}
-          </span>
-        ) : (
-          <span
-            data-testid="comanda-codigo"
-            style={{
-              fontFamily: 'Montserrat, sans-serif',
-              fontWeight: 800,
-              fontSize: '16px',
-              color: 'var(--cp-navy)',
-            }}
-          >
-            {comanda.ticket || comanda.codigo}
-            {comanda.extraDe && (
-              <span data-testid="comanda-extra" style={{ marginLeft: 6, fontSize: '11px', fontWeight: 800, color: 'var(--cp-rust)' }}>
-                EXTRA de {comanda.extraDe}
-              </span>
-            )}
-          </span>
-        )}
-        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-          <NumeroDia numero={comanda.numeroDia} />
-          <TiempoEspera
-            desde={comanda.espera_desde ?? comanda.creado_en}
-            minutosRespaldo={comanda.minutos ?? 0}
-            umbrales={comanda.umbrales}
-          />
-        </span>
-      </div>
-
-      <InsigniaMesa modalidad={comanda.modalidad} mesa={comanda.mesa} enEsperaMesa={comanda.enEsperaMesa} />
-
-      <div style={{ fontSize: '12px', color: 'var(--cp-soft)' }}>
-        {modalName} · {canalTxt} · {whoTxt}
-      </div>
-
+              🎁 Incluye combo: {nombresCombo.join(', ')}
+            </div>
+          )}
         </>
       )}
 
@@ -754,8 +707,6 @@ export function ComandaTarjeta({
         </div>
       )}
 
-      <EstadoAreas comanda={comanda} areaActual={soloArea ? comanda.areaId : undefined} />
-
       {deshacer && alMarcarUnidades && (
         <div
           role="status"
@@ -801,6 +752,9 @@ export function ComandaTarjeta({
         <div
           data-testid="comanda-nota"
           style={{
+            maxHeight: '96px',
+            overflowY: 'auto',
+            flex: 'none',
             background: '#FFF3C4',
             border: '2px solid #D99E39',
             borderRadius: '10px',
@@ -817,6 +771,7 @@ export function ComandaTarjeta({
         </div>
       )}
 
+      <div data-testid="lineas-scroll" style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', paddingRight: '2px' }}>
       <LineasComanda
         comanda={comanda}
         mostrarArea={mostrarArea}
@@ -833,6 +788,7 @@ export function ComandaTarjeta({
         }
         alDespacharLinea={puedeDespachar && comanda.modalidad?.toUpperCase() !== 'DELIVERY' ? alDespacharLinea : undefined}
       />
+      </div>
 
       {puedeDespachar &&
         alDespacharTodo &&
@@ -872,7 +828,7 @@ export function ComandaTarjeta({
             cursor: 'pointer',
             }}
         >
-          Listo
+          Listo todo
         </button>
       )}
     </div>

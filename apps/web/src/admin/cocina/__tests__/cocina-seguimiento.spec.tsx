@@ -81,7 +81,7 @@ describe('Cocina: seguimiento de áreas por pedido', () => {
       const onDespejar = vi.fn();
       render(<ComandaTarjeta comanda={comandaBase({ areas: pedidoAreas({ '2': true }) })} onDespejar={onDespejar} />);
 
-      fireEvent.click(screen.getByRole('button', { name: /^Listo$/i }));
+      fireEvent.click(screen.getByRole('button', { name: /^Listo todo$/i }));
       expect(onDespejar).toHaveBeenCalledTimes(1);
       expect(screen.queryByTestId('aviso-area-lista')).toBeNull();
     });
@@ -94,7 +94,7 @@ describe('Cocina: seguimiento de áreas por pedido', () => {
         />,
       );
 
-      expect(screen.queryByRole('button', { name: /^Listo$/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Listo todo$/i })).toBeNull();
       expect(screen.getByTestId('aviso-area-lista')).toHaveTextContent(
         'Tu área ya está lista, falta: Cocina',
       );
@@ -126,7 +126,7 @@ describe('Cocina: seguimiento de áreas por pedido', () => {
       expect(screen.queryByTestId('area-pedido-2')).toBeNull();
     });
 
-    it('la franja de áreas marca las despejadas y resalta el área de la pantalla', () => {
+    it('sin franja de áreas en la tarjeta: solo el aviso de la propia área', () => {
       render(
         <ComandaTarjeta
           comanda={comandaBase({ areas: pedidoAreas({ '1': true }) })}
@@ -135,12 +135,9 @@ describe('Cocina: seguimiento de áreas por pedido', () => {
         />,
       );
 
-      expect(screen.getByTestId('estado-area-1')).toHaveAttribute('data-despejada', 'true');
-      expect(screen.getByTestId('estado-area-1')).toHaveAttribute('data-actual', 'true');
-      expect(screen.getByTestId('estado-area-2')).toHaveAttribute('data-despejada', 'false');
-      expect(screen.getByTestId('estado-area-2')).toHaveAttribute('data-actual', 'false');
-      expect(screen.getByRole('img', { name: 'Cocina: falta' })).toBeInTheDocument();
-      expect(screen.getByRole('img', { name: 'Barra: lista' })).toBeInTheDocument();
+      expect(screen.queryByTestId('estado-area-1')).toBeNull();
+      expect(screen.queryByTestId('estado-area-2')).toBeNull();
+      expect(screen.queryByRole('img', { name: 'Cocina: falta' })).toBeNull();
     });
   });
 
@@ -218,7 +215,7 @@ describe('Cocina: seguimiento de áreas por pedido', () => {
       expect(screen.getByText('EN COCINA · 1')).toBeInTheDocument();
       expect(screen.getByTestId('aviso-area-lista')).toBeInTheDocument();
       // Solo la pendiente tiene Despejar
-      expect(screen.getAllByRole('button', { name: /^Listo$/i })).toHaveLength(1);
+      expect(screen.getAllByRole('button', { name: /^Listo todo$/i })).toHaveLength(1);
     });
 
     it('en la vista Todas el pedido es una sola boleta con sus áreas, sin Despejar', async () => {
@@ -242,7 +239,7 @@ describe('Cocina: seguimiento de áreas por pedido', () => {
       expect(screen.getByText('EN COCINA · 1')).toBeInTheDocument();
       expect(screen.getByText('Americano')).toBeInTheDocument();
       expect(screen.getByText('Waffle')).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /^Listo$/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Listo todo$/i })).toBeNull();
     });
 
     it('Despejar sigue pidiendo Confirmar Sí/No antes de llamar a la API', async () => {
@@ -255,7 +252,7 @@ describe('Cocina: seguimiento de áreas por pedido', () => {
         expect(screen.getByTestId('comanda-CP-301')).toBeInTheDocument();
       });
 
-      fireEvent.click(screen.getByRole('button', { name: /^Listo$/i }));
+      fireEvent.click(screen.getByRole('button', { name: /^Listo todo$/i }));
       expect(screen.getByText(/¿Marcar como listo\?/i)).toBeInTheDocument();
       expect(spyDespejar).not.toHaveBeenCalled();
 
@@ -283,9 +280,8 @@ describe('Cocina: seguimiento de áreas por pedido', () => {
       const fs = await screen.findByTestId('pantalla-completa-cocina');
       expect(within(fs).getAllByTestId('comanda-CP-301')).toHaveLength(1);
       expect(within(fs).getByText('EN COCINA · 1')).toBeInTheDocument();
-      expect(within(fs).getByTestId('estado-area-1')).toBeInTheDocument();
-      expect(within(fs).getByTestId('estado-area-2')).toBeInTheDocument();
-      expect(within(fs).queryByRole('button', { name: /^Listo$/i })).toBeNull();
+      expect(within(fs).queryByTestId('estado-area-1')).toBeNull();
+      expect(within(fs).queryByRole('button', { name: /^Listo todo$/i })).toBeNull();
     });
 
     it('pantalla completa en Barra y Salados: cada área ve solo sus líneas y su Despejar', async () => {
@@ -311,7 +307,7 @@ describe('Cocina: seguimiento de áreas por pedido', () => {
       // Barra (area inicial): solo su línea y su Despejar
       expect(within(fs).getByText('Americano')).toBeInTheDocument();
       expect(within(fs).queryByText('Waffle')).toBeNull();
-      expect(within(fs).getAllByRole('button', { name: /^Listo$/i })).toHaveLength(1);
+      expect(within(fs).getAllByRole('button', { name: /^Listo todo$/i })).toHaveLength(1);
 
       // Salados (Cocina): solo el waffle, con su propio Despejar
       fireEvent.click(within(fs).getByRole('button', { name: 'Salados' }));
@@ -319,7 +315,7 @@ describe('Cocina: seguimiento de áreas por pedido', () => {
         expect(within(fs).getByText('Waffle')).toBeInTheDocument();
       });
       expect(within(fs).queryByText('Americano')).toBeNull();
-      expect(within(fs).getAllByRole('button', { name: /^Listo$/i })).toHaveLength(1);
+      expect(within(fs).getAllByRole('button', { name: /^Listo todo$/i })).toHaveLength(1);
     });
   });
 });

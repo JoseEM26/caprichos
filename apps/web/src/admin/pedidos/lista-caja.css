@@ -5,7 +5,7 @@
 .lc-fila {
   --lc-franja: var(--cp-line, #D9CFC2);
   position: relative; display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(110px, 0.8fr) minmax(120px, 0.9fr) minmax(140px, 1.2fr) 330px;
-  align-items: center; gap: 8px 16px; padding: 10px 12px 10px 18px;
+  align-items: center; gap: 5px 14px; padding: 8px 10px 8px 16px;
   background: var(--cp-white, #FFFFFF); border: 1.5px solid var(--cp-line, #E3D6C6); border-radius: 14px; overflow: hidden;
 }
 .lc-fila::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; background: var(--lc-franja); }
@@ -16,10 +16,16 @@
 .lc-fila[data-estado='anulado'] { background: #FBF7F2; }
 .lc-fila--nuevo { box-shadow: 0 0 0 3px var(--cp-orange, #E67929); }
 
-.lc-id, .lc-total, .lc-cliente { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
-.lc-cod { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; color: var(--cp-navy, #0B2C3E); }
-.lc-cod strong { font: 800 16px Montserrat, sans-serif; }
-.lc-tipo { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; color: var(--cp-soft, #2C4C5D); }
+.lc-id, .lc-total, .lc-cliente { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; }
+/* Identidad compacta: cabecera (ícono · #N · código) reducida a una fila */
+.lc-id .cpd { gap: 3px; width: 100%; }
+.lc-id .cpd-fila { grid-template-columns: 30px 1fr auto; gap: 6px; }
+.lc-id .cpd-ico { width: 30px; height: 30px; }
+.lc-id .cpd-centro { align-items: flex-start; }
+.lc-id .cpd-num { font-size: 22px; }
+.lc-id .cpd-num--cod { font-size: 14px; }
+.lc-id .cpd-der { flex-direction: row; align-items: center; gap: 6px; }
+.lc-id .cpd-mesa { align-self: flex-start; font-size: 12px; padding: 0 8px; }
 .lc-meta { font-size: 12px; color: var(--cp-soft, #2C4C5D); }
 .lc-chip { display: inline-block; padding: 3px 12px; border-radius: 9999px; font-size: 13px; font-weight: 800; }
 .lc-total strong { font: 800 18px Montserrat, sans-serif; color: var(--cp-navy, #0B2C3E); }

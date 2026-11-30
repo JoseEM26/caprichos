@@ -1,9 +1,10 @@
 import { totalDe } from './resumenDia';
 import { memo } from 'react';
 import { montoPorCobrar, type Pedido } from './pedidosApi';
-import { InsigniaMesa } from './InsigniaMesa';
 import { PastillaEspera } from './PastillaEspera';
-import { IconoModalidad, IconoCanal, claveCanal, claveModalidad, textoMesa, type ClaveModalidad } from './InsigniaModalidad';
+import { IconoCanal, claveCanal, claveModalidad, textoMesa } from './InsigniaModalidad';
+import { CabeceraPedido } from './CabeceraPedido';
+import { fechaSiNoEsHoy, mesaTexto } from './columnasCaja';
 import { MARCA_FALTA_UBICACION, deliverySinUbicacion } from './ubicacionDelivery';
 import { canalLabel, ChipCobroMozo } from './PedidosAdminView';
 import { InsigniaDireccionEditada } from './InsigniaDireccionEditada';
@@ -45,18 +46,6 @@ function chipPago(o: Pedido): { texto: string; clase: string; espera?: boolean }
   if (pag === 'PAGADO') return { texto: Number(o.monto_credito || 0) > 0 ? `Pagado · Crédito S/ ${Number(o.monto_credito).toFixed(2)}` : 'Pagado', clase: 'ok' };
   if (pag === 'COORDINADO') return { texto: 'Pago coordinado', clase: 'info' };
   return { texto: 'Por cobrar', clase: 'pend' };
-}
-
-const ROTULO: Record<ClaveModalidad, string> = {
-  DELIVERY: 'DELIVERY', LLEVAR: 'PARA LLEVAR', MESA: 'MESA', COMER_LOCAL: 'COMER EN EL LOCAL', LOCAL: 'EN EL LOCAL',
-};
-
-/** Rótulo de la insignia («MESA 4», «DELIVERY») y detalle secundario (la zona del delivery). */
-function textoInsignia(o: Pedido): { rotulo: string; detalle: string | null } {
-  const clave = claveModalidad(o.modalidad);
-  if (clave === 'MESA') return { rotulo: ROTULO.MESA, detalle: null };
-  if (clave === 'DELIVERY') return { rotulo: ROTULO.DELIVERY, detalle: o.zona?.nombre || null };
-  return { rotulo: ROTULO[clave], detalle: null };
 }
 
 function ProductoTarjeta({ it }: { it: ItemCaja }) {
@@ -105,7 +94,6 @@ export const TarjetaPedidoCaja = memo(function TarjetaPedidoCaja({
   const pago = chipPago(o);
   const canal = claveCanal(o.canal, o.codigo);
   const clave = claveModalidad(o.modalidad);
-  const insignia = textoInsignia(o);
   const cerrado = esCerrado(o);
   const conMesa = !!o.mesa_nombre?.trim() && (clave === 'MESA' || /^en espera/i.test(o.mesa_nombre));
   const nombreCompleto = o.cliente_nombre?.trim() || 'Cliente';
@@ -116,6 +104,7 @@ export const TarjetaPedidoCaja = memo(function TarjetaPedidoCaja({
   const items = itemsCaja(lineas.filter((l) => !esCargoLibre(l))).map((i) => (llevarOk ? i : { ...i, paraLlevar: false }));
   const hayEncargo = lineas.some((l) => esCargoLibre(l));
   const esDelivery = clave === 'DELIVERY';
+  const zona = esDelivery ? o.zona?.nombre || null : null;
   const sinUbicacion = esDelivery && deliverySinUbicacion(o);
   const lugar = esDelivery ? (sinUbicacion ? MARCA_FALTA_UBICACION : o.entrega_direccion || null) : null;
 
@@ -132,32 +121,30 @@ export const TarjetaPedidoCaja = memo(function TarjetaPedidoCaja({
         className="cj2-abrir"
         aria-label={conMesa ? `Pedido ${o.codigo}, ${textoMesa(o.mesa_nombre)}, de ${nombreCompleto}` : `Pedido ${o.codigo} de ${nombreCompleto}`}
       >
-        <span className="cj2-top">
-          <span className="cj2-ident">
-            {conMesa && <InsigniaMesa mesaNombre={o.mesa_nombre} grande />}
-            <NombreCliente pedido={o} />
-          </span>
-          <PastillaEspera creadoEn={o.creado_en} programadoPara={o.programado_para} cerrado={cerrado || o.estado === 'PROGRAMADO'} ahora={ahora} />
+        <CabeceraPedido
+          modalidad={o.modalidad}
+          numeroDia={o.numero_dia}
+          nombre={nombreCompleto}
+          codigo={o.codigo}
+          mesa={conMesa ? mesaTexto(o.mesa_nombre) : null}
+          enEsperaMesa={conMesa && /^en espera/i.test(o.mesa_nombre ?? '')}
+          extraDe={o.pedido_origen?.codigo}
+          fecha={fechaSiNoEsHoy(o.creado_en, ahora != null ? new Date(ahora) : undefined)}
+          derecha={<PastillaEspera creadoEn={o.creado_en} programadoPara={o.programado_para} cerrado={cerrado || o.estado === 'PROGRAMADO'} ahora={ahora} />}
+        />
+
+        <span className="cj2-canal" data-canal={canal}>
+          <IconoCanal clave={canal} />
+          {canalLabel(canal === 'WHATSAPP' ? 'WHATSAPP' : o.canal)}
+          {o.creado_en && ` · ${hora(o.creado_en)}`}
         </span>
 
-        <span className="cj2-mod">
-          <span className="cj2-mod-texto" data-modalidad={clave}>
-            <span className="cj2-mod-ico"><IconoModalidad modalidad={clave} tamano={22} /></span>
-            <span className="cj2-mod-txt">{insignia.rotulo}</span>
-            {insignia.detalle && <span className="cj2-mod-det">· {insignia.detalle}</span>}
-          </span>
-          {llevarOk && <ResumenParaLlevar lineas={lineas.filter((l) => !esCargoLibre(l))} />}
-          <span className="cj2-canal" data-canal={canal}>
-            <span className="cj2-cod cj2-codigo">{o.codigo}</span> ·{' '}
-            <IconoCanal clave={canal} />
-            {canalLabel(canal === 'WHATSAPP' ? 'WHATSAPP' : o.canal)}
-            {o.creado_en && ` · ${hora(o.creado_en)}`}
-          </span>
-        </span>
+        {llevarOk && <ResumenParaLlevar lineas={lineas.filter((l) => !esCargoLibre(l))} />}
 
         {lugar && (
           <span className="cj2-lugar" style={sinUbicacion ? { color: 'var(--cp-rust, #B2500F)', fontWeight: 800 } : undefined}>
             {lugar}
+            {zona && ` · ${zona}`}
           </span>
         )}
 

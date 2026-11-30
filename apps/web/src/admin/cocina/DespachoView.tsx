@@ -5,9 +5,11 @@ import type { CSSProperties } from 'react';
 import { useEventos, useTiempoReal } from '../../comun/socket';
 import { Confirmar } from '../../comun/Confirmar';
 import { despacharCompleto, devolverComanda, listarDespacho } from './cocinaApi';
+import type { PedidoDespachoNumerado } from './cocinaApi';
+import { CabeceraPedido } from '../pedidos/CabeceraPedido';
 import { estaSilenciado, reproducirCampanaCocina, setSilenciado } from './audioAlerta';
 import { TiempoEspera } from './TiempoEspera';
-import { InsigniaMesa, textoMesa } from './InsigniaMesa';
+import { textoMesa } from './InsigniaMesa';
 import { detalleLinea, textoSabores } from './cocinaTipos';
 import type { AreaDespacho, LineaComanda, PedidoDespacho, UmbralesCocina } from './cocinaTipos';
 import { agruparPorCuenta, etiquetaParte } from './cuentaExtras';
@@ -28,7 +30,6 @@ export const FONDO_TARJETA_DESPACHADO = '#EFE6D8';
 /** Color de franja izquierda por modalidad (es el mismo fondo de su insignia). */
 export const colorModalidad = (modalidad: string) => (MODALIDAD[modalidad] ?? { fondo: '#2C4C5D' }).fondo;
 
-const clamp2: CSSProperties = { display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' };
 // Cada modalidad con su propio color (texto siempre con contraste ≥ 4.5:1)
 export const MODALIDAD: Record<string, { texto: string; icono: string; fondo: string; color: string }> = {
   MESA: { texto: 'En mesa', icono: '🍽️', fondo: '#0B2C3E', color: '#FBF4EC' },
@@ -56,12 +57,6 @@ function detalleConResaltado(l: LineaComanda) {
       ) : t}
     </Fragment>
   ));
-}
-
-/** Quién o dónde: mesa, cliente o ambos. */
-function destino(p: PedidoDespacho): string {
-  const mesa = p.enEsperaMesa ? 'En espera de mesa' : p.modalidad === 'MESA' && p.mesa ? (textoMesa(p) ?? '') : '';
-  return [mesa, p.cliente].filter(Boolean).join(' · ');
 }
 
 const boton = (activo: boolean): CSSProperties => ({
@@ -95,7 +90,7 @@ function Areas({
   ocupado: boolean;
 }) {
   return (
-    <div data-testid={`areas-${p.pedidoId}`} style={{ display: 'flex', flexDirection: 'column', gap: '14px', maxHeight: '380px', overflowY: 'auto', overflowX: 'hidden', paddingRight: '4px', overflowWrap: 'anywhere' }}>
+    <div data-testid={`areas-${p.pedidoId}`} style={{ display: 'flex', flexDirection: 'column', gap: '11px', maxHeight: '380px', overflowY: 'auto', overflowX: 'hidden', paddingRight: '4px', overflowWrap: 'anywhere' }}>
       {p.areas.map((a) => {
         const e = estadoArea(a);
         return (
@@ -104,9 +99,9 @@ function Areas({
             data-testid={`area-${p.pedidoId}-${a.areaId}`}
             data-listo={a.listo}
             aria-label={`Área ${a.areaNombre}`}
-            style={{ borderLeft: `6px solid ${a.despachada ? 'var(--cp-line, #E3D6C6)' : a.listo ? VERDE : '#E67929'}`, paddingLeft: '12px' }}
+            style={{ borderLeft: `6px solid ${a.despachada ? 'var(--cp-line, #E3D6C6)' : a.listo ? VERDE : '#E67929'}`, paddingLeft: '10px' }}
           >
-            <header style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px', flexWrap: 'wrap' }}>
+            <header style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
               <strong style={{ fontFamily: 'Montserrat, sans-serif', fontSize: '18px', fontWeight: 900, letterSpacing: '0.02em', textTransform: 'uppercase', color: NAVY }}>{a.areaNombre}</strong>
               <span
                 data-testid={`estado-area-${p.pedidoId}-${a.areaId}`}
@@ -129,7 +124,7 @@ function Areas({
             </header>
             <ul data-testid={`lineas-${p.pedidoId}-${a.areaId}`} style={{ margin: 0, padding: 0, listStyle: 'none', color: NAVY }}>
               {a.lineas.map((l) => (
-                <li key={l.id} data-testid="linea-despacho" style={{ ...(comboDeLinea(l) ? { borderLeft: `5px solid ${COLOR_COMBO.borde}`, paddingLeft: 8 } : {}), ...(l.paraLlevar ? { background: '#FFF1E6', borderLeft: '4px solid #E67929', paddingLeft: 6 } : {}), display: 'flex', gap: '8px', alignItems: 'baseline', padding: '8px 0', borderTop: `1px solid ${DIVISOR}`, color: NAVY, fontVariantNumeric: 'tabular-nums' }}>
+                <li key={l.id} data-testid="linea-despacho" style={{ ...(comboDeLinea(l) ? { borderLeft: `5px solid ${COLOR_COMBO.borde}`, paddingLeft: 8 } : {}), ...(l.paraLlevar ? { background: '#FFF1E6', borderLeft: '4px solid #E67929', paddingLeft: 6 } : {}), display: 'flex', gap: '8px', alignItems: 'baseline', padding: '6px 0', borderTop: `1px solid ${DIVISOR}`, color: NAVY, fontVariantNumeric: 'tabular-nums' }}>
                   <span data-testid="linea-cantidad" style={{ flex: 'none', minWidth: '34px', fontSize: '18px', fontWeight: 900, color: OXIDO }}>{l.cantidad}×</span>
                   <div style={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
                     <div data-testid="linea-nombre" style={{ fontSize: '17px', fontWeight: 800, lineHeight: 1.25, color: NAVY }}>{l.nombre}</div>
@@ -159,14 +154,14 @@ function Areas({
   );
 }
 
-export type GrupoDespacho = GrupoCuenta<PedidoDespacho>;
+export type GrupoDespacho = GrupoCuenta<PedidoDespachoNumerado>;
 
 const todoListoGrupo = (g: GrupoDespacho) => {
   const pend = g.partes.filter((x) => !x.despachado);
   return pend.length > 0 && pend.every((x) => x.completo);
 };
 
-export const agruparDespacho = (pedidos: PedidoDespacho[]): GrupoDespacho[] => agruparPorCuenta(pedidos);
+export const agruparDespacho = (pedidos: PedidoDespachoNumerado[]): GrupoDespacho[] => agruparPorCuenta(pedidos);
 
 type Pendiente = { tipo: 'parcial'; p: PedidoDespacho } | { tipo: 'devolver'; p: PedidoDespacho; area: AreaDespacho };
 
@@ -176,7 +171,7 @@ type Pendiente = { tipo: 'parcial'; p: PedidoDespacho } | { tipo: 'devolver'; p:
  * «Despachar lo que está listo» (con confirmación) deja el resto pendiente. Tiempo real por socket.
  */
 export function DespachoView({ puedeDespachar = true, puedeDevolver = true }: { puedeDespachar?: boolean; puedeDevolver?: boolean }) {
-  const [pedidos, setPedidos] = useState<PedidoDespacho[]>([]);
+  const [pedidos, setPedidos] = useState<PedidoDespachoNumerado[]>([]);
   const [umbrales, setUmbrales] = useState<UmbralesCocina | undefined>();
   const [verDespachados, setVerDespachados] = useState(false);
   const [cargando, setCargando] = useState(true);
@@ -316,9 +311,9 @@ export function DespachoView({ puedeDespachar = true, puedeDevolver = true }: { 
               style={{
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '10px',
-                padding: '14px',
-                borderRadius: '14px',
+                gap: '8px',
+                padding: '11px',
+                borderRadius: '12px',
                 boxSizing: 'border-box',
                 width: '100%',
                 minWidth: 0,
@@ -330,32 +325,32 @@ export function DespachoView({ puedeDespachar = true, puedeDevolver = true }: { 
                 borderLeft: `10px solid ${m.fondo}`,
               }}
             >
-              <header style={{ display: 'flex', alignItems: 'center', columnGap: '8px', rowGap: '4px', flexWrap: 'wrap' }}>
-                <strong data-testid={`codigo-${p.pedidoId}`} style={{ fontFamily: 'Montserrat, sans-serif', fontSize: '18px', fontWeight: 900, color: NAVY, overflowWrap: 'anywhere' }}>{p.codigo}</strong>
-                <span
-                  data-testid={`modalidad-${p.pedidoId}`}
-                  style={{ fontWeight: 800, fontSize: '14px', padding: '3px 10px', borderRadius: '9999px', whiteSpace: 'nowrap', background: m.fondo, color: m.color }}
-                >
-                  <span aria-hidden="true">{m.icono} </span>
-                  {m.texto}
-                </span>
-                {multi && (
-                  <span data-testid={`grupo-cuenta-${p.pedidoId}`} style={{ fontWeight: 800, fontSize: '13px', padding: '3px 10px', borderRadius: '9999px', background: '#FFE08A', border: '2px solid #D99E39', color: NAVY, whiteSpace: 'nowrap' }}>
-                    + {g.partes.length - 1} {g.partes.length - 1 === 1 ? 'extra' : 'extras'}
-                  </span>
-                )}
-                {p.esPersonal && (
-                  <span
-                    data-testid={`personal-${p.pedidoId}`}
-                    style={{ fontWeight: 800, fontSize: '15px', padding: '3px 12px', borderRadius: '9999px', background: '#fff', border: '2px solid #0B2C3E', color: '#0B2C3E' }}
-                  >
-                    👤 PERSONAL
-                  </span>
-                )}
-                <TiempoEspera desde={p.espera_desde ?? p.creado_en} minutosRespaldo={p.minutos} umbrales={umbrales} style={{ marginLeft: 'auto', fontSize: '16px' }} />
-              </header>
-              <InsigniaMesa modalidad={p.modalidad} mesa={p.mesa} enEsperaMesa={p.enEsperaMesa} testId={`mesa-${p.pedidoId}`} />
-              <div data-testid={`nombre-${p.pedidoId}`} title={destino(p) || 'Sin nombre'} style={{ fontFamily: 'Montserrat, sans-serif', fontSize: '24px', fontWeight: 900, lineHeight: 1.15, color: NAVY, ...clamp2 }}>{destino(p) || 'Sin nombre'}</div>
+              <CabeceraPedido
+                modalidad={p.modalidad}
+                numeroDia={p.numeroDia}
+                nombre={p.cliente}
+                codigo={p.codigo}
+                mesa={textoMesa(p)}
+                enEsperaMesa={p.enEsperaMesa}
+                derecha={<TiempoEspera desde={p.espera_desde ?? p.creado_en} minutosRespaldo={p.minutos} umbrales={umbrales} style={{ fontSize: '15px' }} />}
+              />
+              {(multi || p.esPersonal) && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  {multi && (
+                    <span data-testid={`grupo-cuenta-${p.pedidoId}`} style={{ fontWeight: 800, fontSize: '13px', padding: '3px 10px', borderRadius: '9999px', background: '#FFE08A', border: '2px solid #D99E39', color: NAVY, whiteSpace: 'nowrap' }}>
+                      + {g.partes.length - 1} {g.partes.length - 1 === 1 ? 'extra' : 'extras'}
+                    </span>
+                  )}
+                  {p.esPersonal && (
+                    <span
+                      data-testid={`personal-${p.pedidoId}`}
+                      style={{ fontWeight: 800, fontSize: '15px', padding: '3px 12px', borderRadius: '9999px', background: '#fff', border: '2px solid #0B2C3E', color: '#0B2C3E' }}
+                    >
+                      👤 PERSONAL
+                    </span>
+                  )}
+                </div>
+              )}
               {p.modalidad === 'DELIVERY' && (p.direccion || p.referencia) && (
                 <div style={{ fontSize: '15px', color: '#2C4C5D', overflowWrap: 'anywhere' }}>{[p.direccion, p.referencia].filter(Boolean).join(' · ')}</div>
               )}

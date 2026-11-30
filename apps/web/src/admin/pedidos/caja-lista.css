@@ -1260,3 +1260,18 @@
 .cj2-panel .cj2-activos { flex-wrap: wrap; overflow: visible; }
 .cj2-limpiar--linea { order: 4; flex: 0 0 auto; min-height: var(--cj2-h); }
 .cj2-panel .cj2-panel-cab .cj2-limpiar { margin-left: auto; }
+
+/* Tarjeta compacta: la cabecera (ícono · #correlativo · nombre · código) va primero; más tarjetas a la vista */
+.cj2-abrir { gap: 5px; padding: 8px 10px 6px; }
+.cj2-abrir > .cpd { padding-right: 50px; /* deja sitio al botón Reimprimir de la esquina */ }
+.cj2-card .cpd { gap: 3px; }
+.cj2-card .cpd-fila { grid-template-columns: 38px 1fr auto; gap: 6px; }
+.cj2-card .cpd-ico { width: 38px; height: 38px; }
+.cj2-card .cpd-num { font-size: 28px; }
+.cj2-card .cpd-nombre { font-size: 15px; }
+.cj2-card .cpd-cod { font-size: 10px; }
+.cj2-card .cpd-mesa { font-size: 12px; padding: 0 8px; }
+.cj2-card .cpd-extra { font-size: 10px; }
+.cj2-barra { height: 6px; }
+.cj2-avisos, .cj2-chips, .cj2-pie-info { gap: 5px; }
+.cj2-ver-detalle { padding: 0 8px 2px; }

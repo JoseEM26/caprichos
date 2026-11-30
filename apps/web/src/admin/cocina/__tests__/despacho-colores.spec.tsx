@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { DespachoView, MODALIDAD, FONDO_TARJETA, FONDO_TARJETA_DESPACHADO } from '../DespachoView';
 import { TONO } from '../ResumenPagoDespacho';
 import * as cocinaApi from '../cocinaApi';
@@ -33,19 +33,16 @@ describe('contraste WCAG AA en Despacho', () => {
 });
 
 describe('tarjeta de Despacho', () => {
-  it('nombre largo: clamp a 2 líneas, title completo, texto navy fijo y código oscuro', async () => {
+  it('nombre largo: se muestra completo en la cabecera y la tarjeta conserva el texto navy', async () => {
     const largo = 'María Fernanda de los Ángeles Rodríguez-Villanueva y Santa Cruz de la Vega Montalbán';
     vi.spyOn(cocinaApi, 'listarDespacho').mockResolvedValue({
       pedidos: [{ pedidoId: '9', codigo: 'CP-W095', modalidad: 'DELIVERY', cliente: largo, mesa: null, nota: null, creado_en: new Date().toISOString(), minutos: 3, direccion: null, referencia: null, telefono: null, areas: [], completo: false, estado: 'PREPARANDO', despachado: false } as any],
       umbrales: undefined,
     } as any);
     render(<DespachoView />);
-    const nombre = await waitFor(() => screen.getByTestId('nombre-9'));
-    expect(nombre.getAttribute('title')).toBe(largo);
-    expect(nombre.getAttribute('style')).toMatch(/line-clamp:\s*2/);
-    expect(nombre.style.overflow).toBe('hidden');
-    expect(nombre.style.color).toBe('rgb(11, 44, 62)');
-    expect(screen.getByTestId('codigo-9').style.color).toBe('rgb(11, 44, 62)');
-    expect(screen.getByTestId('pedido-despacho-9').style.color).toBe('rgb(11, 44, 62)');
+    const tarjeta = await waitFor(() => screen.getByTestId('pedido-despacho-9'));
+    expect(within(tarjeta).getByTestId('comanda-cliente')).toHaveTextContent(largo);
+    expect(within(tarjeta).getByTestId('comanda-codigo')).toHaveTextContent('CP-W095');
+    expect(tarjeta.style.color).toBe('rgb(11, 44, 62)');
   });
 });

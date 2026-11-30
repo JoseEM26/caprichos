@@ -50,6 +50,8 @@ import { nombreMedio } from './planPago';
 import { ORDEN_POR_DEFECTO, OrdenTiempo, TEXTO_ORDEN, ordenInicial, ordenarPorTiempo, recordarOrden } from './ordenCaja';
 import { ContadorDia, enContador, filasDePedidos, resumirDia, type ResumenDia } from './resumenDia';
 import { TarjetaPedidoCaja } from './TarjetaPedidoCaja';
+import { useVistaTarjetas } from '../../comun/useVistaTarjetas';
+import { ControlVistaTarjetas } from '../../comun/ControlVistaTarjetas';
 import { esProgramadoOtroDia, otrosDiasProgramados, separarProgramadosOtrosDias } from './programado';
 import { TarjetaCuentaCaja } from './TarjetaCuentaCaja';
 import { agruparCuentas } from './agruparCuentas';
@@ -340,7 +342,9 @@ export function PedidosAdminView() {
 
   // Paginación
   const [paginaActual, setPaginaActual] = useState<number>(1);
-  const { columnas, porPagina: pedidosPorPagina } = useCuadricula();
+  // Tarjetas: columnas fijas o automáticas, zoom y densidad (se recuerdan por equipo). «vista» ya es la vista de Caja.
+  const tarjetas = useVistaTarjetas('pedidos');
+  const { columnas, porPagina: pedidosPorPagina } = useCuadricula(tarjetas.columnas, tarjetas.zoom);
 
   // Alerta sonora y visual
   const [pedidosResaltados, setPedidosResaltados] = useState<Set<string>>(new Set());
@@ -1065,6 +1069,7 @@ export function PedidosAdminView() {
           Filtros
           {nActivos > 0 && <span className="cj2-n-filtros" aria-label={`${nActivos} filtros activos`}>{nActivos}</span>}
         </button>
+        {vista === 'tarjetas' && <ControlVistaTarjetas vista={tarjetas} />}
 
         {fcOpen && (
           <>
@@ -1298,7 +1303,7 @@ export function PedidosAdminView() {
                 alVerDetalle={(p) => setDetalleVentaId(String(p.id))}
               />
             ) : (
-            <div className="cj2-cuadricula" data-columnas={columnas} style={{ ['--cj2-cols' as string]: columnas }}>
+            <div className={`cj2-cuadricula ${tarjetas.clase}`.trim()} data-columnas={columnas} style={{ ...tarjetas.estilo, ['--cj2-cols' as string]: columnas }}>
               {pedidosPaginados.map((cuenta) => {
                 if (cuenta.miembros.length > 1) {
                   return (
@@ -1351,7 +1356,7 @@ export function PedidosAdminView() {
           ) : enTabla ? (
             <TablaCaja filas={programadosOtrosDias} todas={programadosOtrosDias} columnas={columnasTabla} alVerDetalle={(p) => setDetalleVentaId(String(p.id))} />
           ) : (
-            <div className="cj2-cuadricula" data-columnas={columnas} style={{ ['--cj2-cols' as string]: columnas }}>
+            <div className={`cj2-cuadricula ${tarjetas.clase}`.trim()} data-columnas={columnas} style={{ ...tarjetas.estilo, ['--cj2-cols' as string]: columnas }}>
               {programadosOtrosDias.map((o) => (
                 <TarjetaPedidoCaja
                   key={o.id}

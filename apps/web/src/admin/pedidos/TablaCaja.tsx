@@ -78,7 +78,7 @@ const Fila = memo(function Fila({ p, columnas, alVerDetalle }: { p: Pedido; colu
           )) : '';
         }
         return (
-          <td key={id} className={c.numerica ? 'cj2-tb-num' : undefined} data-col={id} title={typeof contenido === 'string' ? contenido : undefined}>
+          <td key={id} className={c.numerica ? 'cj2-tb-num' : undefined} data-col={id} title={typeof contenido === 'string' ? contenido : undefined} style={id === 'numero' ? { fontWeight: 900, fontSize: 16 } : undefined}>
             {contenido}
           </td>
         );

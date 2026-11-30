@@ -311,14 +311,13 @@ describe('Paginador', () => {
   }, 15000);
 });
 
-describe('Tarjeta: rótulos sin desbordes', () => {
-  it('los rótulos de modalidad usan clases con wrap/min-width controlados', async () => {
+describe('Tarjeta: modalidad como ícono con su nombre accesible', () => {
+  it('la cabecera de cada tarjeta lleva el ícono de modalidad con su rótulo', async () => {
     montar([ped(1, { modalidad: 'COMER_LOCAL' }), ped(2, { modalidad: 'DELIVERY' })]);
     await screen.findByTestId('resumen-dia');
-    const rotulos = document.querySelectorAll('.cj2-mod-texto');
-    expect(rotulos.length).toBe(2);
-    expect(rotulos[0].textContent).toContain('COMER EN EL LOCAL');
-    // el CSS real lo cubre la prueba de navegador; aquí se asegura la estructura que permite el wrap
-    expect(rotulos[0].querySelector('.cj2-mod-txt')).not.toBeNull();
+    const iconos = document.querySelectorAll('[data-testid="cabecera-modalidad"]');
+    expect(iconos.length).toBe(2);
+    expect(iconos[0]).toHaveAttribute('aria-label', 'Comer en el local');
+    expect(iconos[1]).toHaveAttribute('aria-label', 'Delivery');
   });
 });

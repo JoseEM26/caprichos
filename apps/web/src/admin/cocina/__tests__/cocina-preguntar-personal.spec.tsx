@@ -82,7 +82,7 @@ describe('Cocina: «Preguntar antes de despejar» (preferencia personal)', () =>
     fireEvent.click(await screen.findByRole('checkbox', { name: NOMBRE_CASILLA }));
     await waitFor(() => expect(guardar).toHaveBeenCalledWith(false));
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Listo' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Listo todo' }));
     await waitFor(() => expect(despejar).toHaveBeenCalledWith('7', '1'));
     expect(screen.queryByText(/¿Marcar como listo/)).toBeNull();
   });
@@ -99,7 +99,7 @@ describe('Cocina: «Preguntar antes de despejar» (preferencia personal)', () =>
     await waitFor(() => expect(screen.getByRole('checkbox', { name: NOMBRE_CASILLA })).toBeChecked());
 
     // Sigue pidiendo confirmación porque el cambio no se guardó
-    fireEvent.click(screen.getByRole('button', { name: 'Listo' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Listo todo' }));
     expect(await screen.findByText(/¿Marcar como listo\?/)).toBeInTheDocument();
     expect(despejar).not.toHaveBeenCalled();
   });

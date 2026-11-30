@@ -145,7 +145,7 @@ describe('F5: Pantallas de Cocina', () => {
 
     expect(screen.getByText('CP-101')).toBeInTheDocument();
     expect(screen.getByText('Hamburguesa Clásica')).toBeInTheDocument();
-    expect(screen.getByText(/Delivery/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Delivery/i)).toBeInTheDocument();
 
     expect(screen.queryByText(/999888777/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Primavera/)).not.toBeInTheDocument();
@@ -173,7 +173,7 @@ describe('F5: Pantallas de Cocina', () => {
       expect(screen.getByText('CP-101')).toBeInTheDocument();
     });
 
-    const botonDespejar = screen.getByRole('button', { name: /^Listo$/i });
+    const botonDespejar = screen.getByRole('button', { name: /^Listo todo$/i });
     fireEvent.click(botonDespejar);
 
     // Diálogo de confirmación
@@ -428,6 +428,6 @@ describe('F5: Pantallas de Cocina', () => {
     });
 
     // En modo TV no debe existir botón «Despejar»
-    expect(screen.queryByRole('button', { name: /^Listo$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Listo todo$/i })).not.toBeInTheDocument();
   });
 });

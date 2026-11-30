@@ -4,10 +4,11 @@ import { Link } from 'react-router-dom';
 import type { Pedido } from './pedidosApi';
 import type { AccionCaja } from './accionesCaja';
 import { PastillaEspera } from './PastillaEspera';
-import { IconoModalidad, claveModalidad, textoMesa } from './InsigniaModalidad';
+import { claveModalidad } from './InsigniaModalidad';
+import { CabeceraPedido } from './CabeceraPedido';
 import { BotonEnviarConfirmacionWhatsapp } from '../mensajes/BotonEnviarConfirmacionWhatsapp';
 import { ReimprimirPedido } from './ReimprimirPedido';
-import { CANAL, MOD, aHora, textoPago } from './columnasCaja';
+import { CANAL, MOD, aHora, fechaSiNoEsHoy, mesaTexto, textoPago } from './columnasCaja';
 import { MotivoAnulacion } from './MotivoAnulacion';
 import { EtiquetaEsperaPagoEnLinea, esperaPagoEnLinea } from './EsperaPagoEnLinea';
 import { esCerrado, estadoVisual } from './estadosCaja';
@@ -154,12 +155,17 @@ const FilaLista = memo(function FilaLista({ pedido: p, accion, resaltado, alAcci
   return (
     <li className={`lc-fila${resaltado ? ' lc-fila--nuevo' : ''}`} data-testid="fila-lista" data-modalidad={clave} data-estado={v.clave} aria-label={`Pedido ${p.codigo}`}>
       <div className="lc-id">
-        <span className="lc-cod">
-          <strong>{p.codigo}</strong>
-          <span className="lc-tipo"><IconoModalidad modalidad={clave} tamano={18} />{MOD[clave]}{clave === 'MESA' && p.mesa_nombre ? ` · ${textoMesa(p.mesa_nombre)}` : ''}</span>
-        </span>
-        <PastillaEspera creadoEn={p.creado_en} programadoPara={p.programado_para} cerrado={cerrado || p.estado === 'PROGRAMADO'} />
-        <span className="lc-meta">{fecha} {aHora(p.creado_en)}{quien ? ` · ${quien}` : ''}</span>
+        <CabeceraPedido
+          modalidad={p.modalidad}
+          numeroDia={p.numero_dia}
+          codigo={p.codigo}
+          sinNombre
+          mesa={clave === 'MESA' && p.mesa_nombre ? mesaTexto(p.mesa_nombre) : null}
+          fecha={fechaSiNoEsHoy(p.creado_en)}
+          derecha={<PastillaEspera creadoEn={p.creado_en} programadoPara={p.programado_para} cerrado={cerrado || p.estado === 'PROGRAMADO'} />}
+        />
+        <span className="lc-nombre" title={p.cliente_nombre?.trim() || 'Cliente'}>{p.cliente_nombre?.trim() || 'Cliente'}</span>
+        <span className="lc-meta">{fecha} {aHora(p.creado_en)}{quien ? ` · ${quien}` : ''} · {MOD[clave]}</span>
       </div>
 
       <div className="lc-estado">
@@ -173,15 +179,16 @@ const FilaLista = memo(function FilaLista({ pedido: p, accion, resaltado, alAcci
         {medios.length > 0 && <span className="lc-medios">{medios.map((m) => textoMedio(m, medioPorCulqi(p, m))).join(' + ')}</span>}
       </div>
 
-      <div className="lc-cliente">
-        <span className="lc-nombre" title={p.cliente_nombre?.trim() || 'Cliente'}>{p.cliente_nombre?.trim() || 'Cliente'}</span>
-        {sinUbicar && <span className="lc-aviso">{MARCA_FALTA_UBICACION}</span>}
-        {sinRepartidor && (
-          <Link to="/admin/repartos" className="lc-repartidor" aria-label={`Elige un repartidor para ${p.codigo}`}>
-            Elige un repartidor <span aria-hidden="true">›</span>
-          </Link>
-        )}
-      </div>
+      {(sinUbicar || sinRepartidor) && (
+        <div className="lc-cliente">
+          {sinUbicar && <span className="lc-aviso">{MARCA_FALTA_UBICACION}</span>}
+          {sinRepartidor && (
+            <Link to="/admin/repartos" className="lc-repartidor" aria-label={`Elige un repartidor para ${p.codigo}`}>
+              Elige un repartidor <span aria-hidden="true">›</span>
+            </Link>
+          )}
+        </div>
+      )}
 
       {(p.programado_para || (p.lineas ?? []).some((l) => l.cargoLibre || l.cargo_libre)) && (
         <div className="lc-programado">

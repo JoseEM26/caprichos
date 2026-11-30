@@ -17,36 +17,29 @@ const pintar = (p: Partial<Pedido>) =>
   );
 
 describe('mesa siempre visible en la tarjeta', () => {
-  it('nombre muy largo y «Mesa 12 - Terraza»: insignia propia completa; el nombre sí se acorta', () => {
+  it('nombre muy largo y «Mesa 12 - Terraza»: la mesa va completa en la cabecera; el nombre del cliente va entero', () => {
     const largo = 'María de los Ángeles Fernández de la Cruz y Sotomayor Villanueva';
     pintar({ mesa_nombre: 'Mesa 12 - Terraza', cliente_nombre: largo });
-    const ins = screen.getByTestId('insignia-mesa');
-    expect(ins).toHaveTextContent('MESA 12');
-    expect(ins).toHaveTextContent('TERRAZA');
-    expect(ins.querySelector('.ins-mesa-num')).toHaveTextContent(/^MESA 12$/);
-    expect(ins.className).not.toMatch(/clamp|ellipsis/);
-    const h = screen.getByRole('heading');
-    expect(h).toHaveTextContent(largo);
-    expect(h).not.toHaveTextContent('MESA');
-    expect(h).toHaveAttribute('title', largo);
+    const mesa = screen.getByTestId('comanda-mesa');
+    expect(mesa).toHaveTextContent('Mesa 12 - terraza');
+    expect(mesa).toHaveAttribute('aria-label', 'Mesa 12 - terraza');
+    expect(screen.getByTestId('comanda-cliente')).toHaveTextContent(largo);
     expect(screen.getByRole('button', { name: new RegExp(`MESA 12 - TERRAZA.*${largo}`) })).toBeInTheDocument();
   });
 
   it('mesas unidas: se muestran todas', () => {
     pintar({ mesa_nombre: 'Mesa 4 + 5 + 6' });
-    const ins = screen.getByTestId('insignia-mesa');
-    expect(ins).toHaveTextContent('MESA 4');
-    expect(ins).toHaveTextContent('+ 5 + 6');
+    expect(screen.getByTestId('comanda-mesa')).toHaveTextContent('Mesa 4 + 5 + 6');
   });
 
   it('«En espera de mesa» visible completo', () => {
     pintar({ modalidad: 'COMER_LOCAL', mesa_nombre: 'En espera de mesa' });
-    expect(screen.getByTestId('insignia-mesa')).toHaveTextContent('EN ESPERA DE MESA');
+    expect(screen.getByTestId('comanda-mesa')).toHaveTextContent('En espera de mesa');
   });
 
   it('pedidos sin mesa no renderizan el bloque', () => {
     pintar({ modalidad: 'DELIVERY', mesa_nombre: null });
-    expect(screen.queryByTestId('insignia-mesa')).toBeNull();
+    expect(screen.queryByTestId('comanda-mesa')).toBeNull();
   });
 
   it('etiquetaMesa separa número y resto', () => {

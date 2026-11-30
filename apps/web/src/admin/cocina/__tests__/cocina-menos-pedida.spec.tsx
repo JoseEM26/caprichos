@@ -54,23 +54,23 @@ describe('Ficha de cocina: opción menos pedida', () => {
 });
 
 describe('Ficha de cocina: nombre del cliente y código', () => {
-  it('con nombre, el nombre va grande y oscuro y el código chico', () => {
+  it('con nombre, el nombre va en la cabecera y el código ocupa el centro sin correlativo', () => {
     render(<ComandaTarjeta comanda={{ ...base, cliente: 'Ana Quispe' }} soloLectura />);
     const nombre = screen.getByTestId('comanda-cliente');
     expect(nombre).toHaveTextContent('Ana Quispe');
-    expect(nombre.style.fontSize).toBe('20px');
-    expect(nombre.style.color).toBe('var(--cp-navy)');
+    expect(nombre).toHaveClass('cpd-nombre');
     const codigo = screen.getByTestId('comanda-codigo');
     expect(codigo).toHaveTextContent('CP-0007');
-    expect(codigo.style.fontSize).toBe('11px');
+    // sin correlativo del día, el código ocupa el centro de la cabecera
+    expect(codigo).toHaveClass('cpd-num--cod');
   });
 
-  it('sin nombre, el código va grande como antes', () => {
+  it('sin nombre, la cabecera dice «Sin nombre» y el código va grande como antes', () => {
     render(<ComandaTarjeta comanda={base} soloLectura />);
-    expect(screen.queryByTestId('comanda-cliente')).toBeNull();
+    expect(screen.getByTestId('comanda-cliente')).toHaveTextContent('Sin nombre');
     const codigo = screen.getByTestId('comanda-codigo');
     expect(codigo).toHaveTextContent('CP-0007');
-    expect(codigo.style.fontSize).toBe('16px');
+    expect(codigo).toHaveClass('cpd-num--cod');
   });
 });
 
@@ -108,7 +108,7 @@ describe('Pantalla de cocina: despejar según Confirmar al despejar', () => {
     const despejar = vi.spyOn(cocinaApi, 'despejarComanda').mockResolvedValue({ ok: true });
     renderVista();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Listo' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Listo todo' }));
     expect(await screen.findByText(/¿Marcar como listo\?/)).toBeInTheDocument();
     expect(despejar).not.toHaveBeenCalled();
 
@@ -121,7 +121,7 @@ describe('Pantalla de cocina: despejar según Confirmar al despejar', () => {
     const despejar = vi.spyOn(cocinaApi, 'despejarComanda').mockResolvedValue({ ok: true });
     renderVista();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Listo' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Listo todo' }));
     await waitFor(() => expect(despejar).toHaveBeenCalledWith('7', '1'));
     expect(screen.queryByText(/¿Marcar como listo/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Sí, marcar listo' })).toBeNull();
@@ -132,7 +132,7 @@ describe('Pantalla de cocina: despejar según Confirmar al despejar', () => {
     const despejar = vi.spyOn(cocinaApi, 'despejarComanda').mockResolvedValue({ ok: true });
     renderVista();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Listo' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Listo todo' }));
     expect(await screen.findByText(/¿Marcar como listo\?/)).toBeInTheDocument();
     expect(despejar).not.toHaveBeenCalled();
   });

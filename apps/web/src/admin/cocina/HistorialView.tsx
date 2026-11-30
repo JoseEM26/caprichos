@@ -3,8 +3,8 @@ import type { HistorialComanda } from './cocinaTipos';
 import { devolverComanda } from './cocinaApi';
 import { Confirmar } from '../../comun/Confirmar';
 import { EstadoError } from '../../comun/EstadoError';
-import { NumeroDia } from './TiempoEspera';
-import { InsigniaMesa } from './InsigniaMesa';
+import { textoMesa } from './InsigniaMesa';
+import { CabeceraPedido } from '../pedidos/CabeceraPedido';
 
 export interface HistorialViewProps {
   historial: HistorialComanda[];
@@ -108,27 +108,24 @@ export function HistorialView({
                   background: 'var(--cp-white)',
                   border: '1.5px solid var(--cp-line)',
                   borderRadius: '14px',
-                  padding: '14px 16px',
+                  padding: '10px 13px',
                   display: 'flex',
                   flexWrap: 'wrap',
-                  gap: '12px',
+                  gap: '10px',
                   alignItems: 'center',
                   boxShadow: '0 2px 6px rgba(11, 44, 62, 0.04)',
                 }}
               >
-                <NumeroDia numero={h.numeroDia} />
-                <span
-                  style={{
-                    fontFamily: 'Montserrat, sans-serif',
-                    fontWeight: 800,
-                    minWidth: '90px',
-                    fontSize: '16px',
-                    color: 'var(--cp-navy)',
-                  }}
-                >
-                  {h.ticket || h.codigo}
-                </span>
-                <InsigniaMesa modalidad={h.modalidad} mesa={h.mesa} enEsperaMesa={h.enEsperaMesa} testId={`mesa-${h.id}`} grande={false} />
+                <div style={{ flex: '0 0 auto', width: '210px', maxWidth: '100%' }}>
+                  <CabeceraPedido
+                    modalidad={h.modalidad}
+                    numeroDia={h.numeroDia}
+                    codigo={h.ticket || h.codigo}
+                    mesa={textoMesa(h)}
+                    enEsperaMesa={h.enEsperaMesa}
+                    sinNombre
+                  />
+                </div>
 
                 <span
                   style={{

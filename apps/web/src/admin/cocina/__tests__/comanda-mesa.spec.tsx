@@ -32,7 +32,7 @@ describe('Insignia de mesa en la comanda', () => {
     const i = screen.getByTestId('comanda-mesa');
     expect(i).toHaveTextContent('Mesa 6');
     expect(screen.getByLabelText('Mesa 6')).toBe(i);
-    expect(i).toHaveStyle({ fontWeight: '800' });
+    expect(i).toHaveClass('cpd-mesa');
   });
 
   it('en la vista de todas las áreas (pantalla completa) también sale', () => {

@@ -81,6 +81,8 @@ export class DespachoService {
         cliente: p.cliente_nombre ?? null,
         mesa,
         enEsperaMesa: Boolean((p as any).espera_mesa_desde),
+        // Correlativo del día en cocina (referencial; null en pedidos anteriores a la función)
+        numeroDia: p.numero_dia ?? null,
         // Pedido extra: id (raíz) y código del original; la pantalla junta original y extras en una tarjeta
         pedidoOrigenId: p.pedido_origen_id != null ? p.pedido_origen_id.toString() : null,
         extraDe: (p as any).pedidoOrigen?.codigo ?? null,

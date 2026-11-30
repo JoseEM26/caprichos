@@ -1,0 +1,16 @@
+.vt-ctl { display: inline-flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 11px; font-weight: 800; color: var(--cp-soft, #2C4C5D); font-family: Montserrat, system-ui, sans-serif; }
+.vt-ctl-t { text-transform: uppercase; letter-spacing: 0.05em; }
+.vt-seg { display: inline-flex; border: 1.5px solid var(--cp-navy, #0B2C3E); border-radius: 10px; overflow: hidden; background: #fff; }
+.vt-seg button { min-height: 32px; padding: 0 10px; border: 0; border-right: 1px solid var(--cp-line, #E3D6C6); background: transparent; font: inherit; font-weight: 800; color: var(--cp-navy, #0B2C3E); cursor: pointer; }
+.vt-seg button:last-child { border-right: 0; }
+.vt-seg button[aria-pressed='true'] { background: var(--cp-navy, #0B2C3E); color: var(--cp-cream, #FBF4EC); }
+.vt-mini { width: 32px; min-height: 32px; border: 1.5px solid var(--cp-navy, #0B2C3E); border-radius: 8px; background: #fff; font: inherit; font-weight: 900; font-size: 16px; color: var(--cp-navy, #0B2C3E); cursor: pointer; padding: 0; }
+.vt-ctl input[type='range'] { width: 90px; accent-color: var(--cp-orange, #E67929); }
+.vt-pct { min-width: 36px; text-align: center; color: var(--cp-navy, #0B2C3E); font-weight: 900; }
+/* Columnas fijas (el contenedor lleva la clase vt-fija y la variable --vt-cols) */
+.vt-fija { grid-template-columns: repeat(var(--vt-cols, 3), minmax(0, 1fr)) !important; }
+@media (max-width: 900px) { .vt-fija { --vt-cols: 2 !important; } }
+@media (max-width: 560px) { .vt-fija { --vt-cols: 1 !important; } }
+
+/* Alto fijo de las tarjetas de cocina: compacta 440 px, cómoda 520 px (lo largo se desplaza dentro) */
+.vt-comoda { --alto-card: 520px; }

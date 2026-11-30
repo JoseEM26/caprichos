@@ -30,6 +30,9 @@ import {
 import { BannerIngresoCocina, ControlSonidoCocina, MarcoNuevo, useIngresoCocina } from './AvisoIngresoCocina';
 import type { AjustesCocina } from './cocinaApi';
 import { RejillaComandas } from './RejillaComandas';
+import { ResumenCocina } from './ResumenCocina';
+import { ControlVistaTarjetas } from '../../comun/ControlVistaTarjetas';
+import { useVistaTarjetas } from '../../comun/useVistaTarjetas';
 import { ComandaGrupo, ComandaTarjeta, SEGUNDOS_DESHACER } from './ComandaTarjeta';
 import { agruparPorCuenta } from './cuentaExtras';
 import { ModalAgotados } from './ModalAgotados';
@@ -153,6 +156,8 @@ export function CocinaAdminView() {
 
   // Modo de pestañas: 'area' (Pantalla del área), 'hist' (Despejadas hoy)
   const [modo, setModo] = useState<ModoCocina>('area');
+  // Tamaño de las tarjetas (por fila, zoom, densidad), recordado en este equipo
+  const vista = useVistaTarjetas('cocina');
   const [areaActiva, setAreaActiva] = useState<string>('todas');
   const [areaSeleccionada, setAreaSeleccionada] = useState<string>('');
   const [areasApi, setAreasApi] = useState<AreaCocina[]>([]);
@@ -674,7 +679,7 @@ export function CocinaAdminView() {
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: '16px',
+        gap: '10px',
         width: '100%',
         boxSizing: 'border-box',
         fontFamily: 'Montserrat, system-ui, sans-serif',
@@ -1015,11 +1020,12 @@ export function CocinaAdminView() {
         </button>
       </BarraFiltros>
 
-      {/* 6. Selector de Pestañas: Pantalla del área / Despejadas hoy */}
+      {/* 6. Selector de Pestañas: Pantalla del área / Despejadas hoy, y control de tarjetas a la derecha */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px 12px', flexWrap: 'wrap', marginTop: '4px' }}>
       <div
         role="tablist"
         aria-label="Vista de cocina"
-        style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}
+        style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}
       >
         <button
           role="tab"
@@ -1081,13 +1087,16 @@ export function CocinaAdminView() {
           </button>
         )}
       </div>
+        {modo === 'area' && <ControlVistaTarjetas vista={vista} />}
+      </div>
 
       {/* Mensajes de error general */}
       {error && <EstadoError mensaje={error} />}
 
       {/* 7. Contenido según la pestaña activa */}
       {modo === 'area' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', width: '100%' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', width: '100%' }}>
+          <ResumenCocina comandas={tarjetas} umbralNaranjaMin={tarjetas[0]?.umbrales?.naranjaMin ?? 35} />
           <div
             style={{
               fontFamily: 'Montserrat, sans-serif',
@@ -1104,7 +1113,7 @@ export function CocinaAdminView() {
               Sin pedidos para esta área.
             </div>
           ) : (
-            <RejillaComandas>
+            <RejillaComandas className={vista.clase} style={vista.estilo}>
               {pintarTarjetas()}
             </RejillaComandas>
           )}
@@ -1328,7 +1337,7 @@ export function CocinaAdminView() {
                   Sin pedidos para esta área.
                 </div>
               ) : (
-                <RejillaComandas>
+                <RejillaComandas className={vista.clase} style={vista.estilo}>
                   {pintarTarjetas()}
                 </RejillaComandas>
               )}

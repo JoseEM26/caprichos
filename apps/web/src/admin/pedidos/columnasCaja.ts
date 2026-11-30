@@ -1,6 +1,6 @@
 import type { Pedido } from './pedidosApi';
 import { estadoVisual } from './estadosCaja';
-import { claveModalidad } from './InsigniaModalidad';
+import { claveModalidad, textoMesa } from './InsigniaModalidad';
 import { mediosDePedido, medioPorCulqi } from './mediosFila';
 import { textoMedio } from './EtiquetaMedio';
 import { totalDe } from './resumenDia';
@@ -45,7 +45,24 @@ export interface ColumnaCaja {
 const dinero = (v: unknown) => `S/ ${Number(v || 0).toFixed(2)}`;
 const cobroEn = (p: Pedido) => p.cobradoEn ?? p.cobroMozo?.en ?? p.pago_coordinado_en ?? null;
 
+/** «29 nov» si el pedido no es de hoy (día de Lima): el correlativo se repite cada día. Hoy o sin fecha, null. */
+export function fechaSiNoEsHoy(iso?: string | null, ahora: Date = new Date()): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const dia = (x: Date) => x.toLocaleDateString('en-CA', { timeZone: 'America/Lima' });
+  if (dia(d) === dia(ahora)) return null;
+  return d.toLocaleDateString('es-PE', { day: 'numeric', month: 'short', timeZone: 'America/Lima' }).replace('.', '');
+}
+
+/** Mesa en la tarjeta: «Mesa 6», «Mesa 4 + 5 + 6», «En espera de mesa». */
+export function mesaTexto(nombre?: string | null): string {
+  const t = textoMesa(nombre);
+  return t.charAt(0) + t.slice(1).toLowerCase();
+}
+
 export const COLUMNAS_CAJA: ColumnaCaja[] = [
+  { id: 'numero', titulo: '# Correlativo', texto: (p) => (p.numero_dia != null ? `#${p.numero_dia}` : '') },
   { id: 'codigo', titulo: 'Código', texto: (p) => p.codigo },
   { id: 'hora', titulo: 'Hora', texto: (p) => aHora(p.creado_en) },
   { id: 'cliente', titulo: 'Cliente', texto: (p) => p.cliente_nombre?.trim() || 'Cliente' },
@@ -71,7 +88,7 @@ export const COLUMNAS_CAJA: ColumnaCaja[] = [
 
 const IDS = COLUMNAS_CAJA.map((c) => c.id);
 /** Lo que se ve de entrada: lo necesario para cuadrar. */
-export const COLUMNAS_POR_DEFECTO = ['codigo', 'hora', 'cliente', 'modalidad', 'mesa', 'estado', 'pago', 'medios', 'total', 'propina'];
+export const COLUMNAS_POR_DEFECTO = ['numero', 'codigo', 'hora', 'cliente', 'modalidad', 'mesa', 'estado', 'pago', 'medios', 'total', 'propina'];
 
 /** Lista guardada → ids válidos, sin repetir y en su orden; si queda vacía vuelve a la de fábrica. */
 export function normalizarColumnas(v: unknown): string[] {

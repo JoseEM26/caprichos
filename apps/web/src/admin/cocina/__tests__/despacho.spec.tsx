@@ -67,8 +67,9 @@ describe('DespachoView (el LISTO final)', () => {
     render(<DespachoView />);
     const tarjeta = await screen.findByTestId('pedido-despacho-1');
     expect(within(tarjeta).getByText('CP-001')).toBeInTheDocument();
-    expect(within(tarjeta).getByText('Mesa 4 · Ana')).toBeInTheDocument();
-    expect(screen.getByTestId('modalidad-1')).toHaveTextContent('🍽️ En mesa');
+    expect(within(tarjeta).getByTestId('comanda-mesa')).toHaveTextContent('Mesa 4');
+    expect(within(tarjeta).getByTestId('comanda-cliente')).toHaveTextContent('Ana');
+    expect(within(tarjeta).getByTestId('cabecera-modalidad')).toHaveAttribute('aria-label', 'Salón (en mesa)');
     expect(within(screen.getByTestId('area-1-1')).getByText('Waffle', { exact: false })).toBeInTheDocument();
     expect(screen.getByTestId('estado-area-1-1')).toHaveTextContent('Lista');
     expect(screen.getByTestId('estado-area-1-2')).toHaveTextContent('Falta');
@@ -82,8 +83,10 @@ describe('DespachoView (el LISTO final)', () => {
       respuesta([pedido({ modalidad: 'DELIVERY', mesa: null }), pedido({ pedidoId: '2', codigo: 'CP-002', modalidad: 'RECOGER', mesa: null })]),
     );
     render(<DespachoView />);
-    expect(await screen.findByTestId('modalidad-1')).toHaveTextContent('🛵');
-    expect(screen.getByTestId('modalidad-2')).toHaveTextContent('🛍️');
+    const t1 = await screen.findByTestId('pedido-despacho-1');
+    const t2 = screen.getByTestId('pedido-despacho-2');
+    expect(within(t1).getByTestId('cabecera-modalidad')).toHaveAttribute('aria-label', 'Delivery');
+    expect(within(t2).getByTestId('cabecera-modalidad')).toHaveAttribute('aria-label', 'Para llevar');
   });
 
   it('«Todo completo · despachar» está deshabilitado hasta que todas las áreas estén listas', async () => {

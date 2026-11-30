@@ -7,6 +7,7 @@ import type {
   Comanda,
   DespachoRespuesta,
   DuracionAgotado,
+  PedidoDespacho,
   HistorialComanda,
   InsumoExistenciaCocina,
   ItemCartaBuscable,
@@ -278,9 +279,12 @@ export async function buscarItemsDeCarta(): Promise<ItemCartaBuscable[]> {
 }
 
 
+/** Pedido del despacho con su correlativo del día (el servidor lo manda; null en pedidos anteriores). */
+export type PedidoDespachoNumerado = PedidoDespacho & { numeroDia?: number | null };
+
 /** Pantalla Despacho: pedidos completos del día (con `atendidos` también los ya atendidos). */
-export async function listarDespacho(atendidos = false): Promise<DespachoRespuesta> {
-  const r = await api.get<DespachoRespuesta>(`/admin/cocina/despacho${atendidos ? '?atendidos=true' : ''}`);
+export async function listarDespacho(atendidos = false): Promise<Omit<DespachoRespuesta, 'pedidos'> & { pedidos: PedidoDespachoNumerado[] }> {
+  const r = await api.get<Omit<DespachoRespuesta, 'pedidos'> & { pedidos: PedidoDespachoNumerado[] }>(`/admin/cocina/despacho${atendidos ? '?atendidos=true' : ''}`);
   registrarHoraServidor(r.ahoraServidor);
   return r;
 }

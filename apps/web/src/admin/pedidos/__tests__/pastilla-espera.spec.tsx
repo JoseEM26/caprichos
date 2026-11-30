@@ -101,14 +101,17 @@ describe('programado: la espera cuenta desde la hora pactada', () => {
 });
 
 describe('jerarquía de la tarjeta', () => {
-  it('el nombre lleva cj2-nombre (22 px), el código cj2-codigo (12.5 px) y sigue presente', () => {
+  it('el nombre lleva cpd-nombre y el código (con correlativo) cpd-cod, y siguen presentes', () => {
     render(
       <TarjetaPedidoCaja
-        pedido={{ id: '1', codigo: 'CP-0001', canal: 'CARTA', modalidad: 'LLEVAR', estado: 'COLA', total: 5, cliente_nombre: 'Lucía', lineas: [], creado_en: creado(5) } as unknown as Pedido}
+        pedido={{ id: '1', codigo: 'CP-0001', numero_dia: 7, canal: 'CARTA', modalidad: 'LLEVAR', estado: 'COLA', total: 5, cliente_nombre: 'Lucía', lineas: [], creado_en: creado(5) } as unknown as Pedido}
         seleccionado={false} resaltado={false} cajaCerradaEspera={false} cambioCobroPendiente={false} alSeleccionar={vi.fn()}
       />,
     );
-    expect(screen.getByRole('heading')).toHaveClass('cj2-nombre');
-    expect(screen.getByText('CP-0001')).toHaveClass('cj2-codigo');
+    expect(screen.getByTestId('comanda-cliente')).toHaveTextContent('Lucía');
+    expect(screen.getByTestId('comanda-cliente')).toHaveClass('cpd-nombre');
+    expect(screen.getByTestId('correlativo')).toHaveTextContent('#7');
+    expect(screen.getByTestId('comanda-codigo')).toHaveTextContent('CP-0001');
+    expect(screen.getByTestId('comanda-codigo')).toHaveClass('cpd-cod');
   });
 });
