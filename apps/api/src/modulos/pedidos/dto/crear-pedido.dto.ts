@@ -249,6 +249,29 @@ export class RegaloElegidoDto {
 
   @IsString({ message: 'productoId debe ser texto' })
   productoId!: string;
+
+  /** Tamaño del regalo (solo si el producto tiene tamaños; por defecto el más pequeño). */
+  @IsOptional()
+  tamanoId?: number | string;
+
+  /** Opciones del producto regalado (leche, azúcar…), mismas reglas que una línea normal. */
+  @IsOptional()
+  @IsArray({ message: 'opciones debe ser una lista' })
+  opciones?: (number | string)[];
+
+  /** Producto por sabor del regalo: reparto de sus unidades entre sabores. */
+  @IsOptional()
+  @IsArray({ message: 'sabores debe ser una lista' })
+  sabores?: { saborId: number | string; cantidad: number }[];
+
+  /** Nombres de los vasos del regalo (bebidas), como en una línea normal. */
+  @IsOptional()
+  @IsArray({ message: 'personas debe ser una lista de nombres' })
+  personas?: string[];
+
+  @IsOptional()
+  @IsString({ message: 'La nota debe ser texto' })
+  nota?: string;
 }
 
 export class CrearPedidoDto {

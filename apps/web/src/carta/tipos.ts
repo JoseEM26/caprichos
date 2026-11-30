@@ -202,6 +202,9 @@ export interface LineaCarrito {
   ofertaId?: string;
   /** Promo independiente (paquete pedido desde la carta): nombre para mostrarla como «🎁 Promo: …» en el carrito. */
   promoNombre?: string;
+  /** Regalo de una promo REGALO: la línea va a precio 0 y apunta a la promo que la regala (su ofertaId). */
+  regaloDeOfertaId?: string;
+  esRegalo?: true;
   comboElecciones?: { parteId: string; productoId: string; saborId?: string }[];
   unidades?: UnidadPersonalizada[];
   /** Mezcla de sabores: unidades que reparte cada media docena o docena (del tamaño elegido). */

@@ -1,0 +1,230 @@
+// El gateway importa @nestjs/jwt (ESM): en las pruebas basta con un doble
+jest.mock('../../comun/socket/eventos.gateway', () => ({ EventosGateway: class {} }));
+// party-puntos.service importa clientes.service (@nestjs/jwt, ESM): en las pruebas basta con un doble
+jest.mock('../clientes/party-puntos.service', () => ({ PartyPuntosService: class {} }));
+// Las promos REGALO vigentes se fijan en cada prueba; lo demás de regalo-compra es real
+jest.mock('../ofertas/regalo-compra', () => ({
+  ...jest.requireActual('../ofertas/regalo-compra'),
+  regalosDisponibles: jest.fn(),
+}));
+import { BadRequestException } from '@nestjs/common';
+import { PedidosService } from './pedidos.service';
+import { PagoPlanService } from './pago-plan.service';
+import { regalosDisponibles } from '../ofertas/regalo-compra';
+
+const regalosMock = regalosDisponibles as jest.Mock;
+
+const BEBIDA_12 = 401n;
+const BEBIDA_16 = 402n;
+
+// Frappé (bebida, con tamaños, grupo obligatorio de leche con una opción con precio extra)
+const productoFrappe = {
+  id: 40n,
+  nombre: 'Frappé Moka',
+  precio: 0,
+  oculto: false,
+  agotado_hasta: null,
+  categoria_id: 3n,
+  no_suma_beneficios: false,
+  sabores: [],
+  ofertasAlcance: [],
+  categoria: { id: 3n, nombre: 'FRAPPES', area_id: 1n, area: { id: 1n, nombre: 'Barra', tipo: 'BEBIDA' } },
+  tamanos: [
+    { id: BEBIDA_16, producto_id: 40n, tamano_valor_id: 2n, precio: 16, unidades: 1, tamano_valor: { id: 2n, nombre: '16 oz' } },
+    { id: BEBIDA_12, producto_id: 40n, tamano_valor_id: 1n, precio: 12, unidades: 1, tamano_valor: { id: 1n, nombre: '12 oz' } },
+  ],
+  grupos: [
+    {
+      grupo_id: 20n,
+      grupo: {
+        id: 20n,
+        nombre: 'Tipo de Leche',
+        obligatorio: true,
+        minimo: 1,
+        maximo: 1,
+        activo: true,
+        opciones: [
+          { id: 200n, grupo_id: 20n, precio_extra: 2, activo: true, agotado_hasta: null, valor: { nombre: 'Leche de Almendras' } },
+          { id: 201n, grupo_id: 20n, precio_extra: 0, activo: true, agotado_hasta: null, valor: { nombre: 'Leche entera' } },
+        ],
+      },
+    },
+  ],
+};
+
+// Dona simple: sin tamaños, sin grupos, no es bebida (no exige nombre de vaso)
+const productoDona = {
+  id: 41n,
+  nombre: 'Dona glaseada',
+  precio: 4,
+  oculto: false,
+  agotado_hasta: null,
+  categoria_id: 5n,
+  no_suma_beneficios: false,
+  sabores: [],
+  ofertasAlcance: [],
+  categoria: { id: 5n, nombre: 'DONAS', area_id: 2n, area: { id: 2n, nombre: 'Vitrina', tipo: 'PRODUCTO' } },
+  tamanos: [],
+  grupos: [],
+};
+
+const oferta = {
+  id: 10n,
+  nombre: 'Frappé gratis',
+  tipo: 'REGALO',
+  regalo_cantidad: 1,
+  regalo_producto_ids: [40n],
+  regalo_categoria_ids: [],
+};
+
+describe('Regalo con detalles (tamaño, opciones, vaso, nota)', () => {
+  let service: PedidosService;
+  let productos: any[];
+  let regaloDelPedido: (lineas: any[], subtotal: number, canal: string, modalidad: string | undefined, elegido?: any, origen?: any) => Promise<any>;
+
+  const prismaMock = {
+    producto: { findMany: jest.fn(async ({ where }) => productos.filter((p) => where.id.in.includes(p.id))) },
+    opcionRequiere: { findMany: jest.fn().mockResolvedValue([]) },
+  };
+
+  beforeEach(() => {
+    productos = [productoFrappe, productoDona];
+    regalosMock.mockReset();
+    regalosMock.mockResolvedValue([{ oferta, cumple: true }]);
+    const stub = (o: any) => o;
+    service = new PedidosService(
+      prismaMock as any,
+      stub({}),
+      stub({}),
+      stub({ emitirAdmin: () => undefined }),
+      stub({}),
+      new PagoPlanService(),
+    );
+    regaloDelPedido = (service as any).regaloDelPedido.bind(service);
+  });
+
+  const origen = { canal: 'CARTA' } as any;
+
+  it('regalo con tamaño, opciones, vaso y nota queda en la línea a precio 0 con sus detalles', async () => {
+    const linea = await regaloDelPedido([], 0, 'CARTA', 'MESA', {
+      ofertaId: '10',
+      productoId: '40',
+      tamanoId: String(BEBIDA_12),
+      opciones: [200],
+      personas: ['Ana'],
+      nota: 'sin hielo',
+    }, origen);
+
+    expect(linea.oferta.id).toBe(10n);
+    expect(linea.linea).toMatchObject({
+      productoId: 40n,
+      regaloOfertaId: 10n,
+      esRegalo: true,
+      precioUnitario: 0,
+      subtotal: 0,
+      cantidad: 1,
+      tamano: '12 oz',
+      nombresPersona: ['Ana'],
+      areaId: 1n,
+    });
+    expect(linea.linea.opciones).toEqual([
+      expect.objectContaining({ id: 200n, nombre: 'Leche de Almendras', precio_extra: 0, grupo_nombre: 'Tipo de Leche' }),
+    ]);
+    expect(linea.linea.nota).toBe('Regalo: Frappé gratis · sin hielo');
+  });
+
+  it('un grupo obligatorio del producto regalado que falta se rechaza con el mismo error que en una línea normal', async () => {
+    const error = await regaloDelPedido([], 0, 'CARTA', 'MESA', { ofertaId: '10', productoId: '40', personas: ['Ana'] }, origen).catch((e) => e);
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect(error.getResponse()).toMatchObject({ codigo: 'OPCIONES_INVALIDAS', mensaje: 'El grupo Tipo de Leche es obligatorio' });
+  });
+
+  it('regalo automático sin detalles (Caja, Mozo, WhatsApp) de una bebida con grupo obligatorio: no se da, pero no tumba el pedido', async () => {
+    const r = await regaloDelPedido([], 0, 'CAJA', 'MESA', undefined, { canal: 'CAJA' } as any);
+    expect(r).toBeNull();
+  });
+
+  it('bebida regalada sin nombre de vaso y sin grupo obligatorio: se entrega con «Regalo» como nombre del vaso', async () => {
+    productos = [{ ...productoFrappe, grupos: [] } as any];
+    const r = await regaloDelPedido([], 0, 'CARTA', 'MESA', { ofertaId: '10', productoId: '40' }, origen);
+    expect(r.linea).toMatchObject({ esRegalo: true, precioUnitario: 0, nombresPersona: ['Regalo'] });
+  });
+
+  it('el mismo regalo automático con el producto agotado tampoco tumba el pedido', async () => {
+    productos = [{ ...productoDona, agotado_hasta: new Date(Date.now() + 3600_000) } as any];
+    regalosMock.mockResolvedValue([{ oferta: { ...oferta, regalo_producto_ids: [41n] }, cumple: true }]);
+    await expect(regaloDelPedido([], 0, 'CAJA', 'MESA', undefined, { canal: 'CAJA' } as any)).resolves.toBeNull();
+  });
+
+  it('un tamaño que no es el más pequeño se rechaza (REGALO_TAMANO_NO_PERMITIDO)', async () => {
+    const error = await regaloDelPedido([], 0, 'CARTA', 'MESA', {
+      ofertaId: '10',
+      productoId: '40',
+      tamanoId: String(BEBIDA_16),
+      opciones: [201],
+      personas: ['Ana'],
+    }, origen).catch((e) => e);
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect(error.getResponse()).toMatchObject({
+      codigo: 'REGALO_TAMANO_NO_PERMITIDO',
+      mensaje: 'El regalo solo incluye la presentación más pequeña',
+    });
+  });
+
+  it('sin tamaño elegido, el regalo usa la presentación más barata', async () => {
+    const linea = await regaloDelPedido([], 0, 'CARTA', 'MESA', {
+      ofertaId: '10',
+      productoId: '40',
+      opciones: [201],
+      personas: ['Ana'],
+    }, origen);
+    expect(linea.linea.tamano).toBe('12 oz');
+    expect(linea.linea.tamanoValorId).toBe(1n);
+    expect(linea.linea.precioUnitario).toBe(0);
+  });
+
+  it('sin campos nuevos funciona como antes: regalo a S/ 0 con la nota de la promo', async () => {
+    productos = [productoDona];
+    regalosMock.mockResolvedValue([{ oferta: { ...oferta, regalo_producto_ids: [41n] }, cumple: true }]);
+    const linea = await regaloDelPedido([], 0, 'CARTA', 'MESA', { ofertaId: '10', productoId: '41' }, origen);
+    expect(linea.linea).toMatchObject({
+      productoId: 41n,
+      esRegalo: true,
+      precioUnitario: 0,
+      subtotal: 0,
+      cantidad: 1,
+      tamano: null,
+      nombresPersona: [],
+      opciones: [],
+      nota: 'Regalo: Frappé gratis',
+    });
+  });
+
+  it('si el producto elegido no es el que se regala, cae al primero y sus detalles se ignoran', async () => {
+    productos = [productoDona, productoFrappe];
+    regalosMock.mockResolvedValue([{ oferta: { ...oferta, regalo_producto_ids: [41n, 40n] }, cumple: true }]);
+    const linea = await regaloDelPedido([], 0, 'CARTA', 'MESA', {
+      ofertaId: '10',
+      productoId: '99',
+      tamanoId: String(BEBIDA_16),
+      opciones: [200],
+      personas: ['Ana'],
+      nota: 'x',
+    }, origen);
+    expect(linea.linea.productoId).toBe(41n);
+    expect(linea.linea.opciones).toEqual([]);
+    expect(linea.linea.nombresPersona).toEqual([]);
+    expect(linea.linea.nota).toBe('Regalo: Frappé gratis');
+  });
+
+  it('una línea normal sigue cobrando su precio y sus extras (regresión de la extracción)', async () => {
+    const { lineasCalculadas, subtotalCalculado } = await service.calcularLineasPedido(
+      [{ productoId: '40', tamanoId: String(BEBIDA_12), cantidad: 1, opciones: [200], personas: ['Ana'] } as any],
+      null,
+      origen,
+      'MESA',
+    );
+    expect(subtotalCalculado).toBe(14);
+    expect(lineasCalculadas[0]).toMatchObject({ precioUnitario: 14, subtotal: 14, nombresPersona: ['Ana'] });
+  });
+});

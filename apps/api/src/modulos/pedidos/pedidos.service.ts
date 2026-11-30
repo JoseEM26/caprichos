@@ -38,7 +38,7 @@ import { darCuponAlCrear, type ResultadoCuponAlCrear } from './cupon-al-crear';
 import { ParteResueltaCombo } from '../ofertas/ofertas.tipos';
 import { esGrupoBebidaDuplicado } from '../ofertas/combo-grupos.util';
 import { UsuarioAutenticado } from '../acceso/acceso.tipos';
-import { CrearPedidoDto, EntregaDto, LineaPedidoDto } from './dto/crear-pedido.dto';
+import { CrearPedidoDto, EntregaDto, LineaPedidoDto, RegaloElegidoDto } from './dto/crear-pedido.dto';
 import { generarTokenSeguimiento } from './seguimiento.tokens';
 import { RedisService } from '../../comun/redis/redis.service';
 import { textoParecePunto } from '../clientes/direcciones-cliente.service';
@@ -149,6 +149,9 @@ export interface OrigenPedido {
   /** Adelanto recibido hoy al programar (efectivo o tarjeta); entra a la caja de hoy. */
   adelanto?: AdelantoEntrada;
 }
+
+/** Producto con sus tamaños, grupos, sabores y categoría, tal como lo carga `cargarProductosLinea`. */
+type ProductoLinea = Awaited<ReturnType<PedidosService['cargarProductosLinea']>>[number];
 
 @Injectable()
 export class PedidosService {
@@ -281,7 +284,8 @@ export class PedidosService {
     subtotal: number,
     canal: string,
     modalidad: string | undefined,
-    elegido?: { ofertaId: string; productoId: string },
+    elegido?: RegaloElegidoDto,
+    origen?: OrigenPedido,
   ): Promise<{ oferta: { id: bigint; nombre: string; regalo_cantidad: number }; linea: any } | null> {
     const cumplen = (
       await regalosDisponibles(this.prisma, {
@@ -305,35 +309,71 @@ export class PedidosService {
     const productoElegido = String(elegida.oferta.id) === elegido?.ofertaId ? elegido?.productoId : null;
     const productoId = productoRegaloElegido(await productosDeRegalo(this.prisma, elegida.oferta), productoElegido);
     if (productoId === null) return null;
-    const producto = await this.prisma.producto.findUnique({ where: { id: productoId }, include: { categoria: true } });
+    const [producto] = await this.cargarProductosLinea([productoId]);
     if (!producto || producto.oculto) return null;
     const oferta = elegida.oferta;
+    // Los detalles del cliente (tamaño, opciones, sabores, vasos, nota) solo valen si el producto final es el que eligió;
+    // si cayó al primero, se ignoran. Se validan igual que una línea normal y el regalo sale a S/ 0.
+    const usaDetalles = productoElegido !== null && String(productoId) === String(productoElegido);
+    const detalles = usaDetalles ? elegido : undefined;
+    let tamanoId: number | string | undefined;
+    if (producto.tamanos.length > 0) {
+      // Sin tamaño elegido, el regalo es la presentación más pequeña (la más barata)
+      const masBarato = producto.tamanos.reduce((a, b) => (Number(b.precio) < Number(a.precio) ? b : a));
+      if (detalles?.tamanoId === undefined || detalles?.tamanoId === null || detalles?.tamanoId === '') {
+        tamanoId = masBarato.id.toString();
+      } else if (BigInt(detalles.tamanoId) !== masBarato.id) {
+        throw new BadRequestException({
+          codigo: 'REGALO_TAMANO_NO_PERMITIDO',
+          mensaje: 'El regalo solo incluye la presentación más pequeña',
+        });
+      } else {
+        tamanoId = detalles.tamanoId;
+      }
+    }
+    const lineaDto = {
+      productoId: producto.id.toString(),
+      tamanoId,
+      cantidad: oferta.regalo_cantidad,
+      opciones: detalles?.opciones ?? [],
+      sabores: detalles?.sabores ?? [],
+      personas: detalles?.personas ?? [],
+      nota: detalles?.nota,
+    } as LineaPedidoDto;
+    // Sin detalles del cliente (regalo automático de Caja, Mozo o WhatsApp, o una carta anterior): si el regalo no se puede
+    // armar completo (bebida sin nombre de vaso, grupo obligatorio, producto agotado) no se da, pero NUNCA se rechaza el pedido.
+    // Con detalles (la carta nueva los manda) el error sí se devuelve para que el cliente lo corrija.
+    const traeDetalles = !!detalles && ((detalles.opciones?.length ?? 0) > 0 || (detalles.sabores?.length ?? 0) > 0 || (detalles.personas?.length ?? 0) > 0 || !!detalles.nota || (detalles.tamanoId !== undefined && detalles.tamanoId !== null && detalles.tamanoId !== ''));
+    let linea: any;
+    try {
+      linea = await this.validarLineaPedido(lineaDto, producto, { ahora: new Date(), origen, modalidad });
+    } catch (e: any) {
+      const codigo = e?.getResponse?.()?.codigo;
+      if (traeDetalles || !['NOMBRE_VASO_REQUERIDO', 'OPCIONES_INVALIDAS', 'PRODUCTO_AGOTADO'].includes(codigo)) throw e;
+      if (codigo !== 'NOMBRE_VASO_REQUERIDO') return null;
+      // Bebida regalada sin nombre de vaso (la carta no lo pide en promos no independientes): se entrega con «Regalo» como nombre
+      try {
+        linea = await this.validarLineaPedido({ ...lineaDto, personas: Array.from({ length: oferta.regalo_cantidad }, () => 'Regalo') } as LineaPedidoDto, producto, { ahora: new Date(), origen, modalidad });
+      } catch {
+        return null;
+      }
+    }
     return {
       oferta,
       linea: {
-        productoId: producto.id,
+        ...linea,
         ofertaId: null,
         regaloOfertaId: oferta.id,
         esRegalo: true,
-        categoriaId: producto.categoria_id,
         noSumaBeneficios: true,
-        nombre: producto.nombre,
-        tamano: null,
-        cantidad: oferta.regalo_cantidad,
-        unidadesTamano: 1,
+        // Regalo a S/ 0: sin precio, sin cortesía y sin opciones cobradas (un extra del producto tampoco se cobra)
         precioUnitario: 0,
         subtotal: 0,
         cortesia: null,
         contenedora: false,
-        areaId: producto.categoria?.area_id ?? null,
-        nota: `Regalo: ${oferta.nombre}`,
         paraLlevar: false,
-        nombresPersona: [],
-        personasEntrada: [],
-        partesCombo: [],
-        opciones: [],
-        sabores: [],
-        requisitosOpcion: [],
+        nota: [`Regalo: ${oferta.nombre}`, linea.nota].filter(Boolean).join(' · '),
+        opciones: linea.opciones.map((o: any) => ({ ...o, precio_extra: 0 })),
       },
     };
   }
@@ -390,9 +430,34 @@ export class PedidosService {
    * y calcula sus precios en el servidor. La usan la creación y la edición de pedidos.
    */
   async calcularLineasPedido(lineasDto: LineaPedidoDto[], clienteNombre: string | null, origen?: OrigenPedido, modalidad?: string) {
-    const productoIds = lineasDto.map((l) => BigInt(l.productoId));
-    const productosDb = await this.prisma.producto.findMany({
-      where: { id: { in: productoIds } },
+    const productosDb = await this.cargarProductosLinea(lineasDto.map((l) => BigInt(l.productoId)));
+    const ahora = new Date();
+    const lineasCalculadas: any[] = [];
+    let subtotalCalculado = 0;
+
+    for (const l of lineasDto) {
+      const prodDb = productosDb.find((p) => p.id === BigInt(l.productoId));
+
+      if (!prodDb || prodDb.oculto) {
+        throw new NotFoundException({
+          codigo: 'PRODUCTO_NO_ENCONTRADO',
+          mensaje: `Producto con ID ${l.productoId} no encontrado o no disponible`,
+        });
+      }
+
+      const linea = await this.validarLineaPedido(l, prodDb, { ahora, origen, modalidad });
+      subtotalCalculado += linea.subtotal;
+      lineasCalculadas.push(linea);
+    }
+
+    subtotalCalculado = Number(subtotalCalculado.toFixed(2));
+    return { lineasCalculadas, subtotalCalculado };
+  }
+
+  /** Productos con lo necesario para validar sus líneas (tamaños, grupos, sabores, combo). */
+  async cargarProductosLinea(ids: bigint[]) {
+    return this.prisma.producto.findMany({
+      where: { id: { in: ids } },
       include: {
         categoria: {
           include: { area: true },
@@ -416,281 +481,267 @@ export class PedidosService {
         ofertasAlcance: { where: { tipo: 'COMBO' }, select: { id: true }, take: 1 },
       },
     });
+  }
 
-    const ahora = new Date();
-    const lineasCalculadas: any[] = [];
-    let subtotalCalculado = 0;
+  /**
+   * Valida una línea contra la carta (producto, tamaño, opciones, sabores, combo, stock de opciones, personas y nota)
+   * y devuelve la línea calculada con su precio. No suma al subtotal: lo hace quien la llama.
+   */
+  private async validarLineaPedido(l: LineaPedidoDto, prodDb: ProductoLinea, ctx: { ahora: Date; origen?: OrigenPedido; modalidad?: string }) {
+    const { ahora, origen, modalidad } = ctx;
+    // Validar si el producto está agotado
+    if (prodDb.agotado_hasta && new Date(prodDb.agotado_hasta) > ahora) {
+      throw new HttpException(
+        {
+          codigo: 'PRODUCTO_AGOTADO',
+          mensaje: `El producto ${prodDb.nombre} se encuentra agotado`,
+          // Hora de regreso (ISO) si es temporal; null si hay que reactivarlo a mano
+          volverA: regresoAgotado(prodDb.agotado_hasta),
+        },
+        HttpStatus.CONFLICT,
+      );
+    }
 
-    for (let i = 0; i < lineasDto.length; i++) {
-      const l = lineasDto[i];
-      const prodId = BigInt(l.productoId);
-      const prodDb = productosDb.find((p) => p.id === prodId);
+    const cantidad = Math.max(1, Math.floor(Number(l.cantidad) || 1));
 
-      if (!prodDb || prodDb.oculto) {
-        throw new NotFoundException({
-          codigo: 'PRODUCTO_NO_ENCONTRADO',
-          mensaje: `Producto con ID ${l.productoId} no encontrado o no disponible`,
+    // Determinar precio base y tamaño
+    let precioBase = 0;
+    let tamanoNombre: string | null = null;
+    let unidadesTamano = 1;
+    let tamanoValorIdLinea: bigint | null = null;
+
+    if (prodDb.tamanos.length > 0) {
+      if (!l.tamanoId) {
+        throw new BadRequestException({
+          codigo: 'TAMANO_REQUERIDO',
+          mensaje: `Debe seleccionar un tamaño para el producto ${prodDb.nombre}`,
         });
       }
+      const tamId = BigInt(l.tamanoId);
+      const tamDb = prodDb.tamanos.find((t) => t.id === tamId);
+      if (!tamDb) {
+        throw new BadRequestException({
+          codigo: 'TAMANO_INVALIDO',
+          mensaje: `El tamaño no pertenece al producto ${prodDb.nombre}`,
+        });
+      }
+      precioBase = Number(tamDb.precio);
+      tamanoNombre = tamDb.tamano_valor?.nombre || `Tamaño ${tamDb.id}`;
+      unidadesTamano = tamDb.unidades ?? 1;
+      tamanoValorIdLinea = tamDb.tamano_valor_id;
+    } else {
+      precioBase = Number(prodDb.precio);
+    }
 
-      // Validar si el producto está agotado
-      if (prodDb.agotado_hasta && new Date(prodDb.agotado_hasta) > ahora) {
+    // Producto por sabor (controla stock y tiene sabores activos): sus unidades se reparten entre sabores
+    const porSabor = controlaPorSabor(prodDb);
+    const saboresLinea = porSabor
+      ? validarSaboresLinea(prodDb, unidadesTamano, cantidad, l.sabores, ahora)
+      : [];
+
+    // Validar grupos y opciones del producto. Por sabor, sus grupos obligatorios heredados (p. ej. «Sabor»
+    // de donas) no aplican: no se exigen ni se aceptan sus opciones. Solo cuentan las opciones activas y los
+    // grupos que tienen alguna (un grupo vacío, como «Galleta 1 · Sabor» sin sabores, no bloquea el combo).
+    const gruposActivos = prodDb.grupos
+      .map((pg) => pg.grupo)
+      .filter((g) => g.activo && !(porSabor && (g.obligatorio || g.minimo > 0)))
+      .map((g) => ({ ...g, opciones: g.opciones.filter((o) => o.activo) }))
+      .filter((g) => g.opciones.length > 0);
+
+    const todasLasOpcionesDelProducto = gruposActivos.flatMap((g) => g.opciones);
+
+    const opcionIdsEnviadas = (l.opciones || []).map((id) => BigInt(id));
+    const opcionesElegidasInfo: any[] = [];
+
+    for (const opId of opcionIdsEnviadas) {
+      const opDb = todasLasOpcionesDelProducto.find((o) => o.id === opId);
+      if (!opDb) {
+        throw new BadRequestException({
+          codigo: 'OPCIONES_INVALIDAS',
+          mensaje: `La opción seleccionada no pertenece a los grupos del producto ${prodDb.nombre}`,
+        });
+      }
+      const nombreOpcion = opDb.valor?.nombre || `Opción ${opDb.id}`;
+
+      if (!opDb.activo) {
+        throw new BadRequestException({
+          codigo: 'OPCIONES_INVALIDAS',
+          mensaje: `La opción ${nombreOpcion} no se encuentra activa`,
+        });
+      }
+      if (opDb.agotado_hasta && new Date(opDb.agotado_hasta) > ahora) {
         throw new HttpException(
           {
-            codigo: 'PRODUCTO_AGOTADO',
-            mensaje: `El producto ${prodDb.nombre} se encuentra agotado`,
-            // Hora de regreso (ISO) si es temporal; null si hay que reactivarlo a mano
-            volverA: regresoAgotado(prodDb.agotado_hasta),
+            codigo: 'OPCION_AGOTADA',
+            mensaje: `La opción ${nombreOpcion} está agotada`,
           },
           HttpStatus.CONFLICT,
         );
       }
 
-      const cantidad = Math.max(1, Math.floor(Number(l.cantidad) || 1));
-
-      // Determinar precio base y tamaño
-      let precioBase = 0;
-      let tamanoNombre: string | null = null;
-      let unidadesTamano = 1;
-      let tamanoValorIdLinea: bigint | null = null;
-
-      if (prodDb.tamanos.length > 0) {
-        if (!l.tamanoId) {
-          throw new BadRequestException({
-            codigo: 'TAMANO_REQUERIDO',
-            mensaje: `Debe seleccionar un tamaño para el producto ${prodDb.nombre}`,
-          });
-        }
-        const tamId = BigInt(l.tamanoId);
-        const tamDb = prodDb.tamanos.find((t) => t.id === tamId);
-        if (!tamDb) {
-          throw new BadRequestException({
-            codigo: 'TAMANO_INVALIDO',
-            mensaje: `El tamaño no pertenece al producto ${prodDb.nombre}`,
-          });
-        }
-        precioBase = Number(tamDb.precio);
-        tamanoNombre = tamDb.tamano_valor?.nombre || `Tamaño ${tamDb.id}`;
-        unidadesTamano = tamDb.unidades ?? 1;
-        tamanoValorIdLinea = tamDb.tamano_valor_id;
-      } else {
-        precioBase = Number(prodDb.precio);
-      }
-
-      // Producto por sabor (controla stock y tiene sabores activos): sus unidades se reparten entre sabores
-      const porSabor = controlaPorSabor(prodDb);
-      const saboresLinea = porSabor
-        ? validarSaboresLinea(prodDb, unidadesTamano, cantidad, l.sabores, ahora)
-        : [];
-
-      // Validar grupos y opciones del producto. Por sabor, sus grupos obligatorios heredados (p. ej. «Sabor»
-      // de donas) no aplican: no se exigen ni se aceptan sus opciones. Solo cuentan las opciones activas y los
-      // grupos que tienen alguna (un grupo vacío, como «Galleta 1 · Sabor» sin sabores, no bloquea el combo).
-      const gruposActivos = prodDb.grupos
-        .map((pg) => pg.grupo)
-        .filter((g) => g.activo && !(porSabor && (g.obligatorio || g.minimo > 0)))
-        .map((g) => ({ ...g, opciones: g.opciones.filter((o) => o.activo) }))
-        .filter((g) => g.opciones.length > 0);
-
-      const todasLasOpcionesDelProducto = gruposActivos.flatMap((g) => g.opciones);
-
-      const opcionIdsEnviadas = (l.opciones || []).map((id) => BigInt(id));
-      const opcionesElegidasInfo: any[] = [];
-
-      for (const opId of opcionIdsEnviadas) {
-        const opDb = todasLasOpcionesDelProducto.find((o) => o.id === opId);
-        if (!opDb) {
-          throw new BadRequestException({
-            codigo: 'OPCIONES_INVALIDAS',
-            mensaje: `La opción seleccionada no pertenece a los grupos del producto ${prodDb.nombre}`,
-          });
-        }
-        const nombreOpcion = opDb.valor?.nombre || `Opción ${opDb.id}`;
-
-        if (!opDb.activo) {
-          throw new BadRequestException({
-            codigo: 'OPCIONES_INVALIDAS',
-            mensaje: `La opción ${nombreOpcion} no se encuentra activa`,
-          });
-        }
-        if (opDb.agotado_hasta && new Date(opDb.agotado_hasta) > ahora) {
-          throw new HttpException(
-            {
-              codigo: 'OPCION_AGOTADA',
-              mensaje: `La opción ${nombreOpcion} está agotada`,
-            },
-            HttpStatus.CONFLICT,
-          );
-        }
-
-        const grupoPadre = gruposActivos.find((g) => g.id === opDb.grupo_id);
-        opcionesElegidasInfo.push({
-          id: opDb.id,
-          nombre: nombreOpcion,
-          precio_extra: Number(opDb.precio_extra),
-          grupo_id: opDb.grupo_id,
-          grupo_nombre: grupoPadre?.nombre || 'Opciones',
-        });
-      }
-
-      // Opciones ligadas a stock (opcion_requiere): lo que consume cada una se suma en orden con las anteriores
-      // de la misma línea; la primera que no alcanza responde 409 (cubre «Dona 1» y «Dona 2» con el mismo sabor).
-      const reqsOpciones = await requisitosDeOpciones(this.prisma, opcionesElegidasInfo.map((o) => o.id));
-      // Stock que consume esta línea por sus opciones (cantidad de la línea incluida); se descuenta al crear el pedido
-      const requisitosStockLinea: RequisitoOpcion[] = [];
-      if (reqsOpciones.size > 0) {
-        const saldos = await saldosDeRequisitos(this.prisma, [...reqsOpciones.values()].flat());
-        const acumulado: RequisitoOpcion[] = [];
-        for (const op of opcionesElegidasInfo) {
-          const reqsOp = (reqsOpciones.get(op.id.toString()) ?? []).map((r) => ({ ...r, cantidad: r.cantidad * cantidad }));
-          requisitosStockLinea.push(...reqsOp);
-          acumulado.push(...reqsOp);
-          if (requisitosFaltantes(acumulado, saldos, ahora).length > 0) {
-            throw new ConflictException({
-              codigo: 'OPCION_AGOTADA',
-              mensaje: `No hay stock suficiente para elegir «${op.nombre}»`,
-              opcionId: op.id.toString(),
-            });
-          }
-        }
-      }
-
-      // Combo: la parte FIJO debe ser el principal o un reemplazo disponible (409 si no); las A_ELECCION, lo elegido.
-      // Cada parte sale en su propia línea hija (cocina y stock); la madre sigue llevando el precio del combo.
-      // Línea marcada con una promo REGALO: es un producto normal a su precio (no combo); la promo se valida aquí
-      const marcaRegalo = l.ofertaId ? await ofertaRegaloMarcada(this.prisma, l.ofertaId) : null;
-      if (marcaRegalo) {
-        validarLineaMarcadaRegalo(
-          marcaRegalo,
-          { canal: origen?.canal || 'CARTA', modalidad, ahora },
-          { productoId: prodDb.id, categoriaId: prodDb.categoria_id, tamanoValorId: tamanoValorIdLinea, cantidad, subtotal: 0 },
-        );
-      }
-      const ofertaComboId = marcaRegalo ? null : l.ofertaId;
-      const combo: { nota: string; partes: ParteResueltaCombo[]; conBebidas?: boolean; recargoPorCombo?: number } = ofertaComboId
-        ? await this.ofertasService.resolverPartesCombo(ofertaComboId, l.comboElecciones ?? [], cantidad, origen?.canal || 'CARTA', tamanoValorIdLinea, modalidad)
-        : { nota: '', partes: [] };
-      // Producto anfitrión pedido sin ofertaId: igual no se vende si su combo está agotado
-      if (!ofertaComboId && prodDb.ofertasAlcance?.[0]) {
-        const o = await this.ofertasService.obtenerOfertaPorId(prodDb.ofertasAlcance[0].id);
-        if (o.disponible === false) {
-          throw new ConflictException({ codigo: 'COMBO_PARTE_NO_DISPONIBLE', mensaje: `${o.nombre} está agotado por ahora` });
-        }
-      }
-      // Validar reglas por cada grupo (obligatorio, mínimo, máximo)
-      for (const grupo of gruposActivos) {
-        // Combo con bebidas por categoría: las bebidas se eligen en esa parte; los grupos «Bebida N · Sabor» del anfitrión no se exigen
-        if (combo.conBebidas && esGrupoBebidaDuplicado(grupo.nombre)) continue;
-        const opcionesDeEsteGrupo = opcionesElegidasInfo.filter(
-          (o) => o.grupo_id === grupo.id,
-        );
-
-        if (grupo.obligatorio && opcionesDeEsteGrupo.length === 0) {
-          throw new BadRequestException({
-            codigo: 'OPCIONES_INVALIDAS',
-            mensaje: `El grupo ${grupo.nombre} es obligatorio`,
-          });
-        }
-
-        if (opcionesDeEsteGrupo.length < grupo.minimo) {
-          throw new BadRequestException({
-            codigo: 'OPCIONES_INVALIDAS',
-            mensaje: `El grupo ${grupo.nombre} requiere al menos ${grupo.minimo} opción(es)`,
-          });
-        }
-
-        if (opcionesDeEsteGrupo.length > grupo.maximo) {
-          throw new BadRequestException({
-            codigo: 'OPCIONES_INVALIDAS',
-            mensaje: `El grupo ${grupo.nombre} permite como máximo ${grupo.maximo} opción(es)`,
-          });
-        }
-      }
-
-      // Precio de la línea = (precio base + suma de precio_extra) * cantidad
-      const sumaExtras = opcionesElegidasInfo.reduce(
-        (acc, op) => acc + op.precio_extra,
-        0,
-      ) + (combo.recargoPorCombo ?? 0); // extras de partes opcionales del combo, recalculados aquí
-      const precioUnitarioLista = Number((precioBase + sumaExtras).toFixed(2));
-      const valorListaLinea = Number((precioUnitarioLista * cantidad).toFixed(2));
-      // Cortesía (venta a costo 0): la línea sale a S/ 0; su valor de lista queda guardado (no suma al pedido)
-      const cortesiaLinea = l.cortesia ? validarCortesiaLinea(l, origen) : null;
-      const precioUnitario = cortesiaLinea ? 0 : precioUnitarioLista;
-      const lineaSubtotal = cortesiaLinea ? 0 : valorListaLinea;
-      subtotalCalculado += lineaSubtotal;
-
-      // Bebidas llevan personas[] con tantos nombres como unidades
-      const esBebida = esBebidaPorNombres(prodDb.categoria?.nombre, prodDb.categoria?.area?.nombre);
-
-      const personasAsignadas: string[] = [];
-      const nombresDe = (l.personas ?? []).map((p) => String(p ?? '').trim());
-      const exigirNombre = (indice: number, numero: number) => {
-        if (!nombresDe[indice]) {
-          throw new BadRequestException({
-            codigo: 'NOMBRE_VASO_REQUERIDO',
-            mensaje: `Escribe el nombre del vaso de la Bebida ${numero}`,
-          });
-        }
-      };
-      if (combo.partes.length > 0) {
-        // Combo: cada vaso de sus bebidas lleva nombre (en orden de bebida)
-        // El bot de WhatsApp no pregunta el vaso de una bebida FIJA del combo: ahí se usa el nombre del cliente (ver escribirLineasPedido)
-        const esBot = origen?.canal === 'WHATSAPP' || origen?.canal === 'BOT';
-        let k = 0;
-        for (const parte of combo.partes as ParteResueltaCombo[]) {
-          if (!esBebidaPorNombres(parte.categoriaNombre ?? undefined, parte.areaNombre ?? undefined)) continue;
-          if (esBot && parte.tipo === 'FIJO') continue;
-          for (let u = 0; u < parte.cantidad; u++, k++) exigirNombre(k, u + 1);
-        }
-        personasAsignadas.push(...nombresDe);
-      } else if (esBebida) {
-        // Bebida suelta: un nombre por vaso, obligatorio
-        for (let unit = 0; unit < cantidad; unit++) {
-          exigirNombre(unit, unit + 1);
-          personasAsignadas.push(nombresDe[unit]);
-        }
-      } else {
-        personasAsignadas.push(...nombresDe);
-      }
-
-      const contenedora = combo.partes.length > 0;
-
-      lineasCalculadas.push({
-        productoId: prodDb.id,
-        ofertaId: ofertaComboId ? BigInt(ofertaComboId) : null,
-        // Promo REGALO marcada en la línea: se guarda en oferta_id (sin ser combo) y la usa el regalo y el envío
-        ofertaMarcaId: marcaRegalo?.id ?? null,
-        tamanoValorId: tamanoValorIdLinea,
-        categoriaId: prodDb.categoria_id,
-        noSumaBeneficios: prodDb.no_suma_beneficios,
-        nombre: prodDb.nombre,
-        tamano: tamanoNombre,
-        cantidad,
-        // unidades que consume cada tamaño (1/2 docena = 6): el stock se descuenta en unidades
-        unidadesTamano,
-        precioUnitario,
-        subtotal: lineaSubtotal,
-        cortesia: cortesiaLinea ? { ...cortesiaLinea, valorLista: valorListaLinea } : null,
-        // Línea madre de combo: sin producto ni área propios; la cocina ve solo sus hijas
-        contenedora,
-        areaId: contenedora ? null : (prodDb.categoria?.area_id ?? null),
-        nota: [combo.nota, l.nota?.trim()].filter(Boolean).join(' · ') || null,
-        // Para llevar solo tiene sentido comiendo en el local: en delivery y recoger se ignora
-        paraLlevar: (modalidad === 'MESA' || modalidad === 'COMER_LOCAL') && l.paraLlevar === true,
-        nombresPersona: personasAsignadas,
-        personasEntrada: Array.isArray(l.personas) ? l.personas : [],
-        partesCombo: combo.partes,
-        opciones: opcionesElegidasInfo,
-        sabores: saboresLinea,
-        // La cortesía también consume lo que lleva (producto y opciones ligadas a stock): solo cambia el precio.
-        // Si una parte de combo ya descuenta ese producto, no se cuenta dos veces.
-        requisitosOpcion: requisitosStockLinea.filter((r) => !combo.partes.some((p: ParteResueltaCombo) => String(p.productoId) === r.productoId)),
+      const grupoPadre = gruposActivos.find((g) => g.id === opDb.grupo_id);
+      opcionesElegidasInfo.push({
+        id: opDb.id,
+        nombre: nombreOpcion,
+        precio_extra: Number(opDb.precio_extra),
+        grupo_id: opDb.grupo_id,
+        grupo_nombre: grupoPadre?.nombre || 'Opciones',
       });
     }
 
-    subtotalCalculado = Number(subtotalCalculado.toFixed(2));
-    return { lineasCalculadas, subtotalCalculado };
+    // Opciones ligadas a stock (opcion_requiere): lo que consume cada una se suma en orden con las anteriores
+    // de la misma línea; la primera que no alcanza responde 409 (cubre «Dona 1» y «Dona 2» con el mismo sabor).
+    const reqsOpciones = await requisitosDeOpciones(this.prisma, opcionesElegidasInfo.map((o) => o.id));
+    // Stock que consume esta línea por sus opciones (cantidad de la línea incluida); se descuenta al crear el pedido
+    const requisitosStockLinea: RequisitoOpcion[] = [];
+    if (reqsOpciones.size > 0) {
+      const saldos = await saldosDeRequisitos(this.prisma, [...reqsOpciones.values()].flat());
+      const acumulado: RequisitoOpcion[] = [];
+      for (const op of opcionesElegidasInfo) {
+        const reqsOp = (reqsOpciones.get(op.id.toString()) ?? []).map((r) => ({ ...r, cantidad: r.cantidad * cantidad }));
+        requisitosStockLinea.push(...reqsOp);
+        acumulado.push(...reqsOp);
+        if (requisitosFaltantes(acumulado, saldos, ahora).length > 0) {
+          throw new ConflictException({
+            codigo: 'OPCION_AGOTADA',
+            mensaje: `No hay stock suficiente para elegir «${op.nombre}»`,
+            opcionId: op.id.toString(),
+          });
+        }
+      }
+    }
+
+    // Combo: la parte FIJO debe ser el principal o un reemplazo disponible (409 si no); las A_ELECCION, lo elegido.
+    // Cada parte sale en su propia línea hija (cocina y stock); la madre sigue llevando el precio del combo.
+    // Línea marcada con una promo REGALO: es un producto normal a su precio (no combo); la promo se valida aquí
+    const marcaRegalo = l.ofertaId ? await ofertaRegaloMarcada(this.prisma, l.ofertaId) : null;
+    if (marcaRegalo) {
+      validarLineaMarcadaRegalo(
+        marcaRegalo,
+        { canal: origen?.canal || 'CARTA', modalidad, ahora },
+        { productoId: prodDb.id, categoriaId: prodDb.categoria_id, tamanoValorId: tamanoValorIdLinea, cantidad, subtotal: 0 },
+      );
+    }
+    const ofertaComboId = marcaRegalo ? null : l.ofertaId;
+    const combo: { nota: string; partes: ParteResueltaCombo[]; conBebidas?: boolean; recargoPorCombo?: number } = ofertaComboId
+      ? await this.ofertasService.resolverPartesCombo(ofertaComboId, l.comboElecciones ?? [], cantidad, origen?.canal || 'CARTA', tamanoValorIdLinea, modalidad)
+      : { nota: '', partes: [] };
+    // Producto anfitrión pedido sin ofertaId: igual no se vende si su combo está agotado
+    if (!ofertaComboId && prodDb.ofertasAlcance?.[0]) {
+      const o = await this.ofertasService.obtenerOfertaPorId(prodDb.ofertasAlcance[0].id);
+      if (o.disponible === false) {
+        throw new ConflictException({ codigo: 'COMBO_PARTE_NO_DISPONIBLE', mensaje: `${o.nombre} está agotado por ahora` });
+      }
+    }
+    // Validar reglas por cada grupo (obligatorio, mínimo, máximo)
+    for (const grupo of gruposActivos) {
+      // Combo con bebidas por categoría: las bebidas se eligen en esa parte; los grupos «Bebida N · Sabor» del anfitrión no se exigen
+      if (combo.conBebidas && esGrupoBebidaDuplicado(grupo.nombre)) continue;
+      const opcionesDeEsteGrupo = opcionesElegidasInfo.filter(
+        (o) => o.grupo_id === grupo.id,
+      );
+
+      if (grupo.obligatorio && opcionesDeEsteGrupo.length === 0) {
+        throw new BadRequestException({
+          codigo: 'OPCIONES_INVALIDAS',
+          mensaje: `El grupo ${grupo.nombre} es obligatorio`,
+        });
+      }
+
+      if (opcionesDeEsteGrupo.length < grupo.minimo) {
+        throw new BadRequestException({
+          codigo: 'OPCIONES_INVALIDAS',
+          mensaje: `El grupo ${grupo.nombre} requiere al menos ${grupo.minimo} opción(es)`,
+        });
+      }
+
+      if (opcionesDeEsteGrupo.length > grupo.maximo) {
+        throw new BadRequestException({
+          codigo: 'OPCIONES_INVALIDAS',
+          mensaje: `El grupo ${grupo.nombre} permite como máximo ${grupo.maximo} opción(es)`,
+        });
+      }
+    }
+
+    // Precio de la línea = (precio base + suma de precio_extra) * cantidad
+    const sumaExtras = opcionesElegidasInfo.reduce(
+      (acc, op) => acc + op.precio_extra,
+      0,
+    ) + (combo.recargoPorCombo ?? 0); // extras de partes opcionales del combo, recalculados aquí
+    const precioUnitarioLista = Number((precioBase + sumaExtras).toFixed(2));
+    const valorListaLinea = Number((precioUnitarioLista * cantidad).toFixed(2));
+    // Cortesía (venta a costo 0): la línea sale a S/ 0; su valor de lista queda guardado (no suma al pedido)
+    const cortesiaLinea = l.cortesia ? validarCortesiaLinea(l, origen) : null;
+    const precioUnitario = cortesiaLinea ? 0 : precioUnitarioLista;
+    const lineaSubtotal = cortesiaLinea ? 0 : valorListaLinea;
+
+    // Bebidas llevan personas[] con tantos nombres como unidades
+    const esBebida = esBebidaPorNombres(prodDb.categoria?.nombre, prodDb.categoria?.area?.nombre);
+
+    const personasAsignadas: string[] = [];
+    const nombresDe = (l.personas ?? []).map((p) => String(p ?? '').trim());
+    const exigirNombre = (indice: number, numero: number) => {
+      if (!nombresDe[indice]) {
+        throw new BadRequestException({
+          codigo: 'NOMBRE_VASO_REQUERIDO',
+          mensaje: `Escribe el nombre del vaso de la Bebida ${numero}`,
+        });
+      }
+    };
+    if (combo.partes.length > 0) {
+      // Combo: cada vaso de sus bebidas lleva nombre (en orden de bebida)
+      // El bot de WhatsApp no pregunta el vaso de una bebida FIJA del combo: ahí se usa el nombre del cliente (ver escribirLineasPedido)
+      const esBot = origen?.canal === 'WHATSAPP' || origen?.canal === 'BOT';
+      let k = 0;
+      for (const parte of combo.partes as ParteResueltaCombo[]) {
+        if (!esBebidaPorNombres(parte.categoriaNombre ?? undefined, parte.areaNombre ?? undefined)) continue;
+        if (esBot && parte.tipo === 'FIJO') continue;
+        for (let u = 0; u < parte.cantidad; u++, k++) exigirNombre(k, u + 1);
+      }
+      personasAsignadas.push(...nombresDe);
+    } else if (esBebida) {
+      // Bebida suelta: un nombre por vaso, obligatorio
+      for (let unit = 0; unit < cantidad; unit++) {
+        exigirNombre(unit, unit + 1);
+        personasAsignadas.push(nombresDe[unit]);
+      }
+    } else {
+      personasAsignadas.push(...nombresDe);
+    }
+
+    const contenedora = combo.partes.length > 0;
+
+    return {
+      productoId: prodDb.id,
+      ofertaId: ofertaComboId ? BigInt(ofertaComboId) : null,
+      // Promo REGALO marcada en la línea: se guarda en oferta_id (sin ser combo) y la usa el regalo y el envío
+      ofertaMarcaId: marcaRegalo?.id ?? null,
+      tamanoValorId: tamanoValorIdLinea,
+      categoriaId: prodDb.categoria_id,
+      noSumaBeneficios: prodDb.no_suma_beneficios,
+      nombre: prodDb.nombre,
+      tamano: tamanoNombre,
+      cantidad,
+      // unidades que consume cada tamaño (1/2 docena = 6): el stock se descuenta en unidades
+      unidadesTamano,
+      precioUnitario,
+      subtotal: lineaSubtotal,
+      cortesia: cortesiaLinea ? { ...cortesiaLinea, valorLista: valorListaLinea } : null,
+      // Línea madre de combo: sin producto ni área propios; la cocina ve solo sus hijas
+      contenedora,
+      areaId: contenedora ? null : (prodDb.categoria?.area_id ?? null),
+      nota: [combo.nota, l.nota?.trim()].filter(Boolean).join(' · ') || null,
+      // Para llevar solo tiene sentido comiendo en el local: en delivery y recoger se ignora
+      paraLlevar: (modalidad === 'MESA' || modalidad === 'COMER_LOCAL') && l.paraLlevar === true,
+      nombresPersona: personasAsignadas,
+      personasEntrada: Array.isArray(l.personas) ? l.personas : [],
+      partesCombo: combo.partes,
+      opciones: opcionesElegidasInfo,
+      sabores: saboresLinea,
+      // La cortesía también consume lo que lleva (producto y opciones ligadas a stock): solo cambia el precio.
+      // Si una parte de combo ya descuenta ese producto, no se cuenta dos veces.
+      requisitosOpcion: requisitosStockLinea.filter((r) => !combo.partes.some((p: ParteResueltaCombo) => String(p.productoId) === r.productoId)),
+    };
   }
 
   /** Escribe las líneas calculadas (con sus opciones, sabores, hijas de combo y cortesías) dentro de la transacción del pedido. */
@@ -1352,7 +1403,7 @@ export class PedidosService {
 
     // Promo REGALO («compra N y lleva un regalo»): si la compra cumple, el producto va como línea a S/ 0.
     // Va después de la promo de envío para que ambas consultas no se mezclen; el regalo no suma al total ni a puntos.
-    const regalo = await this.regaloDelPedido(lineasCalculadas, subtotalCalculado, canalPedido, dto.modalidad, dto.regaloElegido);
+    const regalo = await this.regaloDelPedido(lineasCalculadas, subtotalCalculado, canalPedido, dto.modalidad, dto.regaloElegido, origen);
     // Combo o regalo que trae envío gratis: con delivery el envío queda en 0 (gana sobre la tarifa y sobre la promo de envío)
     const envioGratisOferta = await incluyeEnvioGratisPorOferta(this.prisma, {
       lineas: lineasCalculadas.filter((lin) => !lin.cortesia),

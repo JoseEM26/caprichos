@@ -408,8 +408,24 @@ export function FormularioCheckout({
   }, [checkoutAbierto]);
   const regalo = regaloCumplido(ofertasRegalo, lineas, subtotal, categoriasRegalo);
   const productoRegaloId = regalo && regalo.productos.some((p) => p.id === regaloElegidoId) ? regaloElegidoId : regalo?.productos[0]?.id ?? null;
+  // Promo independiente: el regalo ya está en el carrito con sus detalles (línea esRegalo), no se elige aquí
+  const lineaRegaloCarrito = regalo?.oferta.independiente ? lineas.find((l) => l.esRegalo && String(l.regaloDeOfertaId) === String(regalo.oferta.id)) : undefined;
   // Regalo que viaja al crear el pedido (solo si el carrito lo cumple)
-  const regaloElegidoPedido = regalo && productoRegaloId ? { ofertaId: String(regalo.oferta.id), productoId: productoRegaloId } : undefined;
+  const regaloElegidoPedido = regalo?.oferta.independiente
+    ? lineaRegaloCarrito
+      ? {
+          ofertaId: String(regalo.oferta.id),
+          productoId: lineaRegaloCarrito.productoId,
+          ...(lineaRegaloCarrito.tamanoId ? { tamanoId: lineaRegaloCarrito.tamanoId } : {}),
+          opciones: lineaRegaloCarrito.opciones.map((o) => o.id),
+          ...(lineaRegaloCarrito.sabores?.length ? { sabores: lineaRegaloCarrito.sabores.map((x) => ({ saborId: x.saborId, cantidad: x.cantidad })) } : {}),
+          ...((lineaRegaloCarrito.personas ?? []).some((p) => p.trim()) ? { personas: (lineaRegaloCarrito.personas ?? []).map((p) => p.trim()) } : {}),
+          ...(lineaRegaloCarrito.nota ? { nota: lineaRegaloCarrito.nota } : {}),
+        }
+      : undefined
+    : regalo && productoRegaloId
+      ? { ofertaId: String(regalo.oferta.id), productoId: productoRegaloId }
+      : undefined;
   useEffect(() => {
     if (!checkoutAbierto || !lineas.some((l) => l.ofertaId)) return;
     let vigente = true;
@@ -920,6 +936,12 @@ export function FormularioCheckout({
       return;
     }
 
+    // Promo independiente sin regalo elegido: el paquete no se envía sin su regalo
+    if (regalo?.oferta.independiente && !lineaRegaloCarrito) {
+      setErrorEnvio(`Elige tu regalo de «${regalo.oferta.nombre}» antes de enviar.`);
+      return;
+    }
+
     const err1 = validarPaso1();
     if (err1) {
       setPaso(1);
@@ -949,6 +971,8 @@ export function FormularioCheckout({
     const enLocal = modalidad === 'COMER_LOCAL';
     const lineasDto: any[] = [];
     for (const lin of lineas) {
+      // El regalo de una promo independiente viaja aparte, en regaloElegido
+      if (lin.esRegalo) continue;
       const llevar = enLocal ? llevarEnviarCarta(lin) : 0;
       if (lin.unidades && lin.unidades.length > 1) {
         // Unidades con opciones propias: cada una es una línea de 1; las últimas k van para llevar
@@ -1464,7 +1488,7 @@ export function FormularioCheckout({
                       >
                         <div style={{ fontWeight: 800, fontSize: '14px', color: 'var(--cp-navy)' }}>¿Cuáles te llevas y cuáles comes aquí?</div>
                         <AtajoParaLlevar onTodo={marcarTodoParaLlevar} />
-                        {lineas.map((l) => (
+                        {lineas.filter((l) => !l.esRegalo).map((l) => (
                           <div key={l.id} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                             <span style={{ fontSize: '13px', color: 'var(--cp-navy)', overflowWrap: 'anywhere' }}>
                               <b>{`${l.cantidad} × ${l.nombre}`}</b>{l.tamanoNombre ? ` (${l.tamanoNombre})` : ''}
@@ -2666,7 +2690,7 @@ export function FormularioCheckout({
 
                   {/* Resumen de totales */}
                   {!tieneCelularReal(telefono) && !tieneCelularReal(clienteCuenta?.telefono) && <AvisoSinCelular />}
-                  {!tarjetasPago && <BloqueRegalo regalo={regalo} elegidoId={productoRegaloId} onElegir={setRegaloElegidoId} />}
+                  {!tarjetasPago && !regalo?.oferta.independiente && <BloqueRegalo regalo={regalo} elegidoId={productoRegaloId} onElegir={setRegaloElegidoId} />}
                   {!tarjetasPago && (
                   <div
                     style={{

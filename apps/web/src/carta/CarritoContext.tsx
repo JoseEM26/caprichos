@@ -86,6 +86,12 @@ function cargarLineasIniciales(): LineaCarrito[] {
   }
 }
 
+/** El regalo de una promo independiente sale del carrito con su paquete: sin la línea del paquete no hay regalo. */
+function sinRegalosHuerfanos(lineas: LineaCarrito[]): LineaCarrito[] {
+  const paquetes = new Set(lineas.filter((l) => l.ofertaId).map((l) => String(l.ofertaId)));
+  return lineas.filter((l) => !l.esRegalo || paquetes.has(String(l.regaloDeOfertaId)));
+}
+
 export function CarritoProvider({ children }: { children: React.ReactNode }) {
   const [lineas, setLineas] = useState<LineaCarrito[]>(cargarLineasIniciales);
   const [cajonAbierto, setCajonAbierto] = useState(false);
@@ -132,9 +138,10 @@ export function CarritoProvider({ children }: { children: React.ReactNode }) {
 
   const actualizarCantidad = (id: string, delta: number) => {
     setLineas((prev) => {
-      return prev
+      // Un regalo no cambia de cantidad: lo fija la promo
+      return sinRegalosHuerfanos(prev
         .map((lin) => {
-          if (lin.id !== id) return lin;
+          if (lin.id !== id || lin.esRegalo) return lin;
           const nuevaCant = lin.cantidad + delta;
           if (nuevaCant <= 0) return null;
           const nuevoSubtotal = Number((lin.precioUnitario * nuevaCant).toFixed(2));
@@ -148,12 +155,12 @@ export function CarritoProvider({ children }: { children: React.ReactNode }) {
             sabores,
           };
         })
-        .filter((l): l is LineaCarrito => l !== null);
+        .filter((l): l is LineaCarrito => l !== null));
     });
   };
 
   const eliminarLinea = (id: string) => {
-    setLineas((prev) => prev.filter((l) => l.id !== id));
+    setLineas((prev) => sinRegalosHuerfanos(prev.filter((l) => l.id !== id)));
   };
 
   const marcarParaLlevar = (id: string, llevar: number) => {

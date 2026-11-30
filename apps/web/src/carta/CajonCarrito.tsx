@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useCarrito } from './CarritoContext';
-import { CategoriaCarta, DatosLocalCarta, EstadoLocalCarta } from './tipos';
+import { CategoriaCarta, DatosLocalCarta, EstadoLocalCarta, LineaCarrito } from './tipos';
 import { api } from '../comun/api';
 import { OfertaItem } from '../admin/ofertas/ofertasApi';
 import { AvisoTeFaltaPoco } from './AvisoTeFaltaPoco';
@@ -17,6 +17,7 @@ import {
 } from './stock';
 import { AjusteSaboresLinea } from './AjusteSaboresLinea';
 import { AvisoProgramar, type ProgramarCarta } from './ProgramarPedido';
+import { ElegirRegaloPromo } from './ElegirRegaloPromo';
 
 export interface CajonCarritoProps {
   estadoLocal: EstadoLocalCarta | null;
@@ -58,6 +59,8 @@ export function CajonCarrito({
   } | null>(null);
   const [cargandoCupon, setCargandoCupon] = useState(false);
   const [mensajeCupon, setMensajeCupon] = useState<string | null>(null);
+  // Promo independiente cuyo regalo se elige o se cambia (id de la promo)
+  const [regaloCambiando, setRegaloCambiando] = useState<string | null>(null);
 
   const aplicarCupon = async () => {
     if (!cuponCodigo.trim()) return;
@@ -93,13 +96,24 @@ export function CajonCarrito({
   };
 
   const handleAgregarProducto = (productoId: string) => {
-    const linea = lineas.find((l) => String(l.productoId) === String(productoId));
+    const linea = lineas.find((l) => !l.esRegalo && String(l.productoId) === String(productoId));
     if (linea) {
       actualizarCantidad(linea.id, linea.cantidad + 1);
     }
   };
 
   if (!cajonAbierto) return null;
+
+  // Elegir o cambiar el regalo ocupa la pantalla: sus ventanas quedarían debajo del carrito (z-index 60)
+  const ofertaCambiando = regaloCambiando ? ofertas.find((o) => String(o.id) === regaloCambiando) : undefined;
+  if (ofertaCambiando) {
+    return <ElegirRegaloPromo oferta={ofertaCambiando} categorias={categorias} onCerrar={() => setRegaloCambiando(null)} />;
+  }
+  // Paquete de una promo independiente cuyo regalo aún no se eligió
+  const esPaqueteSinRegalo = (linea: LineaCarrito): boolean => {
+    const o = ofertas.find((x) => String(x.id) === String(linea.ofertaId));
+    return !!o && o.tipo === 'REGALO' && o.independiente === true && !lineas.some((x) => x.esRegalo && String(x.regaloDeOfertaId) === String(linea.ofertaId));
+  };
 
   // Cerrado por horario pero se puede programar: no se bloquea (se avisa con amabilidad)
   const programando = Boolean(programar && estadoLocal && !estadoLocal.abierta && !estadoLocal.pausaAltaDemanda);
@@ -243,6 +257,38 @@ export function CajonCarrito({
             </div>
           ) : (
             lineas.map((linea) => {
+              if (linea.esRegalo) {
+                // Regalo: sin cantidad ni quitar; viene con la promo y solo se cambia
+                const personasRegalo = (linea.personas || []).filter(Boolean).join(', ');
+                return (
+                  <div
+                    key={linea.id}
+                    data-testid="linea-regalo"
+                    style={{ backgroundColor: 'var(--cp-white)', border: '1.5px dashed var(--cp-orange)', borderRadius: '14px', padding: '12px', display: 'flex', flexDirection: 'column', gap: '2px' }}
+                  >
+                    <div style={{ fontFamily: 'var(--fuente-titulos)', fontWeight: 700, fontSize: '14px', lineHeight: '18px', color: 'var(--cp-navy)' }}>
+                      🎁 Regalo: {linea.nombre}
+                    </div>
+                    {linea.tamanoNombre && <div style={{ fontSize: '12px', color: 'var(--cp-soft)' }}>Tamaño: {linea.tamanoNombre}</div>}
+                    {linea.opciones && linea.opciones.length > 0 && (
+                      <div style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>{linea.opciones.map((o) => o.nombre).join(', ')}</div>
+                    )}
+                    {personasRegalo && <div style={{ fontSize: '11px', color: 'var(--cp-navy)', fontWeight: 600 }}>Para: {personasRegalo}</div>}
+                    {linea.nota && <div style={{ fontSize: '11px', color: 'var(--cp-rust)', fontStyle: 'italic' }}>Nota: {linea.nota}</div>}
+                    <div style={{ fontFamily: 'var(--fuente-titulos)', fontWeight: 800, fontSize: '14px', color: 'var(--cp-rust)', marginTop: '4px' }}>Gratis</div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        eliminarLinea(linea.id);
+                        setRegaloCambiando(String(linea.regaloDeOfertaId));
+                      }}
+                      style={{ alignSelf: 'flex-start', border: 0, backgroundColor: 'transparent', color: 'var(--cp-navy)', fontSize: '12px', fontWeight: 700, textDecoration: 'underline', minHeight: '32px', padding: 0, cursor: 'pointer' }}
+                    >
+                      Cambiar regalo
+                    </button>
+                  </div>
+                );
+              }
               const info = inventario[String(linea.productoId)];
               const esMezcla = linea.unidadesPorMezcla !== undefined;
               const tope = esMezcla ? null : topeAgregable(info, unidadesEnCarrito(lineas, linea.productoId));
@@ -337,6 +383,19 @@ export function CajonCarrito({
                     {linea.promoNombre && (
                       <div data-testid="linea-promo" style={{ fontSize: '12px', fontWeight: 700, color: 'var(--cp-rust)', marginTop: '2px' }}>
                         🎁 Promo: {linea.promoNombre}
+                      </div>
+                    )}
+
+                    {esPaqueteSinRegalo(linea) && (
+                      <div data-testid="falta-regalo" role="status" style={{ fontSize: '12px', fontWeight: 700, color: 'var(--cp-rust)', marginTop: '2px' }}>
+                        Falta elegir tu regalo{' '}
+                        <button
+                          type="button"
+                          onClick={() => setRegaloCambiando(String(linea.ofertaId))}
+                          style={{ marginLeft: '6px', minHeight: '36px', padding: '0 10px', borderRadius: '9999px', border: '1.5px solid var(--cp-navy)', background: 'transparent', color: 'var(--cp-navy)', fontWeight: 800, fontSize: '12px', cursor: 'pointer' }}
+                        >
+                          Elegir regalo
+                        </button>
                       </div>
                     )}
 

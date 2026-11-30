@@ -10,6 +10,7 @@ import { etiquetaModalidades } from './modalidadOferta';
 import { textoEnvioGratisHasta } from '../comun/envioGratis';
 import { OfertaCarta, textoPaquete, textoRegaloTarjeta } from './regaloPromo';
 import { textoElegirRegalo, textoRegalo } from '../admin/ofertas/regaloTextos';
+import { ElegirRegaloPromo } from './ElegirRegaloPromo';
 
 interface TarjetaOfertaProps {
   oferta: OfertaCarta;
@@ -35,6 +36,8 @@ export function TarjetaOferta({
   const esMovilDetectado = useEsMovil();
   const movil = esMovilPreview !== undefined ? esMovilPreview : esMovilDetectado;
   const [pidiendoPromo, setPidiendoPromo] = useState(false);
+  // Tras agregar el paquete, el paso «Elige tu regalo» (lista o ventana directa)
+  const [eligiendoRegalo, setEligiendoRegalo] = useState(false);
 
   // Buscar el producto vinculado si tiene alcanceProductoId
   const productoVinculado = useMemo(() => {
@@ -559,8 +562,15 @@ export function TarjetaOferta({
           esBebida={esBebidaProducto}
           onCerrar={() => setPidiendoPromo(false)}
           promoIndependiente={{ ofertaId: String(oferta.id), nombre: oferta.nombre, lleva, tamanoValorId: oferta.alcanceTamanoValorId ?? null }}
+          onAgregado={() => {
+            setPidiendoPromo(false);
+            setEligiendoRegalo(true);
+          }}
         />,
         document.body,
+      )}
+      {eligiendoRegalo && independiente && (
+        <ElegirRegaloPromo oferta={oferta} categorias={categorias} onCerrar={() => setEligiendoRegalo(false)} />
       )}
     </article>
   );

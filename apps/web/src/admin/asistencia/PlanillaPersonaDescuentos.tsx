@@ -17,7 +17,9 @@ type Tipo = 'ADELANTO' | 'DESCUENTO' | 'BONO';
  */
 export function PestanaDescuentos({ c, alCambiarBorrador }: { c: CtlPlanilla; alCambiarBorrador?: (sucio: boolean) => void }) {
   const { d, pagado, ocupado } = c;
+  // La fecha del ajuste siempre cae dentro del período que se está viendo (hoy puede estar fuera si se mira una semana pasada)
   const [aj, setAj] = useState({ tipo: 'DESCUENTO' as 'ADELANTO' | 'DESCUENTO' | 'BONO', categoria: 'OTRO', fecha: jornadaActual(), monto: '', motivo: '' });
+  const fechaAj = aj.fecha < d.periodo.desde ? d.periodo.desde : aj.fecha > d.periodo.hasta ? d.periodo.hasta : aj.fecha;
   // el texto a medio escribir en el formulario de ajuste lo sabe la página de la persona (para pedir confirmación al cambiar)
   useEffect(() => {
     const sucio = aj.monto !== '' || aj.motivo !== '';
@@ -53,7 +55,7 @@ export function PestanaDescuentos({ c, alCambiarBorrador }: { c: CtlPlanilla; al
             </select>
           </label>
         )}
-        <label className="as-campo">Fecha <input type="date" value={aj.fecha} min={d.periodo.desde} max={d.periodo.hasta} onChange={(e) => setAj({ ...aj, fecha: e.target.value })} /></label>
+        <label className="as-campo">Fecha <input type="date" value={fechaAj} min={d.periodo.desde} max={d.periodo.hasta} onChange={(e) => setAj({ ...aj, fecha: e.target.value })} /></label>
         <label className="as-campo">Monto (S/) <input type="number" min="0.01" step="0.01" inputMode="decimal" value={aj.monto} onChange={(e) => setAj({ ...aj, monto: e.target.value })} /></label>
       </div>
       <label className="as-campo">{tipos[0] === 'ADELANTO' || aj.tipo === 'BONO' ? 'Nota' : 'Motivo'}
@@ -62,10 +64,10 @@ export function PestanaDescuentos({ c, alCambiarBorrador }: { c: CtlPlanilla; al
       <div className="as-acciones">
         <Boton
           type="button"
-          disabled={ocupado || !(Number(aj.monto) > 0) || aj.motivo.trim().length < 3 || !aj.fecha}
+          disabled={ocupado || !(Number(aj.monto) > 0) || aj.motivo.trim().length < 3 || !fechaAj}
           onClick={() => {
             const tipo = tipos.length === 1 ? tipos[0] : aj.tipo;
-            void c.ejecutar(async () => { await crearAjuste(tipo, { partyId: d.partyId, fecha: aj.fecha, monto: Number(aj.monto), motivo: aj.motivo.trim(), ...(tipo === 'DESCUENTO' ? { categoria: aj.categoria } : {}) }); setAj({ ...aj, monto: '', motivo: '' }); }, tipo === 'ADELANTO' ? 'Adelanto registrado.' : tipo === 'BONO' ? 'Bono registrado.' : 'Descuento registrado.');
+            void c.ejecutar(async () => { await crearAjuste(tipo, { partyId: d.partyId, fecha: fechaAj, monto: Number(aj.monto), motivo: aj.motivo.trim(), ...(tipo === 'DESCUENTO' ? { categoria: aj.categoria } : {}) }); setAj({ ...aj, monto: '', motivo: '' }); }, tipo === 'ADELANTO' ? 'Adelanto registrado.' : tipo === 'BONO' ? 'Bono registrado.' : 'Descuento registrado.');
           }}
         >
           Registrar {tipos[0] === 'ADELANTO' ? 'adelanto' : aj.tipo === 'BONO' ? 'bono' : 'descuento'}
