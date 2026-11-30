@@ -23,7 +23,7 @@ const mk = (id: string, n: number, over: Partial<Comanda> = {}): Comanda => ({
 });
 
 describe('Comandas compactas', () => {
-  it('todas las tarjetas miden lo mismo (alto fijo) y las líneas largas se desplazan dentro (1 vs 8)', () => {
+  it('la tarjeta no fija alto ni proporción y muestra todas sus líneas (1 vs 8)', () => {
     render(
       <>
         <ComandaTarjeta comanda={mk('1', 1)} onDespejar={() => {}} />
@@ -36,11 +36,10 @@ describe('Comandas compactas', () => {
     expect(screen.getByTestId('comanda-extra')).toHaveTextContent('EXTRA de CP-9');
     for (const id of ['comanda-CP-1', 'comanda-CP-2']) {
       const t = screen.getByTestId(id);
-      expect(t.style.height).toBe('var(--alto-card, 440px)');
+      expect(t.style.minHeight).toBe('');
+      expect(t.style.height).toBe('');
       expect(t.style.aspectRatio).toBe('');
     }
-    // Lo largo se desplaza dentro de la tarjeta, sin agrandarla
-    for (const sc of screen.getAllByTestId('lineas-scroll')) expect(sc.style.overflowY).toBe('auto');
   });
 
   it('la rejilla empaqueta en columnas (sin grid de filas iguales) y conserva el orden FIFO', () => {

@@ -11,7 +11,7 @@ import { Children, type CSSProperties, type ReactNode } from 'react';
  */
 export function RejillaComandas({
   children,
-  anchoColumna = 262,
+  anchoColumna = 290,
   className,
   style,
 }: {

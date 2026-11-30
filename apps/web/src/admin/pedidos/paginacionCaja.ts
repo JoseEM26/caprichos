@@ -10,7 +10,7 @@ export interface Cuadricula { columnas: number; porPagina: number }
  */
 export function cuadriculaPorAncho(w: number, fijas: 'auto' | number = 'auto', zoom = 1): Cuadricula {
   const we = w / zoom;
-  const auto = we >= 2300 ? 7 : we >= 1900 ? 6 : we >= 1600 ? 5 : we >= 1280 ? 4 : we >= 700 ? 2 : 1;
+  const auto = we >= 2500 ? 7 : we >= 2200 ? 6 : we >= 1600 ? 5 : we >= 1280 ? 4 : we >= 700 ? 2 : 1;
   const tope = w <= 560 ? 1 : w <= 900 ? 2 : 7;
   const columnas = Math.min(fijas === 'auto' ? auto : fijas, tope);
   const filas = we >= 1280 ? 3 : we >= 700 ? 4 : 6;
