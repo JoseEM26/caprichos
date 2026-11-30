@@ -1951,6 +1951,9 @@ model Oferta {
   alcance_tamano_valor_id BigInt?
   // REGALO: promo que solo vale si el cliente la pide como línea marcada con su ofertaId (no sola por el carrito)
   independiente        Boolean        @default(false)
+  // REGALO: presentación del regalo (ListaValor). Null = la más pequeña; regalo_tamano_libre = el cliente elige cualquiera
+  regalo_tamano_valor_id BigInt?
+  regalo_tamano_libre  Boolean        @default(false)
 
   categoria           Categoria?     @relation(fields: [alcance_categoria_id], references: [id])
   producto             Producto?      @relation(fields: [alcance_producto_id], references: [id])

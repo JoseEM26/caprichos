@@ -142,6 +142,15 @@ export class ActualizarOfertaDto {
   @IsBoolean({ message: 'independiente debe ser verdadero o falso' })
   independiente?: boolean;
 
+  /** REGALO: presentación del regalo (id del valor de tamaño; null = la más pequeña) */
+  @IsOptional()
+  regaloTamanoValorId?: string | number | null;
+
+  /** REGALO: si es true, el cliente elige cualquier presentación del regalo (sin costo) */
+  @IsOptional()
+  @IsBoolean({ message: 'regaloTamanoLibre debe ser verdadero o falso' })
+  regaloTamanoLibre?: boolean;
+
   /** REGALO: unidades que se regalan (por defecto 1) */
   @IsOptional()
   @IsInt({ message: 'regaloCantidad debe ser un entero' })

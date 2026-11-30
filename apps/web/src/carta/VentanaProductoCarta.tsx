@@ -70,7 +70,7 @@ interface Props {
   /** Promo independiente pedida como paquete: la línea que se agrega lleva su ofertaId, la presentación y la cantidad de la promo. */
   promoIndependiente?: { ofertaId: string; nombre: string; lleva: number; tamanoValorId: string | null } | null;
   /** Regalo de una promo independiente: precio 0, tamaño más barato fijo, cantidad de la promo y sin botones de cantidad. */
-  modoRegalo?: { ofertaId: string; nombre: string; cantidad: number } | null;
+  modoRegalo?: { ofertaId: string; nombre: string; cantidad: number; tamanoValorId?: string | null; tamanoLibre?: boolean } | null;
   /** Si se pasa, reemplaza a onCerrar al agregar la línea (la ventana no cierra dos veces). */
   onAgregado?: () => void;
 }
@@ -112,9 +112,11 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
 
   // Promo independiente: el tamaño que exige la promo queda elegido de entrada
   // Regalo: el tamaño es el más barato del producto (el servidor solo acepta ese)
-  const tamanoRegalo = modoRegalo && producto.tamanos.length > 0 ? producto.tamanos.reduce((m, t) => (Number(t.precio) < Number(m.precio) ? t : m)) : null;
+  const masBaratoRegalo = producto.tamanos.length > 0 ? producto.tamanos.reduce((m, t) => (Number(t.precio) < Number(m.precio) ? t : m)) : null;
+  // Presentación del regalo: la fijada por la promo, la más pequeña, o ninguna si el cliente elige (libre)
+  const tamanoRegalo = modoRegalo && !modoRegalo.tamanoLibre ? (producto.tamanos.find((t) => modoRegalo.tamanoValorId && String(t.tamanoValorId) === String(modoRegalo.tamanoValorId)) ?? masBaratoRegalo) : null;
   const [tamanoId, setTamanoId] = useState<string | null>(
-    () => tamanoRegalo?.id ?? producto.tamanos.find((t) => promoIndependiente?.tamanoValorId && String(t.tamanoValorId) === String(promoIndependiente.tamanoValorId))?.id ?? producto.tamanos[0]?.id ?? null,
+    () => tamanoRegalo?.id ?? (modoRegalo?.tamanoLibre ? masBaratoRegalo?.id : null) ?? producto.tamanos.find((t) => promoIndependiente?.tamanoValorId && String(t.tamanoValorId) === String(promoIndependiente.tamanoValorId))?.id ?? producto.tamanos[0]?.id ?? null,
   );
   // Promo independiente con presentación exigida: solo esa presentación (no se puede cambiar a Unidad ni a otra)
   const tamanoFijoPromo = !!promoIndependiente?.tamanoValorId && producto.tamanos.some((t) => String(t.tamanoValorId) === String(promoIndependiente.tamanoValorId));
@@ -829,7 +831,7 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
               <div data-testid="paso-tamano">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                   <span style={{ ...titulo, fontWeight: 700, fontSize: 15 }}>Tamaño</span>
-                  <span style={{ fontSize: 11, fontWeight: 700, background: 'var(--cp-navy)', color: 'var(--cp-cream)', borderRadius: 9999, padding: '2px 10px' }}>{tamanoRegalo ? 'INCLUIDO EN EL REGALO' : tamanoFijo ? 'FIJO EN LA PROMO' : 'OBLIGATORIO'}</span>
+                  <span style={{ fontSize: 11, fontWeight: 700, background: 'var(--cp-navy)', color: 'var(--cp-cream)', borderRadius: 9999, padding: '2px 10px' }}>{tamanoRegalo ? 'INCLUIDO EN EL REGALO' : modoRegalo ? 'ELIGE EL TAMAÑO · SIN COSTO' : tamanoFijo ? 'FIJO EN LA PROMO' : 'OBLIGATORIO'}</span>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(132px, 1fr))', gap: 8 }}>
                   {tamanosMostrados.map((t) => {
@@ -849,7 +851,7 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
                           <span style={{ flex: 1, fontWeight: 700, fontSize: 13, lineHeight: '17px' }}>{t.nombre}</span>
                           <Miniatura url={fotoBotonTamano(producto, t)} tamano={36} />
                         </span>
-                        <span style={{ ...titulo, fontWeight: 800, fontSize: 15, color: 'var(--cp-rust)', paddingLeft: 24 }}>{tamanoRegalo ? 'Regalo' : fmt(t.precio)}</span>
+                        <span style={{ ...titulo, fontWeight: 800, fontSize: 15, color: 'var(--cp-rust)', paddingLeft: 24 }}>{modoRegalo ? 'Regalo' : fmt(t.precio)}</span>
                         {noCabe && (
                           <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--cp-rust)', paddingLeft: 24 }}>
                             {libres && libres > 0 ? `Solo quedan ${libres}` : 'No hay stock suficiente'}

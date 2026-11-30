@@ -166,6 +166,10 @@ export interface OfertaItem {
   alcanceTamanoNombre?: string | null;
   /** REGALO: promo independiente; el regalo y el delivery gratis solo se dan si el cliente la pide desde la carta. Exige producto. */
   independiente?: boolean;
+  /** REGALO: presentación del regalo. Valor = esa presentación; libre = el cliente elige; ninguno = la más pequeña. */
+  regaloTamanoValorId?: string | null;
+  regaloTamanoNombre?: string | null;
+  regaloTamanoLibre?: boolean;
   /** REGALO (lectura): productos de regalo ya expandidos por el servidor (sueltos + los de las categorías, sin repetir). */
   regaloProductos?: { id: string; nombre: string }[];
   usosActuales?: number;

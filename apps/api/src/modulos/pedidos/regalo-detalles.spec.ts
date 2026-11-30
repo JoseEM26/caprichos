@@ -202,6 +202,21 @@ describe('Regalo con detalles (tamaño, opciones, vaso, nota)', () => {
     expect(linea.linea.precioUnitario).toBe(0);
   });
 
+  it('presentación fija de la promo: sin tamaño elegido da esa; otra se rechaza', async () => {
+    regalosMock.mockResolvedValue([{ oferta: { ...oferta, regalo_tamano_valor_id: 2n }, cumple: true }]);
+    const ok = await regaloDelPedido([], 0, 'CARTA', 'MESA', { ofertaId: '10', productoId: '40', opciones: [201], personas: ['Ana'] }, origen);
+    expect(ok.linea.tamano).toBe('16 oz');
+    const error = await regaloDelPedido([], 0, 'CARTA', 'MESA', { ofertaId: '10', productoId: '40', tamanoId: String(BEBIDA_12), opciones: [201], personas: ['Ana'] }, origen).catch((e) => e);
+    expect(error.getResponse()).toMatchObject({ codigo: 'REGALO_TAMANO_NO_PERMITIDO' });
+  });
+
+  it('tamaño libre: el cliente puede elegir cualquier presentación y sigue a S/ 0', async () => {
+    regalosMock.mockResolvedValue([{ oferta: { ...oferta, regalo_tamano_libre: true }, cumple: true }]);
+    const linea = await regaloDelPedido([], 0, 'CARTA', 'MESA', { ofertaId: '10', productoId: '40', tamanoId: String(BEBIDA_16), opciones: [201], personas: ['Ana'] }, origen);
+    expect(linea.linea.tamano).toBe('16 oz');
+    expect(linea.linea.precioUnitario).toBe(0);
+  });
+
   it('sin campos nuevos funciona como antes: regalo a S/ 0 con la nota de la promo', async () => {
     productos = [productoDona];
     regalosMock.mockResolvedValue([{ oferta: { ...oferta, regalo_producto_ids: [41n] }, cumple: true }]);

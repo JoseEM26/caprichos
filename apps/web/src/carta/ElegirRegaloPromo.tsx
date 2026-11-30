@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { CategoriaCarta, ProductoCarta } from './tipos';
 import { VentanaProductoCarta } from './VentanaProductoCarta';
 import { FotoRegalo } from './FotoRegalo';
-import { CATEGORIAS_BEBIDA, productoDeCarta, tamanoMasBarato, textoPresentacionRegalo, textoQueElige, type OfertaCarta } from './regaloPromo';
+import { CATEGORIAS_BEBIDA, productoDeCarta, tamanoDeRegalo, textoPresentacionRegalo, textoQueElige, type OfertaCarta } from './regaloPromo';
 import { useDialogoAccesible } from '../comun/useDialogoAccesible';
 
 interface ElegirRegaloPromoProps {
@@ -45,7 +45,7 @@ export function ElegirRegaloPromo({ oferta, categorias, onCerrar }: ElegirRegalo
         // Con varios regalos, cancelar la ventana vuelve a la lista; con uno, cierra el paso
         onCerrar={() => (regalos.length > 1 ? setElegidoId(null) : onCerrar())}
         onAgregado={onCerrar}
-        modoRegalo={{ ofertaId: String(oferta.id), nombre: oferta.nombre, cantidad }}
+        modoRegalo={{ ofertaId: String(oferta.id), nombre: oferta.nombre, cantidad, tamanoValorId: oferta.regaloTamanoValorId ?? null, tamanoLibre: oferta.regaloTamanoLibre === true }}
       />,
       document.body,
     );
@@ -88,7 +88,7 @@ export function ElegirRegaloPromo({ oferta, categorias, onCerrar }: ElegirRegalo
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, lineHeight: '18px' }}>
             <div style={{ fontWeight: 800 }}>{textoQueElige(oferta, categorias)}</div>
-            <div style={{ color: 'var(--cp-soft)' }}>{textoPresentacionRegalo(productosRegalo)}</div>
+            <div style={{ color: 'var(--cp-soft)' }}>{textoPresentacionRegalo(productosRegalo, oferta)}</div>
           </div>
 
           {[...grupos.entries()].map(([categoria, items]) => (
@@ -101,7 +101,7 @@ export function ElegirRegaloPromo({ oferta, categorias, onCerrar }: ElegirRegalo
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: 10 }}>
                 {items.map((op) => {
                   const on = seleccion === op.id;
-                  const presentacion = op.producto ? tamanoMasBarato(op.producto) : null;
+                  const presentacion = op.producto ? tamanoDeRegalo(op.producto, oferta) : null;
                   return (
                     <button
                       key={op.id}

@@ -1,6 +1,6 @@
 import type { CategoriaCarta } from './tipos';
 import type { RegaloCumplido } from './regaloPromo';
-import { productoDeCarta, tamanoMasBarato, textoPresentacionRegalo } from './regaloPromo';
+import { productoDeCarta, tamanoDeRegalo, textoPresentacionRegalo } from './regaloPromo';
 import { FotoRegalo } from './FotoRegalo';
 
 interface BloqueRegaloProps {
@@ -46,15 +46,15 @@ export function BloqueRegalo({ regalo, elegidoId, onElegir, categorias = [] }: B
         🎁 Tu regalo
       </h3>
       <div style={{ fontSize: '13px', fontWeight: 600 }}>{oferta.nombre}: {varios ? 'elige el tuyo' : `te regalamos ${productos[0]?.nombre ?? ''}`}</div>
-      <div style={{ fontSize: '12px', lineHeight: '17px', color: 'var(--cp-soft)' }}>{textoPresentacionRegalo(productosCarta)}</div>
+      <div style={{ fontSize: '12px', lineHeight: '17px', color: 'var(--cp-soft)' }}>{textoPresentacionRegalo(productosCarta, oferta)}</div>
 
       {!varios && productos[0] && (
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center', background: 'var(--cp-white)', borderRadius: '12px', padding: '8px' }}>
           <FotoRegalo url={productosCarta[0]?.fotoUrl} nombre={productos[0].nombre} tamano={56} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
             <span style={{ fontWeight: 800, fontSize: '14px' }}>{productos[0].nombre}</span>
-            {productosCarta[0] && tamanoMasBarato(productosCarta[0]) && (
-              <span style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>Incluye: {tamanoMasBarato(productosCarta[0])?.nombre}</span>
+            {productosCarta[0] && tamanoDeRegalo(productosCarta[0], oferta) && (
+              <span style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>Incluye: {tamanoDeRegalo(productosCarta[0], oferta)?.nombre}</span>
             )}
             <span style={{ fontWeight: 800, fontSize: '12px', color: 'var(--cp-rust)' }}>Gratis</span>
           </div>
@@ -69,7 +69,7 @@ export function BloqueRegalo({ regalo, elegidoId, onElegir, categorias = [] }: B
             {productos.map((p) => {
               const hallado = productoDeCarta(categorias, p.id);
               const marcado = elegido === p.id;
-              const presentacion = hallado ? tamanoMasBarato(hallado.producto) : null;
+              const presentacion = hallado ? tamanoDeRegalo(hallado.producto, oferta) : null;
               return (
                 <label
                   key={p.id}

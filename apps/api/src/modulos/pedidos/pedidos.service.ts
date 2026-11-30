@@ -319,17 +319,20 @@ export class PedidosService {
     const detalles = usaDetalles ? elegido : undefined;
     let tamanoId: number | string | undefined;
     if (producto.tamanos.length > 0) {
-      // Sin tamaño elegido, el regalo es la presentación más pequeña (la más barata)
+      // Presentación del regalo según la promo: la que fijó el negocio, la que elija el cliente (libre) o, por defecto, la más pequeña
       const masBarato = producto.tamanos.reduce((a, b) => (Number(b.precio) < Number(a.precio) ? b : a));
-      if (detalles?.tamanoId === undefined || detalles?.tamanoId === null || detalles?.tamanoId === '') {
-        tamanoId = masBarato.id.toString();
-      } else if (BigInt(detalles.tamanoId) !== masBarato.id) {
+      const fijado = oferta.regalo_tamano_libre ? undefined : producto.tamanos.find((t) => oferta.regalo_tamano_valor_id != null && String(t.tamano_valor_id) === String(oferta.regalo_tamano_valor_id));
+      const permitido = fijado ?? masBarato;
+      const sinTamano = detalles?.tamanoId === undefined || detalles?.tamanoId === null || detalles?.tamanoId === '';
+      if (sinTamano) {
+        tamanoId = permitido.id.toString();
+      } else if (oferta.regalo_tamano_libre ? !producto.tamanos.some((t) => t.id === BigInt(detalles!.tamanoId!)) : BigInt(detalles!.tamanoId!) !== permitido.id) {
         throw new BadRequestException({
           codigo: 'REGALO_TAMANO_NO_PERMITIDO',
-          mensaje: 'El regalo solo incluye la presentación más pequeña',
+          mensaje: oferta.regalo_tamano_libre ? 'Ese tamaño no es del producto del regalo' : fijado ? 'El regalo incluye solo la presentación indicada en la promo' : 'El regalo solo incluye la presentación más pequeña',
         });
       } else {
-        tamanoId = detalles.tamanoId;
+        tamanoId = detalles!.tamanoId!;
       }
     }
     const lineaDto = {

@@ -150,6 +150,11 @@ export interface OfertaItem {
   alcanceTamanoNombre?: string | null;
   /** REGALO: solo vale si el cliente marca la promo en una línea (ofertaId) */
   independiente?: boolean;
+  /** REGALO: presentación del regalo (valor de tamaño); null = la más pequeña. */
+  regaloTamanoValorId?: string | null;
+  regaloTamanoNombre?: string | null;
+  /** REGALO: el cliente elige el tamaño del regalo. */
+  regaloTamanoLibre?: boolean;
   /** REGALO: lista entre la que elige el cliente (productos sueltos + activos de las categorías), por nombre */
   regaloProductos?: { id: string; nombre: string }[];
   /** COMBO o REGALO: con delivery, el envío queda en S/ 0. */

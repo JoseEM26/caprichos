@@ -431,6 +431,8 @@ export class OfertasService {
           regalo_cantidad: esRegalo ? (dto.regaloCantidad ?? 1) : 1,
           alcance_tamano_valor_id: alcanceTamanoCrear ? BigInt(alcanceTamanoCrear) : null,
           independiente: independienteCrear,
+          regalo_tamano_valor_id: esRegalo && !dto.regaloTamanoLibre && dto.regaloTamanoValorId != null ? BigInt(String(dto.regaloTamanoValorId)) : null,
+          regalo_tamano_libre: esRegalo && dto.regaloTamanoLibre === true,
           incluye_envio_gratis: (tipoFinal === 'COMBO' || esRegalo) && (dto.incluyeEnvioGratis ?? false),
         },
       });
@@ -722,6 +724,14 @@ export class OfertasService {
     if (esRegaloActualizado || dto.tipo !== undefined) {
       data.alcance_tamano_valor_id = esRegaloActualizado && alcanceTamanoFinal ? BigInt(alcanceTamanoFinal) : null;
       data.independiente = esRegaloActualizado && independienteFinal;
+    }
+    // Presentación del regalo: solo se toca si llega en el cuerpo (o al cambiar de tipo, se vacía)
+    if (!esRegaloActualizado) {
+      if (dto.tipo !== undefined) { data.regalo_tamano_valor_id = null; data.regalo_tamano_libre = false; }
+    } else {
+      if (dto.regaloTamanoLibre !== undefined) data.regalo_tamano_libre = dto.regaloTamanoLibre;
+      if (dto.regaloTamanoValorId !== undefined) data.regalo_tamano_valor_id = dto.regaloTamanoValorId != null ? BigInt(String(dto.regaloTamanoValorId)) : null;
+      if (data.regalo_tamano_libre === true) data.regalo_tamano_valor_id = null;
     }
     if (esRegaloActualizado) Object.assign(data, { paga: null, descuento_tipo: null, descuento_valor: null });
 
@@ -2967,7 +2977,7 @@ export class OfertasService {
       }
     }
     // Nombre del tamaño exigido por cada regalo (una consulta)
-    const idsTamano = [...new Set(items.map((i) => i.alcanceTamanoValorId).filter((x): x is string => !!x))];
+    const idsTamano = [...new Set(items.flatMap((i) => [i.alcanceTamanoValorId, i.regaloTamanoValorId]).filter((x): x is string => !!x))];
     if (idsTamano.length) {
       const valores = await this.prisma.listaValor.findMany({
         where: { id: { in: idsTamano.map((x) => BigInt(x)) } },
@@ -2975,6 +2985,7 @@ export class OfertasService {
       });
       const nombre = new Map(valores.map((v) => [v.id.toString(), v.nombre]));
       for (const i of items) if (i.alcanceTamanoValorId) i.alcanceTamanoNombre = nombre.get(i.alcanceTamanoValorId) ?? null;
+      for (const i of items) if (i.regaloTamanoValorId) i.regaloTamanoNombre = nombre.get(i.regaloTamanoValorId) ?? null;
     }
     // Nombres de las categorías del alcance (una consulta); categoriaNombre las junta para los textos
     const idsCat = [...new Set(items.flatMap((i) => i.alcanceCategoriaIds ?? []))];
@@ -3274,6 +3285,9 @@ export class OfertasService {
       alcanceTamanoValorId: o.alcance_tamano_valor_id ? o.alcance_tamano_valor_id.toString() : null,
       alcanceTamanoNombre: null, // lo pone conDisponibilidad (una consulta para toda la lista)
       independiente: o.independiente ?? false,
+      regaloTamanoValorId: o.regalo_tamano_valor_id ? o.regalo_tamano_valor_id.toString() : null,
+      regaloTamanoNombre: null, // lo pone conDisponibilidad
+      regaloTamanoLibre: o.regalo_tamano_libre ?? false,
       incluyeEnvioGratis: o.incluye_envio_gratis ?? false,
       creadoEn: o.creado_en.toISOString(),
       categoriaNombre: o.categoria?.nombre || null,

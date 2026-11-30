@@ -167,11 +167,20 @@ export function textoQueElige(o: OfertaCarta, categorias: CategoriaCarta[]): str
   return bebidas ? `Elige 1 bebida de la categoría ${nombres}` : `Elige 1 producto de la categoría ${nombres}`;
 }
 
+/** Presentación que lleva el regalo de ese producto: la fijada por la promo o, si no hay, la más barata. Null si es libre o sin tamaños. */
+export function tamanoDeRegalo(p: ProductoCarta, o?: Pick<OfertaCarta, 'regaloTamanoValorId' | 'regaloTamanoLibre'> | null): TamanoCarta | null {
+  if (o?.regaloTamanoLibre) return null;
+  const fijo = o?.regaloTamanoValorId ? p.tamanos?.find((t) => String(t.tamanoValorId) === String(o.regaloTamanoValorId)) : undefined;
+  return fijo ?? tamanoMasBarato(p);
+}
+
 /** Presentación que incluye el regalo: «Incluye la presentación más pequeña (Regular 12 oz) sin costo. …». */
-export function textoPresentacionRegalo(productos: ProductoCarta[]): string {
+export function textoPresentacionRegalo(productos: ProductoCarta[], o?: Pick<OfertaCarta, 'regaloTamanoValorId' | 'regaloTamanoNombre' | 'regaloTamanoLibre'> | null): string {
+  if (o?.regaloTamanoLibre) return 'Elige el tamaño que quieras, sin costo. Los extras se piden aparte como un producto normal.';
   const resto = 'Otro tamaño o extras se piden aparte como un producto normal.';
-  const nombres = [...new Set(productos.map((p) => tamanoMasBarato(p)?.nombre).filter((n): n is string => !!n))];
+  const nombres = [...new Set(productos.map((p) => tamanoDeRegalo(p, o)?.nombre).filter((n): n is string => !!n))];
   if (nombres.length === 0) return 'Los extras se piden aparte como un producto normal.';
   const cual = nombres.length === 1 ? ` (${nombres[0]})` : ' de cada producto';
-  return `Incluye la presentación más pequeña${cual} sin costo. ${resto}`;
+  const que = o?.regaloTamanoValorId ? 'la presentación indicada' : 'la presentación más pequeña';
+  return `Incluye ${que}${cual} sin costo. ${resto}`;
 }

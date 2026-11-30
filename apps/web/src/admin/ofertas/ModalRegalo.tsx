@@ -42,6 +42,9 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
   const [tamanoValorId, setTamanoValorId] = useState('');
   // Promo independiente: solo se aplica si el cliente la pide desde la carta
   const [independiente, setIndependiente] = useState(false);
+  // Presentación del regalo: la más pequeña (defecto), una fija o la que elija el cliente
+  const [regaloTam, setRegaloTam] = useState<'MENOR' | 'FIJO' | 'LIBRE'>('MENOR');
+  const [regaloTamValor, setRegaloTamValor] = useState('');
   const [categoriaIds, setCategoriaIds] = useState<string[]>([]);
   const [lleva, setLleva] = useState('');
   const [compraMinima, setCompraMinima] = useState('');
@@ -84,6 +87,8 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
       setProductoId(ofertaAEditar.alcanceProductoId ? String(ofertaAEditar.alcanceProductoId) : '');
       setTamanoValorId(ofertaAEditar.alcanceTamanoValorId ? String(ofertaAEditar.alcanceTamanoValorId) : '');
       setIndependiente(ofertaAEditar.independiente === true);
+      setRegaloTam(ofertaAEditar.regaloTamanoLibre ? 'LIBRE' : ofertaAEditar.regaloTamanoValorId ? 'FIJO' : 'MENOR');
+      setRegaloTamValor(ofertaAEditar.regaloTamanoValorId ? String(ofertaAEditar.regaloTamanoValorId) : '');
       setCategoriaIds(cats.map(String));
       setLleva(ofertaAEditar.lleva ? String(ofertaAEditar.lleva) : '');
       setCompraMinima(ofertaAEditar.compraMinima ? String(ofertaAEditar.compraMinima) : '');
@@ -112,6 +117,8 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
       setProductoId('');
       setTamanoValorId('');
       setIndependiente(false);
+      setRegaloTam('MENOR');
+      setRegaloTamValor('');
       setCategoriaIds([]);
       setLleva('');
       setCompraMinima('');
@@ -165,6 +172,7 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
   const catsElegidas = modoCategorias ? regaloCategoriaIds : [];
   const errorRegalo = (): string | null => {
     if (prodsElegidos.length === 0 && catsElegidas.length === 0) return 'Elige al menos un producto o una categoría de regalo.';
+    if (regaloTam === 'FIJO' && !regaloTamValor) return 'Elige la presentación que se regala.';
     const cant = parseInt(regaloCantidad, 10);
     if (isNaN(cant) || cant < 1) return 'La cantidad de regalo debe ser 1 o más.';
     return null;
@@ -225,6 +233,8 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
         alcanceProductoId: alcance === 'PRODUCTO' ? productoId : null,
         alcanceTamanoValorId: alcance === 'PRODUCTO' && tamanoValorId ? tamanoValorId : null,
         independiente,
+        regaloTamanoLibre: regaloTam === 'LIBRE',
+        regaloTamanoValorId: regaloTam === 'FIJO' ? regaloTamValor : null,
         alcanceCategoriaIds: alcance === 'CATEGORIAS' ? categoriaIds : [],
         lleva: alcance === 'SOLO_MONTO' ? null : llevaNum,
         compraMinima: hayMinima ? minimaNum : null,
@@ -271,6 +281,13 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
     const precio = t.precio != null && !isNaN(Number(t.precio)) ? ` · S/ ${Number(t.precio).toFixed(2)}` : '';
     return `${t.nombre} · ${t.unidades ?? 1} × ${productoElegido?.nombre ?? 'producto'}${precio}`;
   };
+  // Presentaciones que existen en los productos (por nombre), para fijar la del regalo
+  const presentacionesRegalo = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const p of productosDisponibles) for (const t of p.tamanos ?? []) if (t.valorId) m.set(t.valorId, t.nombre);
+    if (ofertaAEditar?.regaloTamanoValorId && ofertaAEditar.regaloTamanoNombre) m.set(String(ofertaAEditar.regaloTamanoValorId), ofertaAEditar.regaloTamanoNombre);
+    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [productosDisponibles, ofertaAEditar]);
   const elegidosTxt = unirLista([...prodsElegidos.map(nombreDe), ...catsElegidas.map((id) => `categoría ${nombreCategoria(id)}`)]);
 
   return (
@@ -468,6 +485,25 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
             </div>
             <div style={{ fontSize: '12px', color: 'var(--cp-soft)' }}>
               Si eliges varios productos o una categoría, el cliente escoge uno.
+            </div>
+            <div style={campo} role="radiogroup" aria-label="Tamaño del regalo">
+              ¿Qué tamaño se regala?
+              {([
+                ['MENOR', 'El más pequeño de cada producto (ej. Regular 12 oz)'],
+                ['FIJO', 'Una presentación fija (ej. Grande). Si un producto no la tiene, se da la más pequeña'],
+                ['LIBRE', 'El cliente elige el tamaño que quiera, sin costo'],
+              ] as const).map(([valor, texto]) => (
+                <label key={valor} style={{ display: 'flex', alignItems: 'center', gap: '8px', minHeight: '40px', fontSize: '14px', fontWeight: 600 }}>
+                  <input type="radio" name="regalo-tamano" checked={regaloTam === valor} onChange={() => setRegaloTam(valor)} />
+                  {texto}
+                </label>
+              ))}
+              {regaloTam === 'FIJO' && (
+                <select aria-label="Presentación del regalo" value={regaloTamValor} onChange={(e) => setRegaloTamValor(e.target.value)} style={input}>
+                  <option value="">Elige la presentación</option>
+                  {presentacionesRegalo.map(([id, nombreT]) => <option key={id} value={id}>{nombreT}</option>)}
+                </select>
+              )}
             </div>
             <label style={{ ...campo, maxWidth: '200px' }}>
               Unidades que se regalan
