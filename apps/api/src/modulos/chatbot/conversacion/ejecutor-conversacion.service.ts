@@ -1424,6 +1424,11 @@ export class EjecutorConversacionService {
       nombreCliente: nombreMostrar,
       telefonoCliente,
       cartaUrlPublica,
+      // Invitar a pedir por la carta virtual (salvo que el administrador lo apague con chatbot_empuje_carta_web = no)
+      empujarCartaWeb: await this.prisma.parametro
+        .findUnique({ where: { clave: 'chatbot_empuje_carta_web' } })
+        .then((p) => String(p?.valor ?? '').replace(/"/g, '').toLowerCase() !== 'no')
+        .catch(() => true),
       vistaPreviaPedido,
       datosLocal,
       datosLocalPublicos,

@@ -52,7 +52,7 @@ export const TEXTOS_IA = {
    * Texto extraído fielmente del prototipo oficial Chatbot.dc.html.
    */
   invitacionPreguntar: (): string => {
-    return '¡Hola! Soy Capri 🥰 Cuéntame tu consulta y te ayudo con todo gusto ✨';
+    return '¡Hola! Soy Capri 🥰, la asistente virtual de Caprichos. Cuéntame tu consulta y te ayudo con todo gusto ✨';
   },
 
   /**

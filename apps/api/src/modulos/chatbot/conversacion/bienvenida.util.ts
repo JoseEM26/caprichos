@@ -97,6 +97,14 @@ export function ajustesPromos(textos: Record<string, string> | null | undefined)
   };
 }
 
+/**
+ * Todo saludo dice que Capri es una asistente VIRTUAL (clientes de edad la tomaban por una persona). Vale también
+ * para el texto antiguo guardado en la configuración («la asistente de Caprichos»).
+ */
+export function conPresentacionVirtual(texto: string): string {
+  return /asistente virtual/i.test(texto) ? texto : texto.replace(/\b(la|el) asistente\b/i, '$1 asistente virtual');
+}
+
 /** Arma la bienvenida completa (≤ 1024 caracteres: cuerpo de lista/botones de WhatsApp). */
 export function armarBienvenida(nombre: string | null | undefined, datos: DatosBienvenidaLocal | null | undefined, op: OpcionesBienvenida = {}): string {
   const t = (k: keyof typeof TEXTOS_BOT_DEFECTO) => textoBot(op.textos, k);
@@ -106,13 +114,13 @@ export function armarBienvenida(nombre: string | null | undefined, datos: DatosB
   const base = { nombre: nombreParaSaludo(nombre), local, link_carta: link, puntos: '5', puntos_aclaracion: ' (en productos sin promo)' };
 
   if (datos?.pausaAltaDemanda) {
-    const saludo = interpolar(t('chatbot_texto_bienvenida'), { ...base, promociones: '' }).trim();
+    const saludo = conPresentacionVirtual(interpolar(t('chatbot_texto_bienvenida'), { ...base, promociones: '' }).trim());
     return `${saludo}\n\nPor el momento no estamos recibiendo pedidos (${datos.motivoPausa || 'alta demanda de pedidos'}). Un asesor te atiende por este chat.`.slice(0, LIMITE_CUERPO_TEXTO);
   }
 
   // Cerrado: dice la hora de apertura y NO invita a pedir (sin promociones ni «más descuento»)
   if (datos && datos.abierta === false) {
-    const saludo = interpolar(t('chatbot_texto_bienvenida'), { ...base, promociones: '' }).trim();
+    const saludo = conPresentacionVirtual(interpolar(t('chatbot_texto_bienvenida'), { ...base, promociones: '' }).trim());
     const apertura = datos.aperturaTexto ? `Abrimos ${datos.aperturaTexto}.` : datos.abre ? `Abrimos hoy a las ${datos.abre}.` : 'Abrimos en nuestro próximo horario regular.';
     const cerrado = interpolar(t('chatbot_texto_fuera_horario'), {
       ...base,
@@ -135,7 +143,7 @@ export function armarBienvenida(nombre: string | null | undefined, datos: DatosB
     const bloque = n > 0 ? `${interpolar(t('chatbot_texto_promos_encabezado'), base)}\n${lineas.slice(0, n).join('\n')}` : '';
     const plantilla = t('chatbot_texto_bienvenida');
     const lleva = plantilla.includes('{promociones}');
-    const saludo = interpolar(plantilla, { ...base, promociones: bloque }).trim();
+    const saludo = conPresentacionVirtual(interpolar(plantilla, { ...base, promociones: bloque }).trim());
     return [saludo, lleva ? '' : bloque, masDescuento, extra].filter(Boolean).join('\n\n');
   };
 

@@ -615,7 +615,7 @@ export const TEXTOS_BOT = {
   // ---------------------------------------------------------------------------
 
   preguntasCuerpo: (): string => {
-    return 'Hola, soy Capri. Dime tu consulta y te ayudo.';
+    return 'Hola, soy Capri, la asistente virtual de Caprichos. Dime tu consulta y te ayudo.';
   },
 
   faqLactosa: (opcionesLeche: { nombre: string; extra: number; disponible: boolean }[]): string => {
@@ -689,6 +689,17 @@ export const TEXTOS_BOT = {
   pedidoModalidad: (): string => {
     return 'Perfecto. ¿Cómo lo quieres?';
   },
+
+  /** Primera vez que pide: se invita a la carta virtual (puntos y atención más rápida); el chat queda como alternativa. */
+  pedirPorWebPrimera: (url: string, puntos: number): string =>
+    `Con gusto te tomo el pedido por aquí 😊 Pero si lo haces en nuestra *NUEVA CARTA VIRTUAL* 👉 ${url} 👈 te devolvemos el *${puntos}% de tu compra en puntos* para canjear cualquier día, en delivery o en el local ⭐ Tu pedido se suma solo a tu cuenta y te atendemos más rápido ⚡\n\nEntonces, ¿te gustaría que te espere en línea ☺️ mientras haces tu pedido por la web, para ponernos a trabajar enseguida? 💪`,
+
+  /** Segunda vez: más corto; ofrece también a una persona. */
+  pedirPorWebSegunda: (url: string, puntos: number): string =>
+    `Te cuento: por la carta virtual 👉 ${url} es más rápido, ves fotos y precios, y ganas el *${puntos}% en puntos* 🎁 ¿Seguro que prefieres pedir por aquí? Si quieres, también te paso con un asesor 💛`,
+
+  pedirPorWebEspero: (): string =>
+    '¡Perfecto! 🥰 Te espero por aquí. Cuando termines tu pedido en la web, escríbeme si necesitas algo más 💪',
 
   pedidoPedirUbicacion: (): string => {
     return '¿Dónde te lo llevamos? 📍 Envíanos tu ubicación actual: toca el clip 📎 > Ubicación > Enviar mi ubicación actual.';

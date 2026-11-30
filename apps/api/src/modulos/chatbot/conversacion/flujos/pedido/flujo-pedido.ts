@@ -94,6 +94,21 @@ const PALABRAS_PEDIDO = [
   'me regalas',
 ];
 
+/** Botones de la invitación a la carta virtual (primera y segunda vez). */
+const BOTONES_EMPUJE_WEB_1: BotonAccion[] = [
+  { id: 'ped_web_espero', titulo: 'Sí, te espero' },
+  { id: 'ped_aqui', titulo: 'Prefiero por aquí' },
+  BOTON_HABLAR_PERSONA,
+];
+const BOTONES_EMPUJE_WEB_2: BotonAccion[] = [
+  { id: 'ped_aqui', titulo: 'Sí, por aquí' },
+  { id: 'ped_web_espero', titulo: 'Voy a la web' },
+  BOTON_HABLAR_PERSONA,
+];
+/** Pasadas estas horas sin conversar, la invitación a la carta vuelve a empezar de cero. */
+const HORAS_EMPUJE_WEB = 6;
+const MAX_EMPUJES_WEB = 2;
+
 const PALABRAS_CANCELAR = [
   'cancelar',
   'cancela',
@@ -420,6 +435,15 @@ export class FlujoPedidoSubFlujo implements SubFlujoConversacion {
       ...flujoPrevio,
     };
 
+    // El cliente va a pedir por la carta virtual: el bot espera, sin tomar el pedido
+    if (entrada.id === 'ped_web_espero') {
+      return {
+        nuevoEstado: 'MENU',
+        acciones: [{ tipo: 'enviarBotones', texto: TEXTOS_BOT.pedirPorWebEspero(), botones: [BOTON_VOLVER_MENU] }],
+        nuevoFlujo: { ...flujo, estado: 'MENU', empujeWebFrase: undefined },
+      };
+    }
+
     // 1. Manejo de cancelación en cualquier punto del flujo
     const esComandoCancelar =
       entrada.id === 'ped_cancelar' ||
@@ -520,6 +544,9 @@ export class FlujoPedidoSubFlujo implements SubFlujoConversacion {
     if (libre) {
       const bloqueo = this.bloqueoDeApertura(flujo, contexto);
       if (bloqueo) return bloqueo;
+      // Primero se invita a la carta virtual (hasta 2 veces); el pedido dicho en la frase espera
+      const empuje = this.empujarCartaWeb(flujo, contexto, entrada.textoOriginal || entrada.texto);
+      if (empuje) return empuje;
       return this.aplicarFrase(flujo, libre, contexto);
     }
 
@@ -577,6 +604,16 @@ export class FlujoPedidoSubFlujo implements SubFlujoConversacion {
             estado: 'MENU',
           },
         };
+      }
+
+      // 3.1.b Primero se invita a la carta virtual (hasta 2 veces): puntos y atención más rápida; el chat queda como alternativa
+      const empuje = this.empujarCartaWeb(flujo, contexto);
+      if (empuje) return empuje;
+      // Ya insistió en pedir por aquí tras dos invitaciones: si había dicho su pedido en una frase, se arma ahora
+      if (flujo.empujeWebFrase) {
+        const fraseEntrada: EntradaNormalizada = { tipo: 'texto', texto: normalizarTexto(flujo.empujeWebFrase), textoOriginal: flujo.empujeWebFrase };
+        const libre = this.fraseDePedido(flujo, fraseEntrada, contexto);
+        if (libre) return this.aplicarFrase({ ...flujo, empujeWebFrase: undefined }, libre, contexto);
       }
 
       // 3.2. Iniciar carrito limpio y pedir modalidad
@@ -701,6 +738,31 @@ export class FlujoPedidoSubFlujo implements SubFlujoConversacion {
     // «frappés», «los postres»: nombra una categoría, no un producto; se muestra la categoría
     if (!libre.lineas.length && libre.ambiguos.length && (contexto.categoriasCarta || []).some((c: any) => categoriaCoincide(c.nombre, entrada.texto))) return null;
     return libre;
+  }
+
+  /**
+   * Invita a pedir por la carta virtual (puntos y atención más rápida) hasta 2 veces; a la tercera, o si hay una persona
+   * atendiendo o no hay link, devuelve null y el pedido sigue por el chat como siempre.
+   */
+  private empujarCartaWeb(flujo: FlujoConversacion, contexto: ContextoConversacion, frase?: string): ResultadoTransicion | null {
+    const url = String(contexto.cartaUrlPublica ?? '').trim();
+    if (!contexto.empujarCartaWeb || !url || contexto.modoAsistido || contexto.chatTomado || String(flujo.estado) === 'ATENCION_PERSONA') return null;
+    const vigente = !!flujo.empujeWebTs && Date.now() - flujo.empujeWebTs < HORAS_EMPUJE_WEB * 3600_000;
+    const hechos = vigente ? Number(flujo.empujeWeb ?? 0) : 0;
+    if (hechos >= MAX_EMPUJES_WEB) return null;
+    const puntos = contexto.puntos?.porcentaje ?? 5;
+    const segunda = hechos >= 1;
+    return {
+      nuevoEstado: 'MENU',
+      acciones: [
+        {
+          tipo: 'enviarBotones',
+          texto: segunda ? TEXTOS_BOT.pedirPorWebSegunda(url, puntos) : TEXTOS_BOT.pedirPorWebPrimera(url, puntos),
+          botones: segunda ? BOTONES_EMPUJE_WEB_2 : BOTONES_EMPUJE_WEB_1,
+        },
+      ],
+      nuevoFlujo: { ...flujo, estado: 'MENU', empujeWeb: hechos + 1, empujeWebTs: Date.now(), ...(frase ? { empujeWebFrase: frase } : {}) },
+    };
   }
 
   /** Pausa por alta demanda o local cerrado sin programación: no se arma el pedido. */

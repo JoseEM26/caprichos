@@ -295,6 +295,11 @@ export interface FlujoConversacion {
   duda_ia?: {
     historial?: any[];
   } | null;
+  /** Cuántas veces el bot ya invitó a pedir por la carta virtual (máx. 2) y cuándo; se reinicia a las 6 horas. */
+  empujeWeb?: number;
+  empujeWebTs?: number;
+  /** Pedido dicho en una frase que quedó esperando mientras se invitaba a la carta web. */
+  empujeWebFrase?: string;
   [key: string]: any;
 }
 
@@ -350,6 +355,8 @@ export interface ContextoConversacion {
   /** RUC guardado en la cuenta del celular que escribe (solo en el paso de la factura). El bot lo ofrece, no lo exige. */
   facturaGuardada?: { ruc: string; razonSocial: string | null } | null;
   cartaUrlPublica?: string;
+  /** Encendido: ante «quiero pedir» el bot invita primero (hasta 2 veces) a la carta virtual. Parámetro chatbot_empuje_carta_web (por defecto sí). */
+  empujarCartaWeb?: boolean;
   datosLocal?: DatosHorarioLocal;
   datosLocalPublicos?: any;
   /** Local cerrado con «pedidos programados fuera de horario» encendido: el bot solo atiende para programar un pedido (llevar o delivery). */

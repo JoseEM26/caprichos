@@ -290,7 +290,7 @@ describe('Máquina de Estados del Bot Conversacional (transicionarEstado)', () =
       expect(resultado.nuevoEstado).toBe('PREGUNTAS');
       expect(resultado.acciones[0].tipo).toBe('enviarLista');
       if (resultado.acciones[0].tipo === 'enviarLista') {
-        expect(resultado.acciones[0].texto).toContain('Hola, soy Capri. Dime tu consulta y te ayudo.');
+        expect(resultado.acciones[0].texto).toContain('Hola, soy Capri, la asistente virtual de Caprichos. Dime tu consulta y te ayudo.');
         expect(resultado.acciones[0].botonTexto).toBe('Ver preguntas');
         expect(resultado.acciones[0].filas).toEqual(FILAS_PREGUNTAS_FRECUENTES);
       }

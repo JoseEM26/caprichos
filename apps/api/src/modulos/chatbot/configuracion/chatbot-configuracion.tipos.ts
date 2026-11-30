@@ -24,7 +24,7 @@ export const LIMITE_CUERPO_TEXTO = 1024;
  * Conservan los emojis oficiales del mockup para WhatsApp.
  */
 export const TEXTOS_BOT_DEFECTO = {
-  chatbot_texto_bienvenida: '¡Hola {nombre}! 🥰☕ Soy Capri, la asistente de {local}.\n¡Qué alegría tenerte por aquí! ✨ ¿En qué te ayudo hoy? 🍩',
+  chatbot_texto_bienvenida: '¡Hola {nombre}! 🥰☕ Soy Capri, la asistente virtual de {local}.\n¡Qué alegría tenerte por aquí! ✨ ¿En qué te ayudo hoy? 🍩',
 
   chatbot_texto_promos_encabezado: '🔥 Hoy tenemos:',
 

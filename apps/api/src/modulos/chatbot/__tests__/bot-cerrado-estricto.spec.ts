@@ -59,7 +59,7 @@ describe.each(['EVOLUTION', 'META'] as const)('bot cerrado estricto (%s): conver
     expect(await hablar('Hola')).toBe(true);
     expect(enviados).toHaveLength(1);
     expect(enviados[0].carga.textoLibre).toBe(
-      '¡Hola! 🥰☕ Soy Capri, la asistente de Caprichos.\n¡Qué alegría tenerte por aquí! ✨ ¿En qué te ayudo hoy? 🍩\n\nAhora estamos cerrados. Abrimos hoy a las 14:00. No tomamos pedidos fuera de horario; escríbenos cuando abramos.',
+      '¡Hola! 🥰☕ Soy Capri, la asistente virtual de Caprichos.\n¡Qué alegría tenerte por aquí! ✨ ¿En qué te ayudo hoy? 🍩\n\nAhora estamos cerrados. Abrimos hoy a las 14:00. No tomamos pedidos fuera de horario; escríbenos cuando abramos.',
     );
 
     jest.setSystemTime(new Date('2026-11-16T17:22:00Z')); // 12:22
