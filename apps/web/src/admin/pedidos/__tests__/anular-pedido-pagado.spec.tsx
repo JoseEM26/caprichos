@@ -27,6 +27,15 @@ describe('Anular un pedido pagado: elegir qué pasa con el dinero', () => {
     expect(screen.getByRole('button', { name: /Confirmar anulación/i })).toBeDisabled();
   });
 
+  it('pedido todo cortesía (total 0, «Pagado» sin cobro): sin pregunta de dinero y se anula directo', async () => {
+    const cambiar = vi.spyOn(pedidosApi, 'cambiarEstado').mockResolvedValue({} as any);
+    abrir(pedido({ total: 0, estado: 'COLA', modalidad: 'RECOGER' }));
+    expect(screen.queryByText('¿Qué pasa con el dinero?')).toBeNull();
+    expect(screen.getByRole('button', { name: /Confirmar anulación/i })).not.toBeDisabled();
+    confirmar();
+    await waitFor(() => expect(cambiar).toHaveBeenCalledWith('10', 'ANULADO', 'Cliente no recibió'));
+  });
+
   it('no pagado: sin pregunta y se anula como siempre', async () => {
     const cambiar = vi.spyOn(pedidosApi, 'cambiarEstado').mockResolvedValue({} as any);
     abrir(pedido({ pago_estado: 'PENDIENTE' }));

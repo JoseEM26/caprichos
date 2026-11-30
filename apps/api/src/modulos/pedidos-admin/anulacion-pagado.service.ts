@@ -37,7 +37,7 @@ export class AnulacionPagadoService {
   ) {}
 
   /** ¿Hay dinero recibido? Cobro vigente en dinero (el crédito del personal no cuenta) o pago PAGADO/COORDINADO. */
-  async estaPagado(pedido: { id: bigint; pago_estado?: string | null; pago_metodo?: string | null }): Promise<boolean> {
+  async estaPagado(pedido: { id: bigint; pago_estado?: string | null; pago_metodo?: string | null; total?: unknown }): Promise<boolean> {
     const cobros = await this.prisma.cobro.findMany({ where: { pedido_id: pedido.id, anulado_en: null }, select: { credito_personal: true } });
     if (cobros.length > 0) return cobros.some((c) => !c.credito_personal);
     // Pedido del personal a crédito sin saldar: nace PAGADO pero no entró dinero; no hay nada que devolver
@@ -45,6 +45,8 @@ export class AnulacionPagadoService {
       const consumo = await this.prisma.consumoPersonal.findUnique({ where: { pedido_id: pedido.id }, select: { pagado_en: true } });
       if (consumo && !consumo.pagado_en) return false;
     }
+    // Todo cortesía (total S/ 0): nace PAGADO sin cobro porque no hay nada que cobrar, y no hay dinero que devolver
+    if (pedido.total != null && Number(pedido.total) <= 0) return false;
     return PAGOS_CON_DINERO.includes(String(pedido.pago_estado));
   }
 

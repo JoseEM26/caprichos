@@ -70,6 +70,14 @@ describe('Anular un pedido pagado: qué pasa con el dinero', () => {
     expect(await service.estaPagado({ id: 1n, pago_estado: 'PENDIENTE' })).toBe(true);
   });
 
+  it('un pedido todo cortesía (total 0, PAGADO sin cobro) no cuenta como pagado: no hay dinero que devolver', async () => {
+    const { service, prisma } = montar();
+    prisma.cobro.findMany.mockResolvedValue([]);
+    expect(await service.estaPagado({ id: 1n, pago_estado: 'PAGADO', pago_metodo: 'EFECTIVO', total: 0 })).toBe(false);
+    // con total mayor a cero sigue contando como pagado
+    expect(await service.estaPagado({ id: 1n, pago_estado: 'PAGADO', pago_metodo: 'EFECTIVO', total: 30 })).toBe(true);
+  });
+
   it('devolver en efectivo un cobro de la caja abierta: devolución + cobro anulado; el efectivo del cobro ya sale del arqueo (sin egreso doble)', async () => {
     const { service, prisma, cobros, egreso, auditoria } = montar({ cobro: cobroEfectivo() });
     const r = await service.resolver(pedidoBase(), { estado: 'ANULADO', destinoDinero: 'DEVOLVER', devolucionMedio: 'EFECTIVO', devolucionMonto: 40 } as any, 'Cliente no recibió', admin);

@@ -74,8 +74,9 @@ export function ModalAnular({
   const [medioDev, setMedioDev] = useState<string>('');
   const [montoDev, setMontoDev] = useState<string>(pedido?.total != null ? String(pedido.total) : '');
   const [codigoDev, setCodigoDev] = useState<string>('');
+  // Un pedido todo cortesía (total S/ 0) nace «Pagado» pero no recibió dinero: no hay nada que devolver
   const pagadoConocido =
-    !esCobro && !!pedido && (!!pedido.cobro_vigente_id || ['PAGADO', 'COORDINADO'].includes(String(pedido.pago_estado || '').toUpperCase()));
+    !esCobro && !!pedido && (!!pedido.cobro_vigente_id || (['PAGADO', 'COORDINADO'].includes(String(pedido.pago_estado || '').toUpperCase()) && !(pedido.total != null && Number(pedido.total) <= 0)));
   const mostrarDinero = !esCobro && (pagadoConocido || pideDinero);
   const puedeReprogramar = !pedido || String(pedido.modalidad || '').toUpperCase() === 'DELIVERY';
   // Pago aprobado por Culqi: «Devolver por Culqi» es la primera opción y la recomendada (el cajero puede elegir otro medio)
