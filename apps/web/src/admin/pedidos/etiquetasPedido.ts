@@ -210,6 +210,8 @@ export function armarEtiquetas(pedido: Pedido): ResumenEtiquetas {
         tamano: l.tamano || null,
         opciones,
         nota: l.nota || null,
+        // Parte de un combo: el sticker real lleva «COMBO: NOMBRE» (el de la línea madre)
+        combo: l.linea_combo_id != null ? (lineas.find((m) => String(m.id) === String(l.linea_combo_id))?.nombre?.trim() || null) : null,
       };
     });
 

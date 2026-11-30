@@ -271,6 +271,8 @@ export function maquetarArea(d: EtiquetaAreaDatos, f: FormatoMaqueta = {}): Maqu
     const opts = d.esCompacta
       ? [[l.tamano, ...(l.opciones || [])].filter(Boolean).join(', ')].filter(Boolean)
       : ([l.tamano, ...(l.opciones || []).map((o) => `• ${o}`)].filter(Boolean) as string[]);
+    // Parte de un combo: primera línea bajo el nombre, para que despacho sepa a qué combo pertenece
+    if (l.combo?.trim()) lineas(`COMBO: ${l.combo.trim().toUpperCase()}`, C.w - 8, '2', 1).forEach((t) => b.push({ t, f: '2', dx: 8 }));
     for (const o of opts) lineas(o, C.w - 8, '2', 2).forEach((t) => b.push({ t, f: '2', dx: 8 }));
     return b;
   });

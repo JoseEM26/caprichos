@@ -297,6 +297,8 @@ export interface EtiquetaAreaLinea {
   tamano?: string | null;
   opciones: string[];
   nota?: string | null;
+  /** Combo del que es parte la línea («CAPRIKIDS»): sale en el sticker para que despacho no se equivoque. */
+  combo?: string | null;
 }
 
 export interface EtiquetaAreaDatos {

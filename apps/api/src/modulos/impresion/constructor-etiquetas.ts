@@ -17,7 +17,7 @@ import {
   plusCodeParaMostrar,
   calcularPagoPedido,
 } from '@caprichos/compartido';
-import { lineasDeCuenta, notaDeLinea } from '../pedidos/lineas-combo.util';
+import { lineasDeCuenta, nombreComboDeLinea, notaDeLinea } from '../pedidos/lineas-combo.util';
 
 export const CRITERIO_BEBIDA_AREAS = ['BARRA', 'BEBIDAS', 'CAFETERIA', 'BAR'];
 export const CRITERIO_BEBIDA_CATEGORIAS = [
@@ -237,6 +237,7 @@ export function construirEtiquetasArea(pedido: any): EtiquetaAreaDatos[] {
         tamano: l.tamano || null,
         opciones,
         nota: notaDeLinea(l, lineas) || null,
+        combo: nombreComboDeLinea(l, lineas),
       };
     });
 

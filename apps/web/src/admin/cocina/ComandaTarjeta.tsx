@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { textoSabores } from './cocinaTipos';
 import type { ColorComanda, Comanda, LineaComanda } from './cocinaTipos';
+import { COLOR_COMBO, InsigniaCombo, comboDeLinea } from './InsigniaCombo';
 import { colorPorMinutos } from './tiempoEnVivo';
 import { NumeroDia, TiempoEspera } from './TiempoEspera';
 import { InsigniaMesa } from './InsigniaMesa';
@@ -268,6 +269,7 @@ function LineaFila({
         gap: '8px',
         alignItems: 'flex-start',
         opacity: atenuada || todoDespachado ? 0.6 : 1,
+        ...(comboDeLinea(it) ? { borderLeft: `5px solid ${COLOR_COMBO.borde}`, paddingLeft: '6px' } : {}),
         ...(it.paraLlevar ? { background: '#FFF1E6', borderLeft: '4px solid #E67929', borderRadius: '6px', padding: '2px 6px' } : {}),
       }}
     >
@@ -307,6 +309,11 @@ function LineaFila({
         >
           {it.nombre}
         </span>
+        {comboDeLinea(it) && (
+          <div>
+            <InsigniaCombo nombre={comboDeLinea(it)!} />
+          </div>
+        )}
         {it.cantidad > 1 && !todoDespachado && (
           <span
             data-testid="unidades-linea"

@@ -27,7 +27,7 @@ import {
 } from './cocina.util';
 import { motivoResaltado, resaltadoDeLineas, type Resaltado } from './opcion-menos-pedida';
 import { asignarNumeroDia } from './numero-dia';
-import { notaDeLinea } from '../pedidos/lineas-combo.util';
+import { nombreComboDeLinea, notaDeLinea, notaSinCombo } from '../pedidos/lineas-combo.util';
 import { mesaDePedido } from './mesa-comanda.util';
 import { ConsumoRecetaService } from '../almacen';
 
@@ -69,7 +69,7 @@ export function lineasDeArea(lineas: any[], areaId: bigint, resaltado?: Resaltad
   return lineas
     .filter((l) => (l.area_id ?? l.producto?.categoria?.area_id) === areaId)
     .map((l) => {
-      const comboNombre = extraerNombreCombo(l);
+      const comboNombre = nombreComboDeLinea(l, lineas) ?? extraerNombreCombo(l);
       return {
         id: l.id.toString(),
         nombre: l.nombre,
@@ -86,7 +86,7 @@ export function lineasDeArea(lineas: any[], areaId: bigint, resaltado?: Resaltad
           return { ...o, pocoPedida: motivo !== null, ...(motivo ? { motivoResaltado: motivo } : {}) };
         }),
         personas: l.nombres_persona ?? [],
-        nota: notaDeLinea(l, lineas),
+        nota: l.linea_combo_id != null ? notaSinCombo(notaDeLinea(l, lineas)) : notaDeLinea(l, lineas),
         paraLlevar: l.para_llevar === true,
       };
     });
@@ -1405,10 +1405,10 @@ export class ComandasService {
           tamano: l.tamano ?? null,
           sabor: l.sabor ?? distribucionSabores(l),
           sabores: (l.sabores ?? []).map((s: any) => ({ nombre: s.sabor_nombre, cantidad: s.cantidad })),
-          combo: extraerNombreCombo(l),
+          combo: nombreComboDeLinea(l, p.lineas) ?? extraerNombreCombo(l),
           opciones: extraerOpciones(l),
           personas: l.nombres_persona ?? [],
-          nota: notaDeLinea(l, p.lineas),
+          nota: l.linea_combo_id != null ? notaSinCombo(notaDeLinea(l, p.lineas)) : notaDeLinea(l, p.lineas),
           paraLlevar: l.para_llevar === true,
         }));
 

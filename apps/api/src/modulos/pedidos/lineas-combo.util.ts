@@ -15,6 +15,28 @@ export function lineasParaComprobante<T>(lineas: T[]): T[] {
 }
 
 /**
+ * Nombre del combo al que pertenece una línea (cocina, despacho y etiquetas): el de su línea madre
+ * («CAPRIKIDS»), o el de la nota «Combo: …» si la madre no viene. Null si la línea no es parte de un combo.
+ */
+export function nombreComboDeLinea(
+  l: { linea_combo_id?: unknown; nota?: string | null },
+  todas: Array<{ id?: unknown; nombre?: string | null }>,
+): string | null {
+  if (l.linea_combo_id == null) return null;
+  const madre = todas.find((m) => m.id != null && String(m.id) === String(l.linea_combo_id));
+  const nombre = (madre?.nombre ?? '').trim();
+  if (nombre) return nombre;
+  const deNota = (l.nota ?? '').split(' · ').map((t) => t.trim()).find((t) => /^combo:/i.test(t));
+  return deNota ? deNota.replace(/^combo:\s*/i, '').trim() || null : null;
+}
+
+/** La nota sin el trozo «Combo: …» (el combo ya sale en su propia insignia). */
+export function notaSinCombo(nota: string | null | undefined): string | null {
+  const t = (nota ?? '').split(' · ').map((x) => x.trim()).filter((x) => x && !/^combo:/i.test(x)).join(' · ');
+  return t || null;
+}
+
+/**
  * Nota que debe ver quien prepara una línea. La nota que escribe el cliente va en la línea MADRE del combo
  * (sin área: cocina solo ve las hijas), así que cada parte hereda los trozos de la nota de su madre que no trae ya.
  */

@@ -30,6 +30,18 @@ describe('maqueta de etiquetas', () => {
   });
 });
 
+describe('sticker de área: partes de combo', () => {
+  it('la línea de un combo imprime «COMBO: NOMBRE»; la suelta, no', () => {
+    const d: EtiquetaAreaDatos = { ...area, nota: null, lineas: [
+      { cantidad: 1, nombre: 'Hamburguesa', tamano: null, opciones: [], combo: 'Caprikids' },
+      { cantidad: 1, nombre: 'Café', tamano: null, opciones: [] },
+    ] };
+    const textos = (maquetarArea(d).primitivas as Primitiva[]).filter((p) => p.t === 'texto').map((p) => (p as { texto: string }).texto);
+    expect(textos).toContain('COMBO: CAPRIKIDS');
+    expect(textos.filter((t) => t.startsWith('COMBO:'))).toHaveLength(1);
+  });
+});
+
 describe('lineasTicketPago', () => {
   const t: TicketPagoDatos = {
     local: { nombre: 'Caprichos', ruc: '2012345' }, codigo: 'CP-1', fecha: '30/10/2026', hora: '10:15', who: 'Jose', modalidad: 'MESA',
