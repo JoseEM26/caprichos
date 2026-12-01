@@ -1,6 +1,6 @@
 jest.mock('../../comun/socket/eventos.gateway', () => ({ EventosGateway: class {} }));
 
-import { armarSalonVivo, EntradaSalonVivo, PedidoDia } from './salon-vivo.util';
+import { armarSalonVivo, EntradaSalonVivo, esBebida, PedidoDia, personasDeMesa, tipoProducto } from './salon-vivo.util';
 import { SalonVivoService } from './salon-vivo.service';
 import { MATRIZ } from '../acceso/permisos';
 
@@ -30,6 +30,9 @@ const ped = (id: number, extra: Partial<PedidoDia> = {}): PedidoDia => ({
   creado_en: hace(12), pasa_cocina_en: hace(10), listo_en: null, entregado_mesa_en: null, entregado_en: null, cobro_mozo_en: null,
   despachado_en: null, espera_personas: null, mesas: [], comandas: [], lineas: [{ nombre: 'Capuccino', cantidad: 2 }], ...extra,
 });
+
+/** findMany de pedidos que contesta con las filas solo a la consulta del día (no a la de lista de espera) */
+const soloDia = (filas: unknown[]) => jest.fn(async (a: any) => (a.where.creado_en ? filas : []));
 
 const entrada = (pedidos: PedidoDia[], reservas: EntradaSalonVivo['reservas'] = []): EntradaSalonVivo => ({ ahora, pisos, pedidos, reservas, cajaAbierta: true });
 
@@ -121,16 +124,105 @@ describe('armarSalonVivo', () => {
   });
 });
 
-describe('bebidas del pedido', () => {
-  it('cuenta las unidades de la categoría Bebidas en la mesa y en el pedido', () => {
+const L = (nombre: string, categoria: string | null, extra: Record<string, unknown> = {}) => ({
+  nombre, cantidad: 1, producto: categoria ? { categoria: { nombre: categoria } } : null, ...extra,
+});
+const mesa1 = [{ mesaId: 1n, nombre: 'Mesa 1', abierta: true }];
+
+describe('tipoProducto', () => {
+  it('clasifica por categoría real de producción, luego por producto y luego por área', () => {
+    expect(tipoProducto('Frappé Oreo', 'FRAPPES', 'Bebidas')).toBe('FRAPPE');
+    expect(tipoProducto('Limonada', 'ICED', null)).toBe('ICED');
+    expect(tipoProducto('Fresa', 'FROZEN', null)).toBe('FROZEN');
+    expect(tipoProducto('Capuccino', 'CALIENTES', null)).toBe('CALIENTE');
+    expect(tipoProducto('Waffle clásico', 'WAFFLES', null)).toBe('WAFFLE');
+    expect(tipoProducto('Sándwich de pollo', 'SALADOS', null)).toBe('SALADO');
+    expect(tipoProducto('Torta de chocolate', 'POSTRES', null)).toBe('POSTRE');
+    expect(tipoProducto('Dúo Frappé + Waffle', 'COMBOS', 'Bebidas')).toBe('COMBO');
+    expect(tipoProducto('Panqueque de fresa', 'POSTRES', null)).toBe('POSTRE'); // manda la categoría
+    expect(tipoProducto('Panqueque de fresa', null, null)).toBe('PANQUEQUE');
+    expect(tipoProducto('Dona de azúcar', null, null)).toBe('DONA');
+    expect(tipoProducto('Croissant', null, null)).toBe('SALADO');
+    expect(tipoProducto('Café americano', null, null)).toBe('CALIENTE');
+    expect(tipoProducto('Cosa rara', null, 'Bebidas')).toBe('BEBIDA');
+    expect(tipoProducto('Cosa rara', null, null)).toBe('OTRO');
+    expect(esBebida('FRAPPE')).toBe(true);
+    expect(esBebida('WAFFLE')).toBe(false);
+  });
+});
+
+describe('bebidas, líneas y personas del pedido', () => {
+  it('4 frappés (categoría FRAPPES) en mesa de 4: bebidas 4 y personas 4 sin reserva, por los nombres «Para»', () => {
+    const lineas = ['Ana Ruiz', 'Beto', 'Carla', 'Dani'].map((n) => L('Frappé Oreo', 'FRAPPES', { nombres_persona: [n], area: { nombre: 'Bebidas' }, tamano: 'Grande', opciones: [{ nombre: 'Leche de almendra', grupo: 'Leche' }] }));
+    const r = armarSalonVivo(entrada([ped(80, { lineas, mesas: mesa1 })]));
+    const m = r.mesas[0].pedido!;
+    expect(m.bebidas).toBe(4);
+    expect(m.personas).toBe(4);
+    expect(m.lineas![0]).toMatchObject({ tipo: 'FRAPPE', area: 'Bebidas', tamano: 'Grande', opciones: ['Leche de almendra'], para: ['Ana'], listas: 0, despachadas: 0 });
+    expect(r.cocina[0].bebidas).toBe(4);
+    expect(r.cocina[0].lineas).toHaveLength(4);
+    expect(r.conteos.personas).toBe(4);
+  });
+
+  it('waffles, panqueque, combo y postres no cuentan como bebida; opciones tope 3 y «Para» sin duplicados', () => {
     const lineas = [
-      { nombre: 'Capuccino', cantidad: 2, producto: { categoria: { nombre: 'Bebidas calientes' } } },
-      { nombre: 'Frappé', cantidad: 1, producto: { categoria: { nombre: 'Bebidas' } } },
-      { nombre: 'Dona', cantidad: 4, producto: { categoria: { nombre: 'Donas' } } },
+      L('Waffle', 'WAFFLES'), L('Panqueque', null), L('Dúo', 'COMBOS'), L('Torta', 'POSTRES'),
+      L('Iced té', 'ICED', { cantidad: 2, nombres_persona: ['Ana', 'Ana López'], opciones: ['a', 'b', 'c', 'd'] }),
+      L('Latte', 'CALIENTES'), L('Raro', null, { area: { nombre: 'Bebidas' } }),
     ];
-    const r = armarSalonVivo(entrada([ped(80, { lineas, mesas: [{ mesaId: 1n, nombre: 'Mesa 1', abierta: true }] })]));
-    expect(r.mesas[0].pedido?.bebidas).toBe(3);
-    expect(r.cocina[0].bebidas).toBe(3);
+    const r = armarSalonVivo(entrada([ped(81, { lineas, mesas: mesa1 })]));
+    expect(r.mesas[0].pedido!.lineas!.map((l) => l.tipo)).toEqual(['WAFFLE', 'PANQUEQUE', 'COMBO', 'POSTRE', 'ICED', 'CALIENTE', 'BEBIDA']);
+    expect(r.mesas[0].pedido!.bebidas).toBe(2 + 1 + 1);
+    expect(r.mesas[0].pedido!.lineas![4]).toMatchObject({ para: ['Ana'], opciones: ['a', 'b', 'c'] });
+    expect(r.mesas[0].pedido!.personas).toBe(1);
+  });
+
+  it('conteos.personas usa la misma regla: reserva > nombres Para > bebidas > 2, acotado a las sillas', () => {
+    const r = armarSalonVivo(entrada([
+      ped(82, { lineas: [L('Frappé', 'FRAPPES', { cantidad: 3 })], mesas: mesa1 }), // sin Para: 3 bebidas
+      ped(83, { lineas: [L('Waffle', 'WAFFLES')], mesas: [{ mesaId: 2n, nombre: 'Mesa 2', abierta: true }] }), // sin bebidas: 2 (mesa de 2)
+      ped(84, { lineas: [L('Frappé', 'FRAPPES', { cantidad: 9 })], mesas: [{ mesaId: 3n, nombre: 'Mesa 3', abierta: true }] }), // tope 4 sillas
+    ]));
+    expect(r.mesas.map((m) => m.pedido?.personas)).toEqual([null, null, null, undefined]);
+    expect(r.conteos.personas).toBe(3 + 2 + 4);
+    expect(personasDeMesa({ reservaPersonas: 5, lineas: [], asientos: 4 })).toBe(4);
+    expect(personasDeMesa({ esperaPersonas: 2, lineas: [], asientos: 4 })).toBe(2);
+  });
+
+  it('en reparto trae repartidor, ETA y minutos en ruta; sin datos, null', () => {
+    const r = armarSalonVivo(entrada([
+      ped(90, { modalidad: 'DELIVERY', estado: 'EN_CAMINO', despachado_en: hace(7), repartidor: 'Luis', eta_min: 15, eta_max: 25 }),
+      ped(91, { modalidad: 'DELIVERY', estado: 'EN_CAMINO' }),
+    ]));
+    expect(r.enReparto[0]).toMatchObject({ repartidor: 'Luis', etaMin: 25, minutosEnRuta: 7 });
+    expect(r.enReparto[1]).toMatchObject({ repartidor: null, etaMin: null, minutosEnRuta: null });
+  });
+});
+
+describe('espera y personal (servicio)', () => {
+  it('arma la lista de espera con nombre de pila y el personal presente con un solo viaje por tabla', async () => {
+    const prisma: any = {
+      piso: { findMany: jest.fn().mockResolvedValue([]) },
+      pedido: { findMany: jest.fn(async (a: any) => (a.where.creado_en ? [] : [{ cliente_nombre: 'Rosa Quispe', espera_personas: 3, espera_mesa_desde: hace(9) }, { cliente_nombre: null, espera_personas: null, espera_mesa_desde: hace(1) }])) },
+      reserva: { findMany: jest.fn().mockResolvedValue([]) },
+      caja: { findFirst: jest.fn().mockResolvedValue(null) },
+      asistenciaMarca: { findMany: jest.fn().mockResolvedValue([
+        { party_id: 1n, tipo: 'ENTRADA' }, { party_id: 2n, tipo: 'ENTRADA' }, { party_id: 2n, tipo: 'SALIDA' },
+        { party_id: 3n, tipo: 'ENTRADA' }, { party_id: 4n, tipo: 'ENTRADA' }, { party_id: 5n, tipo: 'ENTRADA' }, { party_id: 5n, tipo: 'SALIDA_ALMUERZO' },
+      ]) },
+      userAccount: { findMany: jest.fn().mockResolvedValue([
+        { party_id: 1n, rol: 'COCINA', rolesExtra: [], areasCocina: [{ area: { nombre: 'Salados' } }] },
+        { party_id: 3n, rol: 'ADMIN', rolesExtra: [{ rol: 'MOZO' }], areasCocina: [] },
+        { party_id: 4n, rol: 'ADMIN', rolesExtra: [], areasCocina: [] },
+      ]) },
+      person: { findMany: jest.fn().mockResolvedValue([{ party_id: 1n, nombres: 'Pedro Pablo', avatar_url: null, avatar_config: null }, { party_id: 3n, nombres: 'Mía', avatar_url: null, avatar_config: null }, { party_id: 4n, nombres: 'Jefe', avatar_url: null, avatar_config: null }]) },
+    };
+    const r = await new SalonVivoService(prisma).obtener(ahora);
+    expect(r.espera).toEqual([{ nombre: 'Rosa', personas: 3, minutos: 9 }, { nombre: null, personas: 1, minutos: 1 }]);
+    expect(r.personal).toEqual([{ nombre: 'Pedro', rol: 'COCINERO', area: 'Salados' }, { nombre: 'Mía', rol: 'MOZO', area: null }]);
+    expect(prisma.userAccount.findMany.mock.calls[0][0].where.party_id.in).toEqual([1n, 3n, 4n]);
+    expect(prisma.person.findMany).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(r)).not.toMatch(/party_id|telefono|Quispe/i);
   });
 });
 
@@ -150,11 +242,11 @@ describe('avatar del cliente', () => {
   it('el servicio consulta Person una sola vez para todos los pedidos y no filtra otros datos', async () => {
     const prisma: any = {
       piso: { findMany: jest.fn().mockResolvedValue([]) },
-      pedido: { findMany: jest.fn().mockResolvedValue([
+      pedido: { findMany: soloDia([
         { ...ped(60, { party_id: 5n }), mesas: [] }, { ...ped(61, { party_id: 5n }), mesas: [] }, { ...ped(62, { party_id: 6n }), mesas: [] }, { ...ped(63), mesas: [] },
       ]) },
       reserva: { findMany: jest.fn().mockResolvedValue([]) },
-      caja: { findFirst: jest.fn().mockResolvedValue(null) },
+      caja: { findFirst: jest.fn().mockResolvedValue(null) }, asistenciaMarca: { findMany: jest.fn().mockResolvedValue([]) },
       person: { findMany: jest.fn().mockResolvedValue([
         { party_id: 5n, avatar_url: '/archivos/a5.png', avatar_config: { genero: 'hombre' } },
         { party_id: 6n, avatar_url: null, avatar_config: null },
@@ -164,7 +256,7 @@ describe('avatar del cliente', () => {
     expect(prisma.person.findMany).toHaveBeenCalledTimes(1);
     const q = prisma.person.findMany.mock.calls[0][0];
     expect(q.where.party_id.in).toEqual([5n, 6n]);
-    expect(Object.keys(q.select).sort()).toEqual(['avatar_config', 'avatar_url', 'party_id']);
+    expect(Object.keys(q.select).sort()).toEqual(['avatar_config', 'avatar_url', 'nombres', 'party_id']);
     expect(r.cocina.map((p) => p.avatar?.url ?? null)).toEqual(['/archivos/a5.png', '/archivos/a5.png', null, null]);
     expect(JSON.stringify(r)).not.toMatch(/party_id|telefono/i);
   });
@@ -172,9 +264,9 @@ describe('avatar del cliente', () => {
   it('un pedido sin party se une por el celular del pedido con la cuenta de ese celular, sin exponer el celular', async () => {
     const prisma: any = {
       piso: { findMany: jest.fn().mockResolvedValue([]) },
-      pedido: { findMany: jest.fn().mockResolvedValue([{ ...ped(70, { cliente_telefono: '987654321' }), mesas: [] }]) },
+      pedido: { findMany: soloDia([{ ...ped(70, { cliente_telefono: '987654321' }), mesas: [] }]) },
       reserva: { findMany: jest.fn().mockResolvedValue([]) },
-      caja: { findFirst: jest.fn().mockResolvedValue(null) },
+      caja: { findFirst: jest.fn().mockResolvedValue(null) }, asistenciaMarca: { findMany: jest.fn().mockResolvedValue([]) },
       customerAccount: { findMany: jest.fn().mockResolvedValue([{ telefono: '987654321', party_id: 9n }]) },
       person: { findMany: jest.fn().mockResolvedValue([{ party_id: 9n, avatar_url: '/archivos/a9.png', avatar_config: { genero: 'mujer' } }]) },
     };
@@ -187,8 +279,8 @@ describe('avatar del cliente', () => {
 
   it('sin pedidos con cliente no consulta Person', async () => {
     const prisma: any = {
-      piso: { findMany: jest.fn().mockResolvedValue([]) }, pedido: { findMany: jest.fn().mockResolvedValue([]) },
-      reserva: { findMany: jest.fn().mockResolvedValue([]) }, caja: { findFirst: jest.fn().mockResolvedValue(null) },
+      piso: { findMany: jest.fn().mockResolvedValue([]) }, pedido: { findMany: soloDia([]) },
+      reserva: { findMany: jest.fn().mockResolvedValue([]) }, caja: { findFirst: jest.fn().mockResolvedValue(null) }, asistenciaMarca: { findMany: jest.fn().mockResolvedValue([]) },
       person: { findMany: jest.fn() },
     };
     await new SalonVivoService(prisma).obtener(ahora);
@@ -200,9 +292,9 @@ describe('SalonVivoService', () => {
   it('lee de Prisma solo el día de Lima y entrega el plano activo', async () => {
     const prisma: any = {
       piso: { findMany: jest.fn().mockResolvedValue([{ id: 1n, nombre: 'Piso 1', cuadricula_ancho: 20, cuadricula_alto: 12, elementos: [{ id: 7n, tipo: 'MESA', nombre: 'Mesa 1', x: 1, y: 1, ancho: 2, alto: 2, numero: 1, asientos: 4, activo: true }] }]) },
-      pedido: { findMany: jest.fn().mockResolvedValue([]) },
+      pedido: { findMany: soloDia([]) },
       reserva: { findMany: jest.fn().mockResolvedValue([]) },
-      caja: { findFirst: jest.fn().mockResolvedValue(null) },
+      caja: { findFirst: jest.fn().mockResolvedValue(null) }, asistenciaMarca: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const r = await new SalonVivoService(prisma).obtener(ahora);
     expect(prisma.piso.findMany.mock.calls[0][0].where).toEqual({ activo: true });

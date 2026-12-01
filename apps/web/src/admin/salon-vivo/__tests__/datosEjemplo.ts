@@ -35,5 +35,7 @@ export const salonEjemplo = (): SalonVivo => ({
   enReparto: [pedido('CP-W904', { modalidad: 'DELIVERY', estado: 'EN_CAMINO', mesas: [], mesaIds: [] })],
   reservas: [{ hora: '21:00', nombre: 'Rosa', personas: 3, mesas: ['Mesa 2'] }],
   cargaCocina: [{ area: 'Bebidas', pendientes: 2 }],
+  espera: [{ nombre: 'Rosa', personas: 3, minutos: 6 }],
+  personal: [{ nombre: 'Luis', rol: 'MOZO', area: null }, { nombre: 'Ana', rol: 'COCINERO', area: 'Salados' }],
   conteos: { pedidosHoy: 9, entregadosHoy: 4, deliveryEntregadosHoy: 1, mesasOcupadas: 1, mesasTotal: 2, personas: 2, minutosCocinaPromedio: 11 },
 });

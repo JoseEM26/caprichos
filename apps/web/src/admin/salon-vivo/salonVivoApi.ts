@@ -30,6 +30,24 @@ export interface AvatarVivo {
   config: object | null;
 }
 
+export type TipoProducto =
+  | 'FRAPPE' | 'ICED' | 'FROZEN' | 'CALIENTE' | 'BEBIDA'
+  | 'WAFFLE' | 'PANQUEQUE' | 'DONA' | 'SALADO' | 'POSTRE' | 'COMBO' | 'OTRO';
+
+export interface LineaVivo {
+  nombre: string;
+  cantidad: number;
+  tipo: TipoProducto;
+  area: string | null;
+  tamano: string | null;
+  opciones: string[];
+  para: string[];
+  listas: number;
+  despachadas: number;
+}
+
+export const esBebida = (t: TipoProducto) => ['FRAPPE', 'ICED', 'FROZEN', 'CALIENTE', 'BEBIDA'].includes(t);
+
 export interface PedidoVivo {
   id: string;
   codigo: string;
@@ -42,8 +60,12 @@ export interface PedidoVivo {
   productos: number;
   bebidas?: number;
   items: string[];
+  lineas?: LineaVivo[];
   areas: Array<{ nombre: string; estado: 'PENDIENTE' | 'LISTA' }>;
   avatar?: AvatarVivo | null;
+  repartidor?: string | null;
+  etaMin?: number | null;
+  minutosEnRuta?: number | null;
 }
 
 export interface MesaVivo {
@@ -53,7 +75,7 @@ export interface MesaVivo {
   nombre: string;
   asientos: number;
   estado: EstadoMesaVivo;
-  pedido: { id?: string; codigo: string; personas: number | null; bebidas?: number; productos?: number; minutos: number; areasPendientes: string[]; avatar?: AvatarVivo | null } | null;
+  pedido: { id?: string; codigo: string; personas: number | null; bebidas?: number; productos?: number; minutos: number; areasPendientes: string[]; avatar?: AvatarVivo | null; lineas?: LineaVivo[] } | null;
   reserva: { hora: string; nombre: string; personas: number } | null;
 }
 
@@ -77,6 +99,9 @@ export interface SalonVivo {
     personas: number;
     minutosCocinaPromedio: number | null;
   };
+  espera?: Array<{ personas: number; minutos: number; nombre: string | null }>;
+  personal?: Array<{ nombre: string; rol: 'MOZO' | 'COCINERO' | 'REPARTIDOR' | 'CAJERO'; area: string | null }>;
+  camaraRemota?: 'general' | 'cocina' | 'salon' | 'capri' | null;
 }
 
 export const salonVivoApi = {
