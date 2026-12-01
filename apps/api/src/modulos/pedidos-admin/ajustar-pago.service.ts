@@ -152,6 +152,37 @@ export class AjustarPagoService {
         },
       });
 
+      // Crédito del personal sin saldar: si el trabajador paga con dinero real (cualquier medio del plan), el crédito queda
+      // saldado aquí; si no, el pedido figuraba PAGADO con Yape/efectivo y la planilla seguía descontándolo. Mismo criterio
+      // que «Pagar consumos» de Créditos: el efectivo entra a la caja abierta; Yape, Plin, tarjeta y transferencia no mueven caja.
+      let creditoSaldado = false;
+      const consumo = await tx.consumoPersonal.findUnique({ where: { pedido_id: pedidoId }, select: { id: true, pagado_en: true } });
+      if (consumo && !consumo.pagado_en) {
+        let movimientoId: bigint | null = null;
+        if (efectivo > 0) {
+          const cajaAbierta = await tx.caja.findFirst({ where: { estado: 'ABIERTA' }, select: { id: true } });
+          if (!cajaAbierta) {
+            throw new ConflictException({ codigo: 'CAJA_CERRADA', mensaje: 'Abre la caja para recibir el pago en efectivo del crédito del personal' });
+          }
+          const mov = await tx.movimientoCaja.create({
+            data: { caja_id: cajaAbierta.id, tipo: 'INGRESO', monto: new Prisma.Decimal(efectivo), motivo: `Pago de crédito del personal · ${p.codigo}`.slice(0, 250) },
+          });
+          movimientoId = mov.id;
+        }
+        await tx.consumoPersonal.update({
+          where: { id: consumo.id },
+          data: {
+            pagado_en: new Date(),
+            pagado_por: partyId,
+            pago_modo: 'CAJA',
+            pago_medio: planNuevo.length > 1 ? 'MIXTO' : planNuevo[0].medio,
+            pago_motivo: 'Pagó al cambiar el método de pago',
+            movimiento_caja_id: movimientoId,
+          },
+        });
+        creditoSaldado = true;
+      }
+
       // Cobro vigente completo en caja abierta: sus renglones pasan al plan nuevo (mismo cobro, caja y turno)
       let cobroActualizado = false;
       let cierre = false;
@@ -189,11 +220,11 @@ export class AjustarPagoService {
           pedido_id: pedidoId,
           estado_anterior: p.estado,
           estado_nuevo: p.estado,
-          motivo: `Pago modificado${desde === 'REPARTIDOR' ? ' por el repartidor' : ''}: ${textoPlanPago(planAntes)} → ${textoPlanPago(planNuevo)}${cierre ? ' (ajuste posterior al cierre)' : ''}${motivo ? ` · ${motivo}` : ''}`,
+          motivo: `Pago modificado${desde === 'REPARTIDOR' ? ' por el repartidor' : ''}: ${textoPlanPago(planAntes)} → ${textoPlanPago(planNuevo)}${cierre ? ' (ajuste posterior al cierre)' : ''}${creditoSaldado ? ' (crédito del personal saldado)' : ''}${motivo ? ` · ${motivo}` : ''}`,
           por_party_id: partyId,
         },
       });
-      return { p, planAntes, planNuevo, cobroActualizado, cierre, comprobanteEmitido, nombre, desde };
+      return { p, planAntes, planNuevo, cobroActualizado, cierre, comprobanteEmitido, nombre, desde, creditoSaldado };
     });
 
     await this.auditoria.registrar({

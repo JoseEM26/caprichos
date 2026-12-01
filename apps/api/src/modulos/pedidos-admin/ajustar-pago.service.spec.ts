@@ -37,6 +37,9 @@ describe('AjustarPagoService (cambiar o agregar medios de pago, siempre y sin ap
       cobroPago: { deleteMany: jest.fn(), createMany: jest.fn() },
       comprobante: { count: jest.fn().mockResolvedValue(0) },
       pedidoEstadoHistorial: { create: jest.fn() },
+      consumoPersonal: { findUnique: jest.fn().mockResolvedValue(null), update: jest.fn() },
+      caja: { findFirst: jest.fn().mockResolvedValue({ id: 5n }) },
+      movimientoCaja: { create: jest.fn().mockResolvedValue({ id: 77n }) },
     };
     prisma = {
       pedido: { findUnique: jest.fn(async () => pedidoActual) },
@@ -142,6 +145,58 @@ describe('AjustarPagoService (cambiar o agregar medios de pago, siempre y sin ap
       conCulqi([{ medio: 'TARJETA', monto: 41, propina: 0, origen: 'CULQI' }]);
       (bloquearCaja as jest.Mock).mockResolvedValue({ id: 5n, estado: 'CERRADA' });
       await expect(service.ajustar('7', { plan: yape }, cajero)).rejects.toMatchObject({ response: { codigo: 'PAGO_CULQI_NO_EDITABLE' } });
+    });
+  });
+
+  describe('crédito del personal sin saldar: pagar con dinero real lo salda', () => {
+    const credito = () => ({ id: 31n, pagado_en: null });
+
+    it('cambiar a Yape: el consumo queda pagado (modo CAJA, medio YAPE) sin mover caja, y el historial lo dice', async () => {
+      pedidoActual = pedido({ pago_estado: 'PAGADO', pago_metodo: 'CREDITO_PERSONAL', pago_preferido: null, total: 6 });
+      tx.consumoPersonal.findUnique.mockResolvedValue(credito());
+      await service.ajustar('7', { plan: [{ medio: 'YAPE', monto: 6 }] }, cajero);
+      expect(tx.consumoPersonal.update).toHaveBeenCalledTimes(1);
+      expect(tx.consumoPersonal.update.mock.calls[0][0]).toMatchObject({
+        where: { id: 31n },
+        data: { pagado_por: 2n, pago_modo: 'CAJA', pago_medio: 'YAPE', movimiento_caja_id: null },
+      });
+      expect(tx.consumoPersonal.update.mock.calls[0][0].data.pagado_en).toBeInstanceOf(Date);
+      expect(tx.movimientoCaja.create).not.toHaveBeenCalled();
+      expect(tx.pedidoEstadoHistorial.create.mock.calls[0][0].data.motivo).toContain('crédito del personal saldado');
+    });
+
+    it('cambiar a Efectivo con la caja abierta: el efectivo entra a caja como INGRESO y el consumo guarda ese movimiento', async () => {
+      pedidoActual = pedido({ pago_estado: 'PAGADO', pago_metodo: 'CREDITO_PERSONAL', pago_preferido: null, total: 6 });
+      tx.consumoPersonal.findUnique.mockResolvedValue(credito());
+      await service.ajustar('7', { plan: [{ medio: 'EFECTIVO', monto: 6 }] }, cajero);
+      expect(tx.movimientoCaja.create.mock.calls[0][0].data).toMatchObject({ caja_id: 5n, tipo: 'INGRESO' });
+      expect(Number(tx.movimientoCaja.create.mock.calls[0][0].data.monto)).toBe(6);
+      expect(tx.consumoPersonal.update.mock.calls[0][0].data).toMatchObject({ pago_medio: 'EFECTIVO', movimiento_caja_id: 77n });
+    });
+
+    it('pago dividido: queda MIXTO y solo el efectivo entra a caja', async () => {
+      pedidoActual = pedido({ pago_estado: 'PAGADO', pago_metodo: 'CREDITO_PERSONAL', pago_preferido: null, total: 6 });
+      tx.consumoPersonal.findUnique.mockResolvedValue(credito());
+      await service.ajustar('7', { plan: [{ medio: 'YAPE', monto: 4 }, { medio: 'EFECTIVO', monto: 2 }] }, cajero);
+      expect(Number(tx.movimientoCaja.create.mock.calls[0][0].data.monto)).toBe(2);
+      expect(tx.consumoPersonal.update.mock.calls[0][0].data.pago_medio).toBe('MIXTO');
+    });
+
+    it('efectivo sin caja abierta: 409 CAJA_CERRADA y no se saldó nada', async () => {
+      pedidoActual = pedido({ pago_estado: 'PAGADO', pago_metodo: 'CREDITO_PERSONAL', pago_preferido: null, total: 6 });
+      tx.consumoPersonal.findUnique.mockResolvedValue(credito());
+      tx.caja.findFirst.mockResolvedValue(null);
+      await expect(service.ajustar('7', { plan: [{ medio: 'EFECTIVO', monto: 6 }] }, cajero)).rejects.toMatchObject({ response: { codigo: 'CAJA_CERRADA' } });
+      expect(tx.consumoPersonal.update).not.toHaveBeenCalled();
+    });
+
+    it('pedido sin crédito, o con crédito ya saldado: no se toca ningún consumo ni caja', async () => {
+      await service.ajustar('7', { plan: yape }, cajero);
+      tx.consumoPersonal.findUnique.mockResolvedValue({ id: 32n, pagado_en: new Date() });
+      pedidoActual = pedido({ pago_metodo: 'YAPE', pago_preferido: 'YAPE' });
+      await service.ajustar('7', { plan: [{ medio: 'EFECTIVO', monto: 41 }] }, cajero);
+      expect(tx.consumoPersonal.update).not.toHaveBeenCalled();
+      expect(tx.movimientoCaja.create).not.toHaveBeenCalled();
     });
   });
 
