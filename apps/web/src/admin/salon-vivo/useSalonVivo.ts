@@ -48,5 +48,5 @@ export function useSalonVivo(intervaloMs: number = SONDEO_MS, acceso?: AccesoTv)
   }, [cargar, intervaloMs, llave]);
   useTiempoReal(llave ? [] : EVENTOS, cargar, 1200);
 
-  return { datos, error, cargando, bitacora, recargar: cargar };
+  return { datos, error, cargando, bitacora, recargar: cargar, camaraRemota: datos?.camaraRemota ?? null };
 }

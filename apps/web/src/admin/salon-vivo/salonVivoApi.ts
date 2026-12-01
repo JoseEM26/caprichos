@@ -104,6 +104,10 @@ export interface SalonVivo {
   camaraRemota?: 'general' | 'cocina' | 'salon' | 'capri' | null;
 }
 
+export type VistaRemota = 'general' | 'cocina' | 'salon' | 'capri';
+
 export const salonVivoApi = {
   obtener: () => api.get<SalonVivo>('/admin/salon/en-vivo'),
+  /** Elige desde el panel la cámara de la TV (null = la TV decide sola). La ola E implementa el endpoint. */
+  fijarCamaraRemota: (vista: VistaRemota | null) => api.put<{ camaraRemota: VistaRemota | null }>('/admin/salon/en-vivo/camara', { vista }),
 };
