@@ -56,6 +56,7 @@ export const salientesApi = {
   },
   resumen: () => api.get<ResumenSalientes>('/admin/whatsapp/salientes/resumen'),
   reenviar: (id: string) => api.post(`/admin/whatsapp/salientes/${id}/reenviar`),
+  reenviarTodos: () => api.post<{ reenviados: number }>('/admin/whatsapp/salientes/reenviar-todos'),
   descartar: (id: string, motivo: string) => api.post(`/admin/whatsapp/salientes/${id}/descartar`, { motivo }),
 };
 

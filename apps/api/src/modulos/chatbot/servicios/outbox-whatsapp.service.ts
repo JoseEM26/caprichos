@@ -659,6 +659,37 @@ export class OutboxWhatsappService {
   }
 
   /**
+   * Tras re-vincular el número: devuelve a la cola los FALLIDO de los últimos 3 días que no fallaron por un error
+   * permanente (número inválido, plantilla rechazada…), para que no se pierda ningún aviso. Queda auditado.
+   */
+  async reenviarFallidosRecientes(usuario?: UsuarioAccion): Promise<{ reenviados: number }> {
+    const desde = new Date(Date.now() - 3 * 86400000);
+    const filas = await this.prisma.salienteWhatsapp.findMany({
+      where: { estado: 'FALLIDO', creado_en: { gte: desde } },
+      select: { id: true, ultimo_error: true },
+      take: 500,
+    });
+    const ids = filas
+      .filter((f) => !esErrorPermanente(f.ultimo_error?.match(/^\[([A-Z_]+)\]/)?.[1]))
+      .map((f) => f.id);
+    if (!ids.length) return { reenviados: 0 };
+    await this.prisma.salienteWhatsapp.updateMany({
+      where: { id: { in: ids }, estado: 'FALLIDO' },
+      data: { estado: 'PENDIENTE', intentos: 0, proximo_intento_en: new Date(), ultimo_error: null },
+    });
+    await this.auditoria?.registrar({
+      categoria: 'CAMBIO',
+      modulo: 'whatsapp_salientes',
+      accion: 'reenviar_todos',
+      entidad: 'saliente_whatsapp',
+      despues: { cantidad: ids.length },
+      partyId: usuario?.partyId != null ? BigInt(usuario.partyId) : undefined,
+    });
+    this.despertar();
+    return { reenviados: ids.length };
+  }
+
+  /**
    * Descarta un FALLIDO (dead letter): queda DESCARTADO con motivo y quién lo hizo. Nada se borra
    * desde la UI; la limpieza de DESCARTADO solo ocurre tras outbox_retencion_fallidos_dias.
    */

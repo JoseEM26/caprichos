@@ -251,6 +251,19 @@ describe('OutboxWhatsappService (salientes de WhatsApp)', () => {
       expect(auditoria.registrar).toHaveBeenCalledWith(expect.objectContaining({ accion: 'descartar' }));
     });
 
+    it('reenviar todos: devuelve a la cola los fallidos recientes salvo los de error permanente, y queda auditado', async () => {
+      prisma.salienteWhatsapp.findMany = jest.fn(async () => [
+        { id: BigInt(1), ultimo_error: '[TEMPORAL] sin conexion' },
+        { id: BigInt(2), ultimo_error: null },
+        { id: BigInt(3), ultimo_error: '[NUMERO_INVALIDO] numero invalido' },
+      ]);
+      const r = await servicio.reenviarFallidosRecientes({ partyId: 7 });
+      const ids = prisma.salienteWhatsapp.updateMany.mock.calls.at(-1)[0].where.id.in;
+      expect(r.reenviados).toBe(ids.length);
+      expect(ids).toEqual(expect.arrayContaining([BigInt(1), BigInt(2)]));
+      expect(auditoria.registrar).toHaveBeenCalledWith(expect.objectContaining({ accion: 'reenviar_todos' }));
+    });
+
     it('solo se puede reenviar o descartar un FALLIDO', async () => {
       prisma.salienteWhatsapp.findUnique.mockResolvedValueOnce({ estado: 'ENVIADO' });
       await expect(servicio.reenviar('1')).rejects.toBeInstanceOf(ConflictException);

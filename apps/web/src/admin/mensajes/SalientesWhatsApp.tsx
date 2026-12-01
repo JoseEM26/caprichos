@@ -41,6 +41,21 @@ export function SalientesWhatsApp({ controles }: { controles?: ReactNode } = {})
   const [motivo, setMotivo] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [aviso, setAviso] = useState<string | null>(null);
+
+  const reenviarTodos = async () => {
+    setEnviando(true);
+    try {
+      const r = await salientesApi.reenviarTodos();
+      setAviso(r.reenviados ? `Se devolvieron ${r.reenviados} mensajes a la cola; saldrán en unos segundos.` : 'No había mensajes fallidos para reenviar.');
+      setError(null);
+      await cargar();
+    } catch (err: any) {
+      setError(err?.message || 'No se pudo reenviar.');
+    } finally {
+      setEnviando(false);
+    }
+  };
 
   const cargar = useCallback(async () => {
     const codigos = filtro === 'CODIGOS';
@@ -131,8 +146,18 @@ export function SalientesWhatsApp({ controles }: { controles?: ReactNode } = {})
           </div>
         ))}
       </div>
+        <button
+          type="button"
+          onClick={() => void reenviarTodos()}
+          disabled={enviando || !resumen?.fallidos}
+          title="Después de vincular el QR: devuelve a la cola los fallidos de los últimos 3 días (menos los de número inválido o plantilla rechazada)"
+          style={{ padding: '8px 14px', borderRadius: 10, border: 0, background: 'var(--cp-orange, #E67929)', color: '#fff', fontWeight: 700, cursor: 'pointer', opacity: enviando || !resumen?.fallidos ? 0.5 : 1 }}
+        >
+          Enviar los mensajes en cola
+        </button>
         {controles}
       </div>
+      {aviso && <div role="status" style={{ padding: '8px 12px', marginBottom: 10, borderRadius: 8, background: '#E8F5E9', fontSize: 13 }}>{aviso}</div>}
 
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
         {FILTROS.map((f) => (

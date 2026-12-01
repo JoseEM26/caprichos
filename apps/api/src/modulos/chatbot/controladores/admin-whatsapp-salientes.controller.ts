@@ -39,6 +39,12 @@ export class AdminWhatsappSalientesController {
     return this.outbox.resumen();
   }
 
+  @Post('salientes/reenviar-todos')
+  @Permiso('whatsapp_salientes', 'reenviar')
+  reenviarTodos(@Req() req: any) {
+    return this.outbox.reenviarFallidosRecientes(req.usuario);
+  }
+
   @Post('salientes/:id/reenviar')
   @Permiso('whatsapp_salientes', 'reenviar')
   async reenviar(@Param('id') id: string, @Req() req: any) {
