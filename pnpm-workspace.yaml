@@ -11,3 +11,7 @@ allowBuilds:
   sharp: true
   prisma: true
   msgpackr-extract: false
+
+overrides:
+  # CVE-2026-137199 (critica, Trivy): cross-spawn 7.0.6 -> 7.1.x
+  cross-spawn: '>=7.1.2 <8'
