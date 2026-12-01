@@ -59,6 +59,24 @@ services:
   evolution-api:
     # v2.3.8: confirma los Estados (<status>) que WhatsApp manda; con v2.3.7 quedaba «open» sin recibir (stream errored out, ack class=status)
     image: evoapicloud/evolution-api:v2.3.8
+    # Igual que el entrypoint de la imagen, pero antes fija la versión de WhatsApp Web en el código (parche idempotente).
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        node -e '
+        const fs=require("fs");
+        const v=(process.env.CONFIG_SESSION_PHONE_VERSION||"").split(".").map(Number);
+        if(v.length===3&&!v.some(isNaN)){
+          for(const f of ["dist/main.js","dist/main.mjs"]){
+            try{
+              const s=fs.readFileSync(f,"utf8");
+              const r=s.replace(/\(await\(0,\w+\.fetchLatestBaileysVersion\)\(\)\)\.version/g,"["+v.join(",")+"]");
+              if(r!==s){fs.writeFileSync(f,r);console.log("WA version fijada:",v.join("."))}
+            }catch(e){}
+          }
+        }'
+        . ./Docker/scripts/deploy_database.sh && npm run start:prod
     restart: unless-stopped
     depends_on:
       evolution-postgres:
@@ -96,8 +114,9 @@ services:
       WEBHOOK_EVENTS_MESSAGES_DELETE: "false"
       WEBHOOK_EVENTS_SEND_MESSAGE: "false"
       CONFIG_SESSION_PHONE_CLIENT: Caprichos
-      # Versión de WhatsApp Web que anuncia Baileys. Si queda vieja WhatsApp responde 405 «Connection Failure» y no entrega el QR
-      # (pasó el 30/11/2026: Baileys traía 2.3000.1043857760 y WhatsApp ya estaba en 2.3000.1056491763). Subirla cuando vuelva a pasar.
+      # Versión de WhatsApp Web que anuncia Baileys. Evolution 2.3.8 no la lee: la pide a web.whatsapp.com/sw.js y, si no hay
+      # client_revision, cae a la de Baileys (vieja) y WhatsApp responde 405 «Connection Failure» sin QR (30/11/2026).
+      # El entrypoint de abajo la fija en el código al arrancar. Cuando vuelva a pasar, subir este número (o EVOLUTION_WA_VERSION).
       CONFIG_SESSION_PHONE_VERSION: ${EVOLUTION_WA_VERSION:-2.3000.1056491763}
       QRCODE_LIMIT: "5"
       LOG_LEVEL: ERROR,WARN
