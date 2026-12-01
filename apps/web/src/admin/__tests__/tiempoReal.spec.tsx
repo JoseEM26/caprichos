@@ -64,10 +64,21 @@ describe('useTiempoReal', () => {
     expect(recargar).toHaveBeenCalledTimes(1);
   });
 
-  it('recarga al reconectar (solo tras una caída) y al volver la pestaña al frente', () => {
+  it('sin eventos (TV con llave) no abre el socket: ni recarga al reconectar ni al volver la pestaña', () => {
     vi.useFakeTimers();
     const recargar = vi.fn();
     renderHook(() => useTiempoReal([], recargar));
+    fake.emitir('disconnect');
+    fake.emitir('connect');
+    document.dispatchEvent(new Event('visibilitychange'));
+    vi.advanceTimersByTime(400);
+    expect(recargar).not.toHaveBeenCalled();
+  });
+
+  it('recarga al reconectar (solo tras una caída) y al volver la pestaña al frente', () => {
+    vi.useFakeTimers();
+    const recargar = vi.fn();
+    renderHook(() => useTiempoReal(['a'], recargar));
     fake.emitir('connect'); // primera conexión: ya se cargó, no recarga
     vi.advanceTimersByTime(400);
     expect(recargar).not.toHaveBeenCalled();

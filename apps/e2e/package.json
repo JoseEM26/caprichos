@@ -12,6 +12,6 @@
   },
   "dependencies": {
     "@prisma/client": "^6.3.0",
-    "argon2": "^0.45.1"
+    "argon2": "^0.45.2"
   }
 }

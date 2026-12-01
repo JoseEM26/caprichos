@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const miInc = vi.fn();
 const misSol = vi.fn();
@@ -17,7 +17,10 @@ vi.mock('../miCalendarioApi', () => ({ miCalendario: (...a: any[]) => miCalendar
 import { CorreccionesAsistencia, type PedidoCorreccion } from '../CorreccionesAsistencia';
 import { MiCalendario } from '../MiCalendario';
 
-const hoy = new Date(Date.now() - 9 * 3600_000).toISOString().slice(0, 10);
+// Reloj fijo: con la fecha real, el día 3 queda en el futuro y el detalle no ofrece pedir corrección.
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true }); vi.setSystemTime(new Date('2026-11-20T15:00:00-05:00')); });
+afterAll(() => vi.useRealTimers());
+const hoy = '2026-11-20';
 const [A, M] = hoy.split('-');
 const f = (d: number) => `${A}-${M}-${String(d).padStart(2, '0')}`;
 

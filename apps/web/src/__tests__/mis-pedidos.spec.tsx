@@ -149,7 +149,9 @@ describe('Mis pedidos: lista', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^#PED-102/ }));
 
     expect(await screen.findByText('Pedido #PED-102')).toBeInTheDocument();
-    expect(await screen.findByText('En camino', { selector: 'span' })).toBeInTheDocument();
+    // «En camino» sale dos veces (chip de estado y paso de la línea de tiempo): se mira el paso
+    const linea = await screen.findByRole('region', { name: 'Línea de tiempo del pedido' });
+    expect(within(linea).getByText('En camino')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Mis pedidos/ }));
 
@@ -227,7 +229,11 @@ describe('Mis pedidos: historial con sesión', () => {
 
     render(pantallaLista());
 
+    // La lista muestra de a 6; «Ver más» primero despliega lo ya cargado (10) y luego trae la página 2
+    await waitFor(() => expect(tarjetas()).toHaveLength(6));
+    fireEvent.click(screen.getByRole('button', { name: 'Ver más' }));
     await waitFor(() => expect(tarjetas()).toHaveLength(10));
+    expect(api.get).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Ver más' }));
 
     await waitFor(() => expect(tarjetas()).toHaveLength(11));
