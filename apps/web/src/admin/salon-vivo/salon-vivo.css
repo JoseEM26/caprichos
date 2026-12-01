@@ -265,3 +265,12 @@
 .sv-camara-ok, .sv-camara-error { padding: 3px 8px; border-radius: 8px; background: rgba(8, 34, 49, .86); }
 .sv-camara-ok { color: var(--sv-verde); }
 .sv-camara-error { color: #ff9b94; }
+
+/* Seguir un pedido y aviso de calidad */
+.sv-siguiendo { position: absolute; left: 50%; bottom: 4.5rem; transform: translateX(-50%); display: flex; align-items: center; gap: .6rem; padding: .4rem .8rem; border-radius: 999px; background: rgba(8, 34, 49, .88); color: #fff; font-size: .9rem; z-index: 5; }
+.sv-siguiendo button { border: 0; border-radius: 50%; width: 1.6rem; height: 1.6rem; cursor: pointer; background: #E67929; color: #fff; font-weight: 700; }
+.sv-siguiendo button:focus-visible, .sv-pend-seguir:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.sv-pend-seguir { margin-left: auto; border: 1px solid #E67929; border-radius: 999px; padding: .15rem .6rem; background: transparent; color: inherit; font-size: .75rem; cursor: pointer; }
+.sv-pend-seguir[aria-pressed="true"] { background: #E67929; color: #fff; }
+.sv-calidad { position: absolute; right: .8rem; bottom: .8rem; padding: .2rem .6rem; border-radius: 999px; background: rgba(8, 34, 49, .7); color: #cfe3ee; font-size: .72rem; z-index: 5; pointer-events: none; }
+.sv-camara-tv ~ .sv-aviso-avatar { top: 128px; }

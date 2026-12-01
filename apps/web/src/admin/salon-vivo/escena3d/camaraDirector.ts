@@ -15,6 +15,8 @@ export interface Pose { pos: V3; obj: V3 }
 
 /** Segundos mínimos que se mantiene cada estado antes de poder cambiar. */
 export const MIN_ESTADO: Record<EstadoCamara, number> = { SIGUIENDO: 1.5, EN_MESA: 2.5, EN_COCINA: 2.5, PANORAMA: 2.5 };
+/** Capri sin tareas durante tanto tiempo = vuelta panorámica lenta en vez de una pose fija. */
+export const ESPERA_ORBITA = 20;
 /** Capri quieta y sin tarea durante tanto tiempo = vista amplia. */
 export const ESPERA_PANORAMA = 3;
 /** Constante de tiempo del suavizado (s): ~1-2 s para asentarse en la nueva pose. */
@@ -147,12 +149,56 @@ export interface EntradaPose {
   mesa?: { centro: V2; personas: V2[] } | null;
   cocina: V2;
   camaraActual?: V2;
+  /** Reloj en segundos (para la vuelta panorámica) */
+  t?: number;
+  /** Segundos de Capri sin tareas */
+  quietoS?: number;
 }
 
 /** La pose de cámara que corresponde al estado. */
 export function poseDeEstado(e: EntradaPose, m: Mundo): Pose {
-  if (e.estado === 'PANORAMA') return m.general;
+  // Panorama tranquilo (sin tareas > 20 s): vuelta lenta en vez de una pose fija. Es la misma pose de estado, así no hay cambio extra.
+  if (e.estado === 'PANORAMA') return (e.quietoS ?? 0) >= ESPERA_ORBITA ? poseOrbita(e.t ?? 0, m) : m.general;
   if (e.estado === 'EN_MESA' && e.mesa) return poseMesa(e.capri, e.mesa.centro, e.mesa.personas, m, e.camaraActual);
   if (e.estado === 'EN_COCINA') return poseCocina(e.capri, e.cocina, m);
   return poseSiguiendo(e.capri, e.rumbo, m);
+}
+
+/** Vuelta panorámica lenta: barrido de ±0.55 rad alrededor del centro de la vista general (ida y vuelta, nunca sale del local). */
+export function poseOrbita(t: number, m: Mundo): Pose {
+  const g = m.general, dx = g.pos[0] - g.obj[0], dz = g.pos[2] - g.obj[2];
+  const a = 0.55 * Math.sin(t * 0.07), c = Math.cos(a), s = Math.sin(a);
+  return { pos: [g.obj[0] + dx * c + dz * s, g.pos[1], g.obj[2] - dx * s + dz * c], obj: g.obj };
+}
+
+/* ---------- Cortes de cine: pedido nuevo en cocina, moto que sale ---------- */
+export type TipoCorte = 'COCINA' | 'ENTRADA';
+export const DURACION_CORTE: Record<TipoCorte, number> = { COCINA: 2.5, ENTRADA: 3 };
+/** Nunca se cambia de pose más de una vez cada tanto. */
+export const MIN_CAMBIO = 2.5;
+export interface EstadoCine {
+  cocina: ReadonlySet<string> | null;
+  motos: ReadonlySet<string> | null;
+  pendiente: TipoCorte | null;
+  corte: { tipo: TipoCorte; hasta: number } | null;
+  /** Último instante en que cambió la pose (inicio o fin de un corte) */
+  cambio: number;
+}
+export const cineInicial = (): EstadoCine => ({ cocina: null, motos: null, pendiente: null, corte: null, cambio: -10 });
+
+/**
+ * Avanza el cine. `cocina` y `motos` son los códigos actuales; el primer llamado solo toma la foto de partida (sin cortes).
+ * Un evento nuevo queda pendiente hasta que pasaron MIN_CAMBIO desde el último cambio de pose (o desde `desdeDirector`).
+ */
+export function avanzarCine(e: EstadoCine, cocina: string[], motos: string[], t: number, desdeDirector = -10): EstadoCine {
+  let { pendiente, corte, cambio } = e;
+  if (e.cocina && e.motos) {
+    if (cocina.some((c) => !e.cocina!.has(c))) pendiente = 'COCINA';
+    if (motos.some((c) => !e.motos!.has(c))) pendiente = 'ENTRADA'; // la moto manda: sale una sola vez
+  }
+  if (corte && t >= corte.hasta) { corte = null; cambio = t; }
+  if (!corte && pendiente && t - Math.max(cambio, desdeDirector) >= MIN_CAMBIO) {
+    corte = { tipo: pendiente, hasta: t + DURACION_CORTE[pendiente] }; cambio = t; pendiente = null;
+  }
+  return { cocina: new Set(cocina), motos: new Set(motos), pendiente, corte, cambio };
 }

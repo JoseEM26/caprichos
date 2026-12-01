@@ -12,10 +12,12 @@ export interface PropsEscena3D {
   alMeseros: (m: ResumenMesero[]) => void;
   onError: (e: Error) => void;
   alTocarMesa?: (id: string) => void;
+  /** La escena bajó sola la calidad porque iba lenta. */
+  alCalidad?: () => void;
 }
 
 /** Lienzo 3D (Three.js a pelo). Se carga con React.lazy solo al abrir el módulo; se rehace si cambia el plano o el modo ligero. */
-export default function Escena3D({ piso, datos, reducir, ligero, onMotor, alMeseros, onError, alTocarMesa }: PropsEscena3D) {
+export default function Escena3D({ piso, datos, reducir, ligero, onMotor, alMeseros, onError, alTocarMesa, alCalidad }: PropsEscena3D) {
   const contRef = useRef<HTMLDivElement>(null);
   const lienzoRef = useRef<HTMLCanvasElement>(null);
   const capaRef = useRef<HTMLDivElement>(null);
@@ -23,8 +25,8 @@ export default function Escena3D({ piso, datos, reducir, ligero, onMotor, alMese
   const datosRef = useRef(datos);
   datosRef.current = datos;
   const aplicado = useRef<SalonVivo | null>(null);
-  const cbs = useRef({ onMotor, alMeseros, onError, alTocarMesa });
-  cbs.current = { onMotor, alMeseros, onError, alTocarMesa };
+  const cbs = useRef({ onMotor, alMeseros, onError, alTocarMesa, alCalidad });
+  cbs.current = { onMotor, alMeseros, onError, alTocarMesa, alCalidad };
   // El plano se vuelve a dibujar solo si de verdad cambió algo
   const firma = JSON.stringify([piso.id, piso.cuadriculaAncho, piso.cuadriculaAlto, piso.elementos.map((e) => [e.id, e.tipo, e.nombre, e.x, e.y, e.ancho, e.alto, e.asientos, e.activo])]);
 
@@ -32,7 +34,7 @@ export default function Escena3D({ piso, datos, reducir, ligero, onMotor, alMese
     if (!contRef.current || !lienzoRef.current || !capaRef.current) return;
     let motor: Motor | null = null;
     try {
-      motor = crearMotor({ piso, contenedor: contRef.current, lienzo: lienzoRef.current, capa: capaRef.current, reducir, ligero, alMeseros: (m) => cbs.current.alMeseros(m), alTocarMesa: (id) => cbs.current.alTocarMesa?.(id) });
+      motor = crearMotor({ piso, contenedor: contRef.current, lienzo: lienzoRef.current, capa: capaRef.current, reducir, ligero, alMeseros: (m) => cbs.current.alMeseros(m), alTocarMesa: (id) => cbs.current.alTocarMesa?.(id), alCalidadAjustada: () => cbs.current.alCalidad?.() });
     } catch (e) {
       cbs.current.onError(e instanceof Error ? e : new Error('No se pudo crear la escena 3D'));
       return;

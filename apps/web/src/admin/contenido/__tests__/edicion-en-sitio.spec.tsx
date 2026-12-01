@@ -575,12 +575,13 @@ describe('Diseñador: promociones de la carta en edición (lugar, foto, ocultar;
 });
 
 describe('Carta pública: promociones ocultas no se muestran y el orden de la lista se respeta', () => {
-  it('una promoción con visibleCarta false no aparece fuera del diseñador', () => {
+  it('visibleCarta solo esconde las promociones desactivadas; las activas siempre se muestran', () => {
     const datos: VistaPreviaCarta = {
       categorias: [],
       ofertas: [
         { id: '1', tipo: 'DESCUENTO', nombre: 'Visible', descripcion: null, activo: true, orden: 1, creadoEn: '2026-10-01T00:00:00.000Z', visibleCarta: true, combosPrecio: [], combosParte: [] } as any,
-        { id: '2', tipo: 'DESCUENTO', nombre: 'Oculta en carta', descripcion: null, activo: true, orden: 2, creadoEn: '2026-10-01T00:00:00.000Z', visibleCarta: false, combosPrecio: [], combosParte: [] } as any,
+        { id: '2', tipo: 'DESCUENTO', nombre: 'Desactivada y oculta', descripcion: null, activo: false, orden: 2, creadoEn: '2026-10-01T00:00:00.000Z', visibleCarta: false, combosPrecio: [], combosParte: [] } as any,
+        { id: '3', tipo: 'DESCUENTO', nombre: 'Activa aunque marcada oculta', descripcion: null, activo: true, orden: 3, creadoEn: '2026-10-01T00:00:00.000Z', visibleCarta: false, combosPrecio: [], combosParte: [] } as any,
       ],
       estadoLocal: null,
       datosLocal: null,
@@ -589,6 +590,7 @@ describe('Carta pública: promociones ocultas no se muestran y el orden de la li
     render(<MemoryRouter><CartaVistaPrevia datos={datos} movil={false} /></MemoryRouter>);
     expect(screen.getByTestId('oferta-1')).toBeTruthy();
     expect(screen.queryByTestId('oferta-2')).toBeNull();
+    expect(screen.getByTestId('oferta-3')).toBeTruthy();
   });
 
   it('aplicarBorradorAPromos: el borrador cambia nombre, foto, orden y visibilidad, y deja intacto lo demás', () => {

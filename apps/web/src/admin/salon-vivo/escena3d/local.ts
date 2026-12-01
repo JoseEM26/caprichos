@@ -16,7 +16,9 @@ export interface MesaEsc {
   vapor: THREE.Vector3[];
 }
 
-export interface ZonaCocina { etq: Etq; clave: string; area: string; carga: number; cocineros: Persona[]; tortas?: THREE.Group[] }
+export interface ZonaCocina { etq: Etq; clave: string; area: string; carga: number; cocineros: Persona[]; tortas?: THREE.Group[];
+  /** Geometría de la zona para la cocina visual: centro x, borde norte (z) y ancho, en mundo */
+  cx?: number; norte?: number; w?: number }
 
 export interface Local {
   mesas: MesaEsc[];
@@ -29,6 +31,8 @@ export interface Local {
   esperaLlevar: Array<[number, number]>;
   despachoEtq: Etq | null;
   despachoPunto: [number, number] | null;
+  /** Centro del mostrador del pase (mundo), donde salen los platos listos */
+  despachoCentro?: THREE.Vector3;
   bandejas: THREE.Group[];
   bolsas: THREE.Group[];
   humos: THREE.Vector3[];
@@ -258,6 +262,7 @@ export function construirLocal(ctx: Ctx, plano: PlanoEscena, gente: Set<Persona>
         bo.visible = false; L.bolsas.push(bo);
       }
       L.despachoEtq = etq;
+      L.despachoCentro = new THREE.Vector3(cx, 0.95, cz);
       L.despachoPunto = [el.x + el.w / 2, el.y + el.h + 0.4];
       return;
     }
@@ -271,7 +276,7 @@ export function construirLocal(ctx: Ctx, plano: PlanoEscena, gente: Set<Persona>
     const prof = el.h > 1 ? 0.7 : 0.45;
     caja(el.w - 0.1, 0.92, prof, acero, cx, 0.46, norte + prof / 2 + 0.02);
     const clave = el.claveArea || 'COCIN';
-    const info: ZonaCocina = { etq, clave, area: el.area || 'GENERAL', carga: 0, cocineros: [] };
+    const info: ZonaCocina = { etq, clave, area: el.area || 'GENERAL', carga: 0, cocineros: [], cx, norte, w: el.w };
     L.zonas.set(clave, info);
     const mitad = el.w / 2;
     if (el.area === 'SALADOS') {

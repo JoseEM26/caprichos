@@ -10,7 +10,10 @@ import { cantidadClientes, opcionesClasicas, TOPE_PERSONAS, TOPE_PERSONAS_LIGERO
 import type { Foco, V2 } from './camaraDirector';
 import { repartirSillas, revisarAtasco, rastroNuevo, type Rastro } from './atasco';
 import { estaListo, frasePaseo, lineasListasParaLlevar, planEntrega, productosBandeja } from './entrega';
-import { dibujarProducto, echaVapor, planServicio, ponerPiezasBandeja, tiposDeLineas } from './productos3d';
+import { aplicarConsumo, dibujarProducto, echaVapor, MARCA, nivelConsumo, planServicio, ponerPiezasBandeja, tiposDeLineas } from './productos3d';
+import { crearCocinaVisual } from './cocinaVisual';
+import { fraseEntrega, fraseEspera, primerNombre } from './frases';
+import { chipReparto, diffPersonal, elegirSlotEntrega, elegirTarea, ESPERA_TOPE, ESPERA_TOPE_LIGERO, gruposEspera, MAX_MESEROS_EXTRA, MAX_MESEROS_EXTRA_LIGERO, MAX_MOTOS, MAX_MOTOS_LIGERO, nombreRepartidor, repartirMotos } from './operacion';
 import type { AvatarVivo, PedidoVivo, SalonVivo } from '../salonVivoApi';
 
 /**
@@ -22,20 +25,29 @@ type Punto = [number, number] | THREE.Vector3;
 
 interface Agente { obj: any; ruta: THREE.Vector3[]; vel: number; alLlegar?: () => void; v?: number; rastro?: Rastro }
 
-type Tarea =
+type Tarea = (
   | { tipo: 'pedido'; codigo: string; mesaId: string }
   | { tipo: 'llevar'; codigo: string }
   | { tipo: 'delivery'; codigo: string }
   | { tipo: 'cuenta'; mesaId: string }
   | { tipo: 'tomar'; mesaId: string }
-  | { tipo: 'limpiar'; mesaId: string };
+  | { tipo: 'limpiar'; mesaId: string }
+) & { /** Segundo de la escena en que se encoló (para atender primero a quien más espera) */ desde?: number };
 
 interface Mesero {
-  nombre: string; esCapri: boolean; obj: any; per?: Persona; bandeja: THREE.Group; bolsa: THREE.Group; libreta: THREE.Group;
+  nombre: string; esCapri: boolean; idx?: number; obj: any; per?: Persona; bandeja: THREE.Group; bolsa: THREE.Group; libreta: THREE.Group;
   caja?: THREE.Group; base: THREE.Vector3; vel: number; tarea: Tarea | 'paseo' | null; globo: Etq; globoHasta: number;
+  /** Etiqueta con el nombre de pila (solo los meseros extra) */
+  etqNombre?: Etq;
 }
 
 interface Grupo { personas: Persona[]; fase: 'llegando' | 'sentado' | 'saliendo' }
+
+/** Un repartidor con su moto, su caja y su chip. Salen cuando su pedido pasa a reparto y vuelven cuando deja de estarlo. */
+interface Slot {
+  rep: Persona; moto: THREE.Group; cajaRep: THREE.Group; parqueo: THREE.Vector3; alLado: THREE.Vector3; alLadoG: [number, number]; lejos: THREE.Vector3;
+  estado: 'parqueada' | 'ruta'; /** Recibiendo la caja de Capri (no se le asigna ni se le llama de vuelta) */ ocupado: boolean; codigo: string | null; chip: Etq;
+}
 
 export interface ResumenMesero { nombre: string; esCapri: boolean; ocupado: boolean; texto: string }
 
@@ -163,19 +175,52 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
     ms.bandeja.visible = que === 'bandeja'; ms.bolsa.visible = que === 'bolsa'; if (ms.caja) ms.caja.visible = que === 'caja';
     if (ms.per) ms.per.carga = !!que;
   }
+  /** Chip de texto sobre el 3D (nombres, repartidores, espera): el color lo fija el estado, sin tocar la hoja de estilos. */
+  const estiloChip = (el: HTMLElement, fondo: string, color: string = MARCA.crema) =>
+    Object.assign(el.style, { background: fondo, color, font: '800 10px/1.25 var(--sv-f-disp, sans-serif)', padding: '2px 8px', borderRadius: '99px', boxShadow: '0 2px 8px rgba(0,0,0,.3)' });
+
+  /* ---------- Meseros reales: uno por mozo en turno (además de Capri) ---------- */
+  /** [fracción del ancho, distancia al pasillo, velocidad] de cada base extra: cerca del despacho, distintas entre sí y de la de Capri. */
+  const BASES_EXTRA: Array<[number, number, number]> = [[0.5, 1.2, 2.1], [0.25, 1.6, 2.5], [0.62, 0.9, 1.95]];
+  function crearMeseroExtra(nombre: string): Mesero {
+    const usados = new Set(meseros.map((m) => m.idx));
+    const idx = [0, 1, 2].find((i) => !usados.has(i)) ?? 0;
+    const per = persona(ctx, gente, { ropa: MARCA.crema, pantalon: MARCA.navy, mandil: MARCA.naranja, gorro: null, rol: 'mesero', lentes: false, estilo: azar(['corto', 'largo', 'cola']) });
+    const [fx, dy, vel] = BASES_EXTRA[idx];
+    const b = base(fx, dy);
+    per.raiz.position.copy(b); escena.add(per.raiz);
+    const globo = etiqueta('sv-globo', per.raiz, 2.05); globo.visible = false;
+    const etqNombre = etiqueta('sv-etq-mesero', per.raiz, 1.75); etqNombre.el.textContent = nombre; estiloChip(etqNombre.el, MARCA.naranja);
+    return {
+      nombre, esCapri: false, obj: per, per, idx, bandeja: crearBandeja(ctx, per.raiz, 0.85, 0.34), bolsa: crearBolsa(ctx, per.raiz, 0.3, 0.7, 0.22),
+      libreta: crearLibreta(ctx, per.raiz, -0.1, 0.95, 0.3), caja: crearCaja(ctx, per.raiz, 0, 0.85, 0.36), base: b, vel, tarea: null, globo, globoHasta: 0, etqNombre,
+    };
+  }
+  function quitarMesero(ms: Mesero) {
+    const per = ms.per!;
+    escena.remove(per.raiz); liberar(per.raiz); gente.delete(per);
+    ctx.quitarEtiqueta(ms.globo); if (ms.etqNombre) ctx.quitarEtiqueta(ms.etqNombre);
+    meseros.splice(meseros.indexOf(ms), 1);
+  }
+  /** Agrega o quita meseros según el personal con asistencia; solo se quita a quien está libre (si no, en el siguiente refresco). */
+  function sincronizarPersonal(d: SalonVivo) {
+    const max = ctx.ligero ? MAX_MESEROS_EXTRA_LIGERO : MAX_MESEROS_EXTRA;
+    const extras = () => meseros.filter((m) => !m.esCapri);
+    const { agregar, quitar } = diffPersonal(extras().map((m) => m.nombre), d.personal, max);
+    for (const n of quitar) { const ms = extras().find((m) => m.nombre === n); if (ms && !ms.tarea && !caminando(raizDe(ms))) quitarMesero(ms); }
+    for (const n of agregar) if (extras().length < max) meseros.push(crearMeseroExtra(n));
+  }
 
   /* ---------- Estado vivo de la escena ---------- */
   const grupos = new Map<string, Grupo>();
   const meseDe = new Map(local.mesas.map((m) => [m.id, m]));
   const tareas: Tarea[] = [];
+  const encolar = (tk: Tarea) => { tk.desde = t; tareas.push(tk); };
   let datos: SalonVivo | null = null;
   let despachoOcupado = false;
   const clientesLlevar = new Map<string, { per: Persona; spot: number }>();
   let codigosDespacho = new Set<string>();
   let firmaCaja = '';
-  let motoEstado: 'parqueada' | 'ruta' = 'parqueada';
-  /** El repartidor está en medio de recibir un pedido de Capri: los datos no lo mandan a la moto hasta que termine. */
-  let repOcupado = false;
   const entregas = new Set<string>();
 
   /* ---------- Clientes con su avatar real (titular de la mesa y cliente para llevar) ---------- */
@@ -246,7 +291,28 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
     per.sentado = false; per.mesaId = undefined; per.manoArriba = false; per.tel.visible = false; per.cuerpo.position.y = 0;
     per.piernas.forEach((pi) => { pi.rotation.x = 0; }); per.rodillas.forEach((r) => { r.rotation.x = 0; });
   }
-  const retirar = (per: Persona) => { escena.remove(per.raiz); liberar(per.raiz); gente.delete(per); };
+  /** Nombre de pila sobre el titular de la mesa y el cliente de para llevar. */
+  const nombresCli = new Map<Persona, Etq>();
+  function ponerNombre(per: Persona, txt: string | null) {
+    const e = nombresCli.get(per);
+    if (!txt) { if (e) { ctx.quitarEtiqueta(e); nombresCli.delete(per); } return; }
+    if (e) { if (e.el.textContent !== txt) e.el.textContent = txt; return; }
+    const n = etiqueta('sv-etq-nombre', per.raiz, 1.65); n.el.textContent = txt;
+    estiloChip(n.el, 'rgba(251,244,236,.92)', MARCA.navy); n.el.style.fontSize = '10px'; nombresCli.set(per, n);
+  }
+  const clienteDePedido = (codigo?: string) => (datos && codigo ? primerNombre([...datos.caja, ...datos.cocina, ...datos.despacho].find((p) => p.codigo === codigo)?.cliente) : null);
+  /** La cuenta (una hoja con una franja naranja) sobre la mesa que pide pagar. */
+  const cuentas = new Map<string, THREE.Group>();
+  function ponerCuenta(m: MesaEsc, si: boolean) {
+    const c = cuentas.get(m.id);
+    if (!si) { if (c) { escena.remove(c); liberar(c); cuentas.delete(m.id); } return; }
+    if (c) return;
+    const g = new THREE.Group(); g.position.set(m.cx, 0.77, m.cz + 0.1); g.rotation.y = 0.4; escena.add(g);
+    malla(new THREE.BoxGeometry(0.16, 0.012, 0.11), M('#FFFFFF'), 0, 0, 0, g);
+    malla(new THREE.BoxGeometry(0.16, 0.014, 0.025), M(MARCA.naranja), 0, 0.001, 0.04, g);
+    cuentas.set(m.id, g);
+  }
+  const retirar = (per: Persona) => { ponerNombre(per, null); escena.remove(per.raiz); liberar(per.raiz); gente.delete(per); };
 
   function personasDeMesa(m: MesaEsc) {
     const d = datos?.mesas.find((x) => x.id === m.id);
@@ -278,7 +344,7 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
     if (!inmediato) {
       const libre = meseros.find((ms) => !ms.tarea && !caminando(raizDe(ms)));
       if (libre) { hablar(libre, `¡Bienvenidos! Pasen a la ${m.nombre} 😊`, 2.6); saludar(libre); }
-      tareas.push({ tipo: 'tomar', mesaId: m.id });
+      encolar({ tipo: 'tomar', mesaId: m.id });
     }
   }
   const rutaDesdeEntrada = (dest: [number, number]): Punto[] => buscarRuta(plano, entradaG, dest);
@@ -288,9 +354,9 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
     if (!g) return;
     g.fase = 'saliendo';
     grupos.delete(m.id);
-    m.comida.clear(); m.vapor = [];
+    m.comida.clear(); m.vapor = []; servidaT.delete(m.id); nivelDibujado.delete(m.id);
     let fueron = 0;
-    const salio = () => { if (++fueron === g.personas.length) { sincronizarMesa(m); tareas.push({ tipo: 'limpiar', mesaId: m.id }); alCambiar(); } };
+    const salio = () => { if (++fueron === g.personas.length) { sincronizarMesa(m); encolar({ tipo: 'limpiar', mesaId: m.id }); alCambiar(); } };
     g.personas.forEach((per, i) => {
       pararse(per);
       const silla = m.sillas[i] ?? m.sillas[0];
@@ -308,8 +374,12 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
     });
   }
 
+  /** Segundo de la escena en que se sirvió cada mesa y último nivel de consumo dibujado (vasos y platos bajan mientras comen). */
+  const servidaT = new Map<string, number>();
+  const nivelDibujado = new Map<string, number>();
   function servirMesa(m: MesaEsc) {
     m.comida.clear(); m.vapor = [];
+    servidaT.set(m.id, t); nivelDibujado.delete(m.id);
     const g = grupos.get(m.id);
     const n = g ? g.personas.length : personasDeMesa(m);
     const ped = datos?.mesas.find((x) => x.id === m.id)?.pedido;
@@ -343,11 +413,13 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
   function sincronizarMesa(m: MesaEsc) {
     const d = datos?.mesas.find((x) => x.id === m.id);
     const est = estadoDe(m);
-    if (est === 'LIBRE' || est === 'RESERVADA') servidasPorCapri.delete(m.id);
+    if (est === 'LIBRE' || est === 'RESERVADA') { servidasPorCapri.delete(m.id); servidaT.delete(m.id); nivelDibujado.delete(m.id); }
     (m.anillo.material as THREE.MeshBasicMaterial).color.setHex(COLOR_ESTADO[est]);
     m.cartel.visible = est === 'RESERVADA';
     const g = grupos.get(m.id);
     if (g) g.personas.forEach((p, i) => { p.manoArriba = est === 'POR_COBRAR' && i === 0; });
+    ponerCuenta(m, est === 'POR_COBRAR' && !!g);
+    if (g?.personas[0]) ponerNombre(g.personas[0], ctx.ligero ? null : clienteDePedido(d?.pedido?.codigo));
     if (est === 'COMIENDO' || est === 'POR_COBRAR') { if (!m.comida.children.length && g) servirMesa(m); }
     else if (est === 'LIBRE' || est === 'RESERVADA') { m.comida.clear(); m.vapor = []; }
     const pers = g ? g.personas.filter((p) => p.sentado).length : 0;
@@ -365,12 +437,16 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
   function volverBase(ms: Mesero) {
     caminar(ms.obj, rutaA(ms.obj, aGrid(ms.base)), ms.vel * 0.9, () => { ms.tarea = null; raizDe(ms).rotation.y = 0; alCambiar(); });
   }
+  /** Espera de una tarea: minutos del pedido en despacho; para las demás, minutos desde que se encoló. */
+  const esperaDe = (tk: Tarea) => (tk.tipo === 'pedido' || tk.tipo === 'llevar' || tk.tipo === 'delivery' ? pedidoListo(tk.codigo)?.minutos ?? 0 : (t - (tk.desde ?? t)) / 60);
   function procesarMeseros() {
-    for (const ms of meseros) {
+    for (const ms of [...meseros]) {
       if (ms.tarea || caminando(raizDe(ms))) continue;
-      const i = tareas.findIndex((tk) => (tk.tipo === 'pedido' || tk.tipo === 'llevar') ? !despachoOcupado : tk.tipo === 'delivery' ? !despachoOcupado : true);
-      if (i >= 0) {
-        const tk = tareas.splice(i, 1)[0];
+      // Cola inteligente: lo que más espera primero (despacho, luego cuentas, tomar pedido y limpiar)
+      const cand = tareas.map((tk, k) => ({ tk, k })).filter(({ tk }) => (tk.tipo === 'pedido' || tk.tipo === 'llevar' || tk.tipo === 'delivery' ? !despachoOcupado : true));
+      const j = elegirTarea(cand.map(({ tk }) => ({ tipo: tk.tipo, espera: esperaDe(tk) })));
+      if (j >= 0) {
+        const tk = tareas.splice(cand[j].k, 1)[0];
         ms.tarea = tk; alCambiar();
         if (tk.tipo === 'pedido') atender(ms, tk);
         else if (tk.tipo === 'llevar') atenderLlevar(ms, tk);
@@ -432,7 +508,7 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
           cargar(ms, null);
           if (grupos.has(m.id)) { servirMesa(m); const pm = datos?.mesas.find((x) => x.id === m.id)?.pedido; const idPed = pm ? pm.id ?? pm.codigo : null; if (idPed) servidasPorCapri.set(m.id, idPed); sincronizarMesa(m); }
           if (ms.esCapri) capriEstado.felizHasta = t + 3.5;
-          saludar(ms); hablar(ms, `¡Aquí tienes${pl?.cliente ? ', ' + pl.cliente : ''}! Gracias 💛`);
+          saludar(ms); hablar(ms, fraseEntrega(pl?.cliente, llevar ?? pl?.lineas));
           espera(1500, () => volverBase(ms));
         });
       });
@@ -453,17 +529,19 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
           o.rotation.y = 0;
           cargar(ms, null);
           if (ms.esCapri) capriEstado.felizHasta = t + 3.5;
-          saludar(ms); hablar(ms, `¡Aquí tienes${pedidoListo(tk.codigo)?.cliente ? ', ' + pedidoListo(tk.codigo)!.cliente : ''}! 🛍️`);
+          const pl = pedidoListo(tk.codigo); saludar(ms); hablar(ms, fraseEntrega(pl?.cliente, pl?.lineas));
           c.per.saludaHasta = t + 1.5; c.per.usaCel = false;
           espera(1200, () => volverBase(ms));
         });
       });
     });
   }
-  /** Delivery: cocina → caja de cartón → entrada → se la da al repartidor, que se va en su moto → Capri vuelve. */
+  /** Delivery: cocina → caja de cartón → entrada → se la da al primer repartidor libre, que se va en su moto → Capri vuelve. */
   function atenderDelivery(ms: Mesero, tk: Extract<Tarea, { tipo: 'delivery' }>) {
     if (!local.despachoPunto) { ms.tarea = null; return; }
-    despachoOcupado = true; repOcupado = true;
+    const sel = elegirSlotEntrega(slots.map((x) => ({ estado: x.estado, ocupado: ocupadoSlot(x), codigo: x.codigo })), maxMotos);
+    const s = sel === 'nuevo' ? crearSlot() : slots[sel.k];
+    despachoOcupado = true; s.ocupado = true; s.codigo = tk.codigo;
     const o = raizDe(ms);
     const adentro = libreEn(entradaG[0] - dirG[0] * 1.3, entradaG[1] - dirG[1] * 1.3);
     const miraAfuera = Math.atan2(dirG[0], dirG[1]);
@@ -471,10 +549,10 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
     // El repartidor tiene que estar afuera con su moto: si salió a una entrega, vuelve primero
     let intentos = 0;
     const repartidorListo = (cb: () => void) => {
-      if (motoEstado === 'ruta' && !caminando(moto) && intentos === 0) volverMoto();
-      if ((motoEstado === 'parqueada' && !caminando(moto)) || ++intentos > 40) {
+      if (s.estado === 'ruta' && !caminando(s.moto)) volverMoto(s);
+      if ((s.estado === 'parqueada' && !caminando(s.moto)) || ++intentos > 40) {
         // Último recurso: si la moto no volvió, baja al repartidor ya (nunca camina estando montado)
-        if (motoEstado === 'ruta') { for (const a of [...agentes]) if (a.obj === moto) agentes.delete(a); motoEstado = 'parqueada'; moto.visible = true; moto.position.copy(parqueo); bajarRepartidor(); }
+        if (s.estado === 'ruta') { quitarAgentes(s.moto); s.estado = 'parqueada'; s.moto.visible = true; s.moto.position.copy(s.parqueo); bajarRepartidor(s); }
         cb();
       } else espera(500, () => repartidorListo(cb));
     };
@@ -486,14 +564,14 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
         caminar(ms.obj, rutaA(ms.obj, adentro), ms.vel, () => {
           o.rotation.y = miraAfuera;
           repartidorListo(() => {
-            caminar(repartidor, [afueraRep], 1.8, () => {
-              repartidor.raiz.rotation.y = miraAfuera + Math.PI;
+            caminar(s.rep, [afueraRep], 1.8, () => {
+              s.rep.raiz.rotation.y = miraAfuera + Math.PI;
               hablar(ms, azar(['¡Aquí está el pedido! Buen viaje 🛵', 'Delivery listo, ¡cuidado en el camino! 💛']));
-              saludar(ms); cargar(ms, null); cajaRep.visible = true;
+              saludar(ms); cargar(ms, null); s.cajaRep.visible = true;
               espera(1300, () => {
-                caminar(repartidor, [alLadoG], 2, () => {
-                  cajaRep.visible = false;
-                  if (motoEstado === 'parqueada') salirEnMoto(false);
+                caminar(s.rep, [s.alLadoG], 2, () => {
+                  s.cajaRep.visible = false;
+                  if (s.estado === 'parqueada') salirEnMoto(s, false);
                 });
                 volverBase(ms);
               });
@@ -502,7 +580,6 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
         });
       });
     });
-    void tk;
   }
   function paseoCapri() {
     const ms = meseros[0];
@@ -522,9 +599,11 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
       const enCocina = !!datos?.cocina.some((p) => p.mesaIds.includes(m.id) && !estaListo(p));
       const minutos = datos?.cocina.find((p) => p.mesaIds.includes(m.id))?.minutos ?? 0;
       const f = frasePaseo({ listo: pedidoDeMesaListo(m.id), enCocina, minutos, comiendo: estadoDe(m) === 'COMIENDO' });
+      // Lo que de verdad pidieron esa mesa (si hay detalle): «Su waffle ya casi sale»
+      const lo = fraseEspera(datos?.cocina.find((p) => p.mesaIds.includes(m.id) && !estaListo(p))?.lineas);
       if (f === 'comiendo') decir(azar(['¿Todo bien por aquí? 😊', '¡Que lo disfruten!', '¿Algo más para la mesa?']));
-      else if (f === 'espera') decir(azar(['Gracias por esperar 💛 ya casi sale', 'Perdón la demora 🙏 ya casi está']));
-      else if (f === 'cocina') decir(azar(['Su pedido ya está en cocina 👩‍🍳', 'Lo estamos preparando con cariño 💛']));
+      else if (f === 'espera') decir(lo ? `Gracias por esperar 💛 ${lo}` : azar(['Gracias por esperar 💛 ya casi sale', 'Perdón la demora 🙏 ya casi está']));
+      else if (f === 'cocina') decir(lo ?? azar(['Su pedido ya está en cocina 👩‍🍳', 'Lo estamos preparando con cariño 💛']));
       else if (f === 'listo') decir('¡Su pedido ya está listo! 🔔');
       espera(2200, () => volverBase(ms));
     });
@@ -540,46 +619,118 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
     local.bolsas.forEach((b, i) => { b.visible = i < nOtros; });
   }
 
-  /* ---------- Para llevar y delivery ---------- */
-  const repartidor = persona(ctx, gente, { ropa: '#E67929', pantalon: '#1C1C22', gorro: 'casco', rol: 'repartidor', lentes: false, estilo: 'corto' });
-  const moto = crearMoto(ctx);
-  const parqueo = G(entradaG[0] + dirG[0] * 1.9 + dirG[1] * 3.2, entradaG[1] + dirG[1] * 1.9 + dirG[0] * 3.2);
-  const alLado = G(entradaG[0] + dirG[0] * 1.4 + dirG[1] * 2.8, entradaG[1] + dirG[1] * 1.4 + dirG[0] * 2.8);
-  moto.position.copy(parqueo); moto.rotation.y = dirG[0] ? 0 : Math.PI / 2; escena.add(moto);
-  repartidor.raiz.position.copy(alLado); repartidor.raiz.rotation.y = Math.atan2(-dirG[0], -dirG[1]) || 0; repartidor.usaCel = true;
-  escena.add(repartidor.raiz);
-  const bolsaRep = crearBolsa(ctx, repartidor.raiz, 0.3, 0.42, 0.12);
-  void bolsaRep;
-  const cajaRep = crearCaja(ctx, repartidor.raiz, 0, 0.7, 0.3);
-  const alLadoG: [number, number] = [entradaG[0] + dirG[0] * 1.4 + dirG[1] * 2.8, entradaG[1] + dirG[1] * 1.4 + dirG[0] * 2.8];
-  const lejos = G(parqueo.x + ancho / 2 + dirG[0] * 14, parqueo.z + alto / 2 + dirG[1] * 14);
+  /* ---------- Repartidores y motos: una por pedido en reparto (máx. 3; 1 en modo ligero) ---------- */
+  const maxMotos = ctx.ligero ? MAX_MOTOS_LIGERO : MAX_MOTOS;
+  const slots: Slot[] = [];
+  const quitarAgentes = (o: unknown) => { for (const a of [...agentes]) if (a.obj === o) agentes.delete(a); };
+  /** Entregando, o con su moto o él en movimiento: no se le asigna ni se le llama de vuelta. */
+  const ocupadoSlot = (x: Slot) => x.ocupado || caminando(x.moto) || caminando(x.rep.raiz);
+  function crearSlot(): Slot {
+    const o = 1.5 * slots.length; // cada moto, un poco más lejos a lo largo de la pared
+    const rep = persona(ctx, gente, { ropa: '#E67929', pantalon: '#1C1C22', gorro: 'casco', rol: 'repartidor', lentes: false, estilo: 'corto' });
+    const moto = crearMoto(ctx);
+    const parqueo = G(entradaG[0] + dirG[0] * 1.9 + dirG[1] * (3.2 + o), entradaG[1] + dirG[1] * 1.9 + dirG[0] * (3.2 + o));
+    const alLado = G(entradaG[0] + dirG[0] * 1.4 + dirG[1] * (2.8 + o), entradaG[1] + dirG[1] * 1.4 + dirG[0] * (2.8 + o));
+    const alLadoG: [number, number] = [entradaG[0] + dirG[0] * 1.4 + dirG[1] * (2.8 + o), entradaG[1] + dirG[1] * 1.4 + dirG[0] * (2.8 + o)];
+    const lejos = G(parqueo.x + ancho / 2 + dirG[0] * 14, parqueo.z + alto / 2 + dirG[1] * 14);
+    moto.position.copy(parqueo); moto.rotation.y = dirG[0] ? 0 : Math.PI / 2; escena.add(moto);
+    rep.raiz.position.copy(alLado); rep.raiz.rotation.y = Math.atan2(-dirG[0], -dirG[1]) || 0; rep.usaCel = true;
+    escena.add(rep.raiz);
+    crearBolsa(ctx, rep.raiz, 0.3, 0.42, 0.12);
+    const cajaRep = crearCaja(ctx, rep.raiz, 0, 0.7, 0.3);
+    const chip = etiqueta('sv-etq-rep', parqueo, 1.5); chip.visible = false; estiloChip(chip.el, MARCA.navy);
+    const x: Slot = { rep, moto, cajaRep, parqueo, alLado, alLadoG, lejos, estado: 'parqueada', ocupado: false, codigo: null, chip };
+    slots.push(x);
+    return x;
+  }
+  crearSlot();
 
   /** Repartidor en el piso junto a la moto parqueada: lo único que cambia al bajarse (la moto y él van siempre en un mismo grupo mientras está montado). */
-  function bajarRepartidor() {
-    moto.remove(repartidor.raiz); escena.add(repartidor.raiz);
-    repartidor.enMoto = false; repartidor.cuerpo.rotation.x = 0;
-    repartidor.raiz.position.copy(alLado); repartidor.raiz.rotation.y = Math.atan2(-dirG[0], -dirG[1]) || 0; repartidor.usaCel = true;
+  function bajarRepartidor(x: Slot) {
+    x.moto.remove(x.rep.raiz); escena.add(x.rep.raiz);
+    x.rep.enMoto = false; x.rep.cuerpo.rotation.x = 0;
+    x.rep.raiz.position.copy(x.alLado); x.rep.raiz.rotation.y = Math.atan2(-dirG[0], -dirG[1]) || 0; x.rep.usaCel = true;
   }
-  function salirEnMoto(inmediato: boolean) {
+  function salirEnMoto(x: Slot, inmediato: boolean) {
     // Causa del bug: si aquí él seguía caminando (agente propio), ese agente movía su posición LOCAL de la moto y se separaba de ella
-    for (const a of [...agentes]) if (a.obj === repartidor) agentes.delete(a);
-    repOcupado = false;
-    motoEstado = 'ruta';
-    repartidor.usaCel = false;
-    moto.add(repartidor.raiz); repartidor.raiz.position.set(0, 0.16, -0.1); repartidor.raiz.rotation.set(0, 0, 0); repartidor.enMoto = true;
-    if (inmediato || ctx.reducir) { moto.visible = false; return; }
+    quitarAgentes(x.rep);
+    x.ocupado = false;
+    x.estado = 'ruta';
+    x.rep.usaCel = false;
+    x.moto.add(x.rep.raiz); x.rep.raiz.position.set(0, 0.16, -0.1); x.rep.raiz.rotation.set(0, 0, 0); x.rep.enMoto = true;
+    if (datos) actualizarChips(datos);
+    if (inmediato || ctx.reducir) { x.moto.visible = false; return; }
     sonido.moto();
-    caminar(moto, [lejos], 4.5, () => { moto.visible = false; });
+    caminar(x.moto, [x.lejos], 4.5, () => { x.moto.visible = false; });
   }
-  function volverMoto() {
-    motoEstado = 'parqueada';
-    moto.visible = true;
-    const fin = () => { bajarRepartidor(); alCambiar(); };
-    if (ctx.reducir) { moto.position.copy(parqueo); fin(); return; }
-    moto.position.copy(lejos); sonido.moto();
-    caminar(moto, [parqueo], 4.5, fin);
+  function volverMoto(x: Slot) {
+    // Una sola moto por repartidor: si aún se alejaba, se corta ese viaje antes de traerla de vuelta
+    quitarAgentes(x.moto);
+    x.estado = 'parqueada';
+    x.moto.visible = true;
+    const fin = () => { bajarRepartidor(x); alCambiar(); };
+    if (ctx.reducir) { x.moto.position.copy(x.parqueo); fin(); return; }
+    x.moto.position.copy(x.lejos); sonido.moto();
+    caminar(x.moto, [x.parqueo], 4.5, fin);
+  }
+  /** Chip de cada repartidor en ruta: nombre, código y minutos en ruta / ETA (rojo si pasa la ETA). */
+  function actualizarChips(d: SalonVivo) {
+    slots.forEach((x, k) => {
+      const ver = x.codigo !== null && x.estado === 'ruta';
+      x.chip.visible = ver;
+      if (!ver) return;
+      const p = d.enReparto.find((e) => e.codigo === x.codigo);
+      const c = chipReparto({ nombre: nombreRepartidor(p, d.personal, k), codigo: x.codigo!, minutosEnRuta: p?.minutosEnRuta, etaMin: p?.etaMin });
+      x.chip.el.textContent = c.texto; x.chip.el.dataset.estado = c.estado;
+      x.chip.el.style.background = c.estado === 'tarde' ? '#B22234' : MARCA.navy;
+    });
+  }
+  /** Una moto por pedido en reparto: salen al pasar a reparto y vuelven cuando el pedido deja de estarlo. */
+  function repartirEnMotos(d: SalonVivo, primera: boolean) {
+    const enRuta = d.enReparto.map((p) => p.codigo);
+    const vigentes = new Set([...enRuta, ...d.despacho.filter((p) => p.modalidad === 'DELIVERY').map((p) => p.codigo)]);
+    const vista = Array.from({ length: maxMotos }, (_, k) => (slots[k] ? { codigo: slots[k].codigo, ocupado: ocupadoSlot(slots[k]) } : { codigo: null, ocupado: false }));
+    const { asignar, liberar: sueltos } = repartirMotos(vista, enRuta, vigentes);
+    for (const k of sueltos) { const x = slots[k]; x.codigo = null; if (x.estado === 'ruta') volverMoto(x); }
+    for (const [k, cod] of asignar) {
+      while (slots.length <= k) crearSlot();
+      const x = slots[k]; x.codigo = cod;
+      if (x.estado === 'parqueada') salirEnMoto(x, primera);
+    }
+    actualizarChips(d);
   }
 
+  /* ---------- Lista de espera: grupos de pie junto a la entrada ---------- */
+  const esperaVis = new Map<string, { pers: Persona[]; etq: Etq }>();
+  function aplicarEspera(d: SalonVivo, primera: boolean) {
+    const vista = gruposEspera(d.espera, ctx.ligero ? ESPERA_TOPE_LIGERO : ESPERA_TOPE);
+    const claves = new Set(vista.map((v) => v.clave));
+    for (const [c, g] of [...esperaVis]) {
+      if (claves.has(c)) continue;
+      esperaVis.delete(c); ctx.quitarEtiqueta(g.etq);
+      // Ya les dieron mesa: entran por la puerta y desaparecen (el grupo sentado llega aparte)
+      for (const per of g.pers) caminar(per, [entradaG], 1.6, () => retirar(per));
+    }
+    vista.forEach((v, gi) => {
+      const ex = esperaVis.get(v.clave);
+      if (ex) { ex.etq.el.textContent = v.texto; return; }
+      const lado = gi % 2 ? -1 : 1, base0 = 0.9 + Math.floor(gi / 2) * 1.1;
+      const pers: Persona[] = [];
+      for (let i = 0; i < v.mostrar; i++) {
+        const per = persona(ctx, gente, opcionesClasicas(`espera:${v.clave}:${i}`));
+        const lat = lado * (base0 + i * 0.4);
+        const sp = libreEn(entradaG[0] - dirG[0] * 1.2 + dirG[1] * lat, entradaG[1] - dirG[1] * 1.2 + dirG[0] * lat);
+        const mira = Math.atan2(-dirG[0], -dirG[1]) || 0;
+        escena.add(per.raiz); pers.push(per);
+        if (primera) { per.raiz.position.copy(G(sp[0], sp[1])); per.raiz.rotation.y = mira; }
+        else { per.raiz.position.copy(G(afueraG[0], afueraG[1])); caminar(per, [entradaG, ...rutaDesdeEntrada(sp)], 1.6, () => { per.raiz.rotation.y = mira; }); }
+      }
+      const etq = etiqueta('sv-etq-espera', pers[0].raiz, 1.9); etq.el.textContent = v.texto; estiloChip(etq.el, MARCA.naranja);
+      esperaVis.set(v.clave, { pers, etq });
+    });
+  }
+
+  /* ---------- Para llevar ---------- */
   function aplicarLlevar(d: SalonVivo, primera: boolean) {
     const vivosLlevar = [...d.caja, ...d.cocina, ...d.despacho].filter((p) => p.modalidad === 'LLEVAR');
     const codigos: string[] = [];
@@ -594,6 +745,7 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
       if (previo) {
         const pl = vivosLlevar.find((x) => x.codigo === cod);
         previo.per = refrescarAvatar(previo.per, pl?.avatar, `${pl?.id ?? cod}:0`);
+        ponerNombre(previo.per, ctx.ligero ? null : primerNombre(pl?.cliente));
         continue;
       }
       const usados = new Set([...clientesLlevar.values()].map((c) => c.spot));
@@ -603,6 +755,7 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
       const per = crearCliente(pl?.avatar, `${pl?.id ?? cod}:0`);
       escena.add(per.raiz);
       clientesLlevar.set(cod, { per, spot });
+      ponerNombre(per, ctx.ligero ? null : primerNombre(pl?.cliente));
       const sp = local.esperaLlevar[spot];
       if (primera) { per.raiz.position.copy(G(sp[0], sp[1])); per.raiz.rotation.y = Math.PI; }
       else {
@@ -638,7 +791,7 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
       const g = grupos.get(m.id);
       if (ocupada && !g) llegarMesa(m, primera);
       else if (!ocupada && g) irseMesa(m, previoMesa.get(m.id) === 'POR_COBRAR');
-      if (dm.estado === 'POR_COBRAR' && previoMesa.get(m.id) && previoMesa.get(m.id) !== 'POR_COBRAR' && !primera) tareas.push({ tipo: 'cuenta', mesaId: m.id });
+      if (dm.estado === 'POR_COBRAR' && previoMesa.get(m.id) && previoMesa.get(m.id) !== 'POR_COBRAR' && !primera) encolar({ tipo: 'cuenta', mesaId: m.id });
       const gm = grupos.get(m.id);
       if (ocupada && gm && gm.personas.length) {
         gm.personas[0] = refrescarAvatar(gm.personas[0], dm.pedido?.avatar, `${dm.pedido?.id ?? dm.pedido?.codigo ?? m.id}:0`);
@@ -654,9 +807,9 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
       // Una sola entrega por pedido (llave por id), aunque los datos se repitan
       const pasos = planEntrega({ id: p.id, modalidad: p.modalidad, estado: 'LISTO', areas: p.areas }, entregas);
       if (pasos.length === 0) continue;
-      if (p.modalidad === 'MESA' && p.mesaIds[0] && mesaPorId(p.mesaIds[0])) tareas.push({ tipo: 'pedido', codigo: p.codigo, mesaId: p.mesaIds[0] });
-      else if (p.modalidad === 'LLEVAR') tareas.push({ tipo: 'llevar', codigo: p.codigo });
-      else if (p.modalidad === 'DELIVERY') tareas.push({ tipo: 'delivery', codigo: p.codigo });
+      if (p.modalidad === 'MESA' && p.mesaIds[0] && mesaPorId(p.mesaIds[0])) encolar({ tipo: 'pedido', codigo: p.codigo, mesaId: p.mesaIds[0] });
+      else if (p.modalidad === 'LLEVAR') encolar({ tipo: 'llevar', codigo: p.codigo });
+      else if (p.modalidad === 'DELIVERY') encolar({ tipo: 'delivery', codigo: p.codigo });
       if (!primera) {
         sonido.campana();
         const dest = p.modalidad === 'MESA' ? p.mesas[0] ?? 'mesa' : p.modalidad === 'DELIVERY' ? 'delivery' : 'para llevar';
@@ -678,9 +831,11 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
     const firma = nuevo.caja.map((p) => p.codigo).join(',');
     if (!primera && firma !== firmaCaja && local.cajero) { local.cajero.trabajando = t + 1.4; sonido.caja(); }
     firmaCaja = firma;
-    // Delivery: la moto sale cuando hay pedidos en reparto y vuelve cuando ya no hay
-    if (nuevo.enReparto.length > 0 && motoEstado === 'parqueada' && !repOcupado && !caminando(repartidor.raiz)) salirEnMoto(primera);
-    else if (nuevo.enReparto.length === 0 && motoEstado === 'ruta') volverMoto();
+    // Delivery: una moto por pedido en reparto; sale al pasar a reparto y vuelve cuando deja de estarlo
+    repartirEnMotos(nuevo, primera);
+    aplicarEspera(nuevo, primera);
+    sincronizarPersonal(nuevo);
+    cocina.aplicar(nuevo);
     sonido.murmullo(nuevo.conteos.personas);
     alCambiar();
   }
@@ -732,6 +887,19 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
     c.orbitan.forEach((s) => { const a = t * 1.2 + s.userData.fase; s.position.set(Math.cos(a) * 1.1, 2.3 + Math.sin(a * 2) * 0.2, Math.sin(a) * 1.1); s.rotation.y = t * 3; });
   }
 
+  /** Mientras comen, los vasos bajan de nivel y los platos se vacían (minutos desde que se sirvió la mesa). */
+  let proxConsumo = 0;
+  function consumir() {
+    for (const m of local.mesas) {
+      const ts = servidaT.get(m.id);
+      if (ts === undefined || !m.comida.children.length) continue;
+      const n = nivelConsumo((t - ts) / 60);
+      if (Math.abs((nivelDibujado.get(m.id) ?? 1) - n) < 0.02) continue;
+      nivelDibujado.set(m.id, n);
+      m.comida.children.forEach((h) => aplicarConsumo(h, n));
+    }
+  }
+  const cocina = crearCocinaVisual(ctx, local, sonido);
   ponerCapri(TEMAS.normal);
 
   return {
@@ -740,8 +908,8 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
     decir,
     accion,
     capriObj,
-    moto,
-    caminandoMoto: () => caminando(moto),
+    moto: slots[0].moto,
+    caminandoMoto: () => slots.some((x) => caminando(x.moto)),
     estaCaminando: caminando,
     /** Qué hace Capri, para el director de cámara (dónde está, si camina, si está en una mesa o en el despacho). */
     focoCapri(): Foco & { pos: V2; rumboY: number; mesa: { centro: V2; personas: V2[] } | null } {
@@ -754,7 +922,8 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
         else if (typeof tk === 'object' && tk.tipo === 'delivery' && Math.hypot(capriObj.position.x - G(entradaG[0], entradaG[1]).x, capriObj.position.z - G(entradaG[0], entradaG[1]).z) < 3) {
           // En la puerta: se encuadran Capri y el repartidor
           const e = G(entradaG[0], entradaG[1]);
-          cerca = 'mesa'; mesa = { centro: { x: e.x, z: e.z }, personas: [{ x: repartidor.raiz.position.x, z: repartidor.raiz.position.z }] };
+          const rep = (slots.find((x) => x.codigo === tk.codigo) ?? slots[0]).rep;
+          cerca = 'mesa'; mesa = { centro: { x: e.x, z: e.z }, personas: [{ x: rep.raiz.position.x, z: rep.raiz.position.z }] };
         } else if (local.despachoPunto) { const dp = G(local.despachoPunto[0], local.despachoPunto[1]); if (Math.hypot(dp.x - pos.x, dp.z - pos.z) < 2.2) cerca = 'cocina'; }
       }
       const haciaCocina = typeof tk === 'object' && tk !== null && (tk.tipo === 'pedido' || tk.tipo === 'llevar' || tk.tipo === 'delivery') && !bandejaC.visible && !bolsaC.visible && !cajaC.visible;
@@ -770,7 +939,9 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
       if (globoC.visible && t > globoCHasta) globoC.visible = false;
       if (globoCaja.visible && t > globoCajaHasta) globoCaja.visible = false;
       for (const ms of meseros) if (!ms.esCapri && ms.globo.visible && t > ms.globoHasta) ms.globo.visible = false;
-      if (moto.visible && agentes.size && [...agentes].some((a) => a.obj === moto)) moto.userData.ruedas.forEach((r: THREE.Mesh) => { r.rotation.z -= dt * 14; });
+      for (const x of slots) if (x.moto.visible && agentes.size && [...agentes].some((a) => a.obj === x.moto)) x.moto.userData.ruedas.forEach((r: THREE.Mesh) => { r.rotation.z -= dt * 14; });
+      cocina.paso(t, dt);
+      if (t >= proxConsumo) { proxConsumo = t + 2; consumir(); }
       for (const z of local.zonas.values()) z.tortas?.forEach((g, i) => { g.rotation.y = t * (z.carga ? 1.5 : 0.4) + i; });
     },
     resumenMeseros(): ResumenMesero[] {
@@ -780,7 +951,7 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
         return { nombre: ms.nombre, esCapri: ms.esCapri, ocupado: !!tk && tk !== 'paseo', texto: txt };
       });
     },
-    destruir() { vivo = false; for (const id of timers) clearTimeout(id); timers.clear(); agentes.clear(); },
+    destruir() { vivo = false; cocina.destruir(); for (const id of timers) clearTimeout(id); timers.clear(); agentes.clear(); },
   };
 }
 

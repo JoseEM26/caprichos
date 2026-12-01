@@ -4,6 +4,7 @@ import type { Motor, ModoHora, VistaCamara } from './escena3d/motor';
 import { TEMAS } from './escena3d/temas';
 import { PanelPendientes } from './PanelPendientes';
 import { PanelMesa } from './PanelMesa';
+import { ETAPA_TEXTO, seguirPedido } from './escena3d/seguirPedido';
 import { salonVivoApi, type VistaRemota } from './salonVivoApi';
 import { useSalonVivo } from './useSalonVivo';
 import type { AccesoTv } from '../../tv/PuertaTv';
@@ -55,6 +56,8 @@ export function SalonVivoView({ tv = false, acceso }: { tv?: boolean; acceso?: A
   const [voz, setVoz] = useState(false);
   const [reloj, setReloj] = useState(relojLima);
   const [mesaId, setMesaId] = useState<string | null>(null);
+  const [siguiendo, setSiguiendo] = useState<string | null>(null);
+  const [calidadBajada, setCalidadBajada] = useState(false);
   const [eleccionTv, setEleccionTv] = useState<VistaRemota | 'auto' | null>(null);
   const [avisoTv, setAvisoTv] = useState<{ ok: boolean; texto: string } | null>(null);
   const completa = usePantallaCompletaActiva();
@@ -66,6 +69,12 @@ export function SalonVivoView({ tv = false, acceso }: { tv?: boolean; acceso?: A
   const piso = useMemo(() => pisos.find((p) => p.id === pisoId) ?? pisos.find((p) => p.elementos.some((e) => e.tipo === 'MESA' && e.activo)) ?? pisos[0], [pisos, pisoId]);
 
   useEffect(() => { if (motor) { motor.camara(camara); if (tema !== 'normal') motor.tema(tema); motor.hora(hora); } }, [motor]);
+
+  // Seguir un pedido: la barra sale de los datos reales y se quita sola si el pedido ya no está
+  const etapaSeguida = siguiendo && datos ? seguirPedido(datos, siguiendo)?.etapa ?? null : null;
+  useEffect(() => { if (siguiendo && datos && !etapaSeguida) setSiguiendo(null); }, [siguiendo, datos, etapaSeguida]);
+  useEffect(() => { motor?.seguirPedido?.(siguiendo); }, [motor, siguiendo, datos]);
+  const seguir = (codigo: string | null) => { setSiguiendo(codigo); if (codigo) setCamara('capri'); };
 
   // En la TV: la cámara que se elige desde el panel manda (null = la TV sigue como estaba)
   useEffect(() => { if (tv && camaraRemota) { setCamara(camaraRemota); motor?.camara(camaraRemota); } }, [tv, camaraRemota, motor]);
@@ -115,7 +124,7 @@ export function SalonVivoView({ tv = false, acceso }: { tv?: boolean; acceso?: A
         <section className="sv-escena" aria-label="Salón de Caprichos en 3D">
           {con3d && piso ? (
             <Suspense fallback={<div className="sv-sin3d" role="status">Preparando el salón en 3D…</div>}>
-              <Escena3D piso={piso} datos={datos} reducir={reducir} ligero={ligero} onMotor={setMotor} alMeseros={sinMeseros} onError={alError} alTocarMesa={setMesaId} />
+              <Escena3D piso={piso} datos={datos} reducir={reducir} ligero={ligero} onMotor={setMotor} alMeseros={sinMeseros} onError={alError} alTocarMesa={setMesaId} alCalidad={() => setCalidadBajada(true)} />
             </Suspense>
           ) : (
             <div className="sv-sin3d" role="status">
@@ -169,6 +178,13 @@ export function SalonVivoView({ tv = false, acceso }: { tv?: boolean; acceso?: A
               )}
             </div>
           )}
+          {siguiendo && etapaSeguida && (
+            <div className="sv-siguiendo" role="status">
+              <span>Siguiendo <b>{siguiendo}</b> · {ETAPA_TEXTO[etapaSeguida]}</span>
+              {!tv && <button type="button" onClick={() => seguir(null)} aria-label={`Dejar de seguir ${siguiendo}`}>✕</button>}
+            </div>
+          )}
+          {calidadBajada && <span className="sv-calidad" role="status">Calidad ajustada</span>}
           {mesaAbierta && <PanelMesa key={mesaAbierta.id} mesa={mesaAbierta} onCerrar={() => setMesaId(null)} />}
           {con3d && !tv && !completa && (
             <div className="sv-camara-tv">
@@ -184,7 +200,7 @@ export function SalonVivoView({ tv = false, acceso }: { tv?: boolean; acceso?: A
           <p className="sv-aviso-avatar">¿Quieres verte así? Personaliza tu avatar en la carta tocando <b>⋯</b></p>
           {tv && !completa && <p className="sv-ayuda-tv">En pantalla completa los controles se esconden. Para salir, presiona Esc.</p>}
         </section>
-        <PanelPendientes datos={datos} reloj={reloj} tv={tv} reducir={reducir} alElegir={setMesaId} />
+        <PanelPendientes datos={datos} reloj={reloj} tv={tv} reducir={reducir} alElegir={setMesaId} siguiendo={siguiendo} alSeguir={tv ? undefined : seguir} />
       </div>
     </div>
   );

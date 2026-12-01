@@ -7,7 +7,9 @@ import { crearDecoracion, crearParticulas, TEMAS } from './temas';
 import { crearSonido } from './sonido';
 import { planoAEscena, type PlanoEscena } from './planoAEscena';
 import type { Persona } from './personas';
-import { factorSuave, puedeInteractuar, poseDeEstado, siguienteEstado, suavizarAngulo, type EstadoCamara, type EstadoDirector, type Mundo, type Pose, type V2, type V3 } from './camaraDirector';
+import { avanzarCine, cineInicial, factorSuave, puedeInteractuar, poseCocina, poseDeEstado, siguienteEstado, suavizarAngulo, type EstadoCamara, type EstadoCine, type EstadoDirector, type Mundo, type Pose, type V2, type V3 } from './camaraDirector';
+import { crearDetectorFps } from './calidad';
+import { poseSeguida, seguirPedido, type DestinoSeguido, type EtapaSeguida } from './seguirPedido';
 import type { PisoVivo, SalonVivo } from '../salonVivoApi';
 
 /**
@@ -28,6 +30,8 @@ export interface OpcionesMotor {
   alMeseros?: (m: ResumenMesero[]) => void;
   /** Tocar (clic o toque) una mesa en el 3D: recibe el id de la mesa del plano. */
   alTocarMesa?: (id: string) => void;
+  /** Se llama una vez cuando los cuadros por segundo bajaron de 24 y la calidad se redujo sola. */
+  alCalidadAjustada?: () => void;
 }
 
 export interface Motor {
@@ -35,6 +39,8 @@ export interface Motor {
   camara: (v: VistaCamara) => void;
   /** Vuelve a seguir a Capri (botón «Centrar»): deshace el zoom o el arrastre y retoma el director de cámara. */
   centrar: () => void;
+  /** La cámara acompaña a ese pedido (null = deja de seguir). Devuelve su etapa real o null si no está en los datos. */
+  seguirPedido: (codigo: string | null) => EtapaSeguida | null;
   /** Estado actual del director de cámara (para pruebas y para el letrero de depuración). */
   estadoCamara: () => EstadoCamara;
   /** Pose actual de la cámara y si el usuario puede moverla (solo para pruebas). */
@@ -91,7 +97,9 @@ export function crearMotor(op: OpcionesMotor): Motor {
   const calida = new THREE.PointLight(0xFFD9A8, 0.6 * 11, 18 * k, 1); calida.position.set(0, 4, 2);
   escena.add(hemi, sol, calida);
 
+  let bajaCalidad = false;
   const ctx = crearCtx(escena, capa, ancho, alto, reducir, ligero);
+  const { G } = ctx;
   const gente = new Set<Persona>();
   const local = construirLocal(ctx, plano, gente);
   const sonido = crearSonido();
@@ -113,6 +121,7 @@ export function crearMotor(op: OpcionesMotor): Motor {
     const p = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.22, color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false, map: textura }));
     p.visible = !ligero && !reducir && local.humos.length > 0; escena.add(p);
     return (dt: number) => {
+      if (bajaCalidad) p.visible = false;
       if (!p.visible) return;
       for (let i = 0; i < n; i++) {
         vida[i] += dt * 0.5; if (vida[i] > 1) vida[i] = 0;
@@ -129,7 +138,7 @@ export function crearMotor(op: OpcionesMotor): Motor {
     const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.1, color: 0xffffff, transparent: true, opacity: 0.3, depthWrite: false, map: textura }));
     escena.add(pts);
     return (dt: number, fuentes: THREE.Vector3[]) => {
-      pts.visible = fuentes.length > 0 && !reducir && !ligero;
+      pts.visible = fuentes.length > 0 && !reducir && !ligero && !bajaCalidad;
       if (!pts.visible) return;
       for (let i = 0; i < n; i++) {
         vida[i] += dt * 0.55; if (vida[i] > 1) vida[i] = 0;
@@ -184,6 +193,9 @@ export function crearMotor(op: OpcionesMotor): Motor {
   let quietoDesde = 0, rumboSuave = 0;
   let ultimaMesa: { centro: V2; personas: V2[] } | null = null;
   let tAhora = 0;
+  let cine: EstadoCine = cineInicial();
+  let seguido: { codigo: string; etapa: EtapaSeguida; destino: DestinoSeguido } | null = null;
+  let datosVivos: SalonVivo | null = null;
   // Los límites de órbita (distancia mínima 5) solo valen cuando la cámara ya llegó a su vista: durante el vuelo desde Capri
   // (cámara a ~3 m) empujarían la cámara de golpe y la dejarían desencuadrada.
   const modoControles = (enVuelo = false) => {
@@ -201,15 +213,46 @@ export function crearMotor(op: OpcionesMotor): Motor {
     t.y = THREE.MathUtils.clamp(t.y, 0, 3);
   };
   const destinoCam = new THREE.Vector3(), objCam = new THREE.Vector3();
+  const mundoPunto = (x: number, z: number): V2 => ({ x, z });
+  const puntoDe = (o: THREE.Object3D | THREE.Vector3): V2 => { const v = new THREE.Vector3(); if ((o as THREE.Object3D).isObject3D) (o as THREE.Object3D).getWorldPosition(v); else v.copy(o as THREE.Vector3); return mundoPunto(v.x, v.z); };
+  const puertaCentro: V2 = plano.entrada ? mundoPunto(plano.entrada.cx, plano.entrada.cz) : mundoPunto(ancho / 2 - 1, 0);
+  const norm = (a: string) => a.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  const zonaDe = (area: string | null): V2 | null => {
+    if (!area) return null;
+    const z = [...local.zonas.values()].find((x) => norm(x.area) === norm(area) || norm(x.clave) === norm(area));
+    return z ? puntoDe(z.etq.pos) : null;
+  };
   function seguirCapri(t: number, dt: number) {
     const f = director.focoCapri();
     if (f.caminando || f.ocupada) quietoDesde = t;
     f.quietoS = t - quietoDesde;
-    dirCam = siguienteEstado(dirCam, f, t);
     rumboSuave = suavizarAngulo(rumboSuave, f.rumboY, reducir ? 1 : factorSuave(dt, 0.6));
     if (f.mesa) ultimaMesa = f.mesa;
     mundo.aspecto = camara.aspect;
-    const pose = poseDeEstado({ estado: dirCam.estado, capri: f.pos, rumbo: rumboSuave, mesa: f.mesa ?? (dirCam.estado === 'EN_MESA' ? ultimaMesa : null), cocina: cocinaCentro, camaraActual: { x: camara.position.x, z: camara.position.z } }, mundo);
+    const actual = { x: camara.position.x, z: camara.position.z };
+    let pose: Pose;
+    if (seguido) {
+      // Seguir un pedido manda sobre el cine y sobre el director: se acompaña su etapa real
+      const g = (x: number, y: number) => { const v = G(x, y); return mundoPunto(v.x, v.z); };
+      pose = poseSeguida(seguido.destino, {
+        caja: local.cajero ? puntoDe(local.cajero.raiz) : g(local.pagoPunto[0], local.pagoPunto[1]),
+        despacho: local.despachoPunto ? g(local.despachoPunto[0], local.despachoPunto[1]) : cocinaCentro,
+        puerta: puertaCentro, cocina: cocinaCentro, zona: zonaDe,
+        mesa: (id) => { const m = local.mesas.find((x) => x.id === id); return m ? mundoPunto(m.cx, m.cz) : null; },
+        capri: f.pos, rumbo: rumboSuave, capriLleva: f.caminando && f.ocupada,
+      }, mundo, actual);
+      dirCam = { ...dirCam, desde: t };
+    } else {
+      cine = avanzarCine(cine, datosVivos?.cocina.map((p) => p.codigo) ?? [], datosVivos?.enReparto.map((p) => p.codigo) ?? [], t, dirCam.desde);
+      if (cine.corte) {
+        const punto = cine.corte.tipo === 'COCINA' ? cocinaCentro : puertaCentro;
+        pose = poseCocina(punto, punto, mundo);
+        dirCam = { ...dirCam, desde: t }; // el director espera MIN_ESTADO después del corte: sin saltos
+      } else {
+        dirCam = siguienteEstado(dirCam, f, t);
+        pose = poseDeEstado({ estado: dirCam.estado, capri: f.pos, rumbo: rumboSuave, mesa: f.mesa ?? (dirCam.estado === 'EN_MESA' ? ultimaMesa : null), cocina: cocinaCentro, camaraActual: actual, t, quietoS: f.quietoS }, mundo);
+      }
+    }
     destinoCam.set(...pose.pos); objCam.set(...pose.obj);
     // Cortes en vez de movimientos si se prefiere menos movimiento; si no, transiciones suaves de 1 a 2 segundos
     const k = reducir ? 1 : factorSuave(dt);
@@ -286,9 +329,26 @@ export function crearMotor(op: OpcionesMotor): Motor {
   const reloj = new THREE.Clock();
   let raf = 0, ultimo = 0, vivo = true;
   const intervalo = reducir ? 120 : ligero ? 33 : 0;
+  // Calidad automática: solo si no se pidió ya el modo ligero ni menos movimiento (ya van livianos)
+  const detector = ligero || reducir ? null : crearDetectorFps();
+  let ultimoCuadro = 0;
+  function bajarCalidad() {
+    bajaCalidad = true;
+    renderer.setPixelRatio(1); ajustar();
+    renderer.shadowMap.enabled = false; sol.castShadow = false;
+    escena.traverse((o) => { const m = (o as THREE.Mesh).material; if (m) for (const x of Array.isArray(m) ? m : [m]) x.needsUpdate = true; });
+    particulas.puntos.visible = false;
+    op.alCalidadAjustada?.();
+  }
   function bucle(ms: number) {
     if (!vivo) return;
     raf = requestAnimationFrame(bucle);
+    // Pestaña oculta: no se dibuja nada (y el reloj no acumula el tiempo de ausencia)
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') { reloj.getDelta(); ultimoCuadro = 0; return; }
+    if (detector && !bajaCalidad) {
+      if (ultimoCuadro && detector.muestra(ms / 1000, (ms - ultimoCuadro) / 1000)) bajarCalidad();
+      ultimoCuadro = ms;
+    }
     if (intervalo && ms - ultimo < intervalo) return;
     ultimo = ms;
     const dt = Math.min(reloj.getDelta(), 0.1), t = reloj.elapsedTime;
@@ -325,11 +385,20 @@ export function crearMotor(op: OpcionesMotor): Motor {
         }
       }
       despachoPrevio = new Set(d.despacho.map((x) => x.codigo));
+      datosVivos = d;
+      if (seguido) { const s = seguirPedido(d, seguido.codigo); seguido = s ? { codigo: seguido.codigo, ...s } : null; }
       director.aplicar(d, primera);
       primera = false;
     },
     camara(v) { vista = v; volando = true; modoControles(true); if (v === 'capri') reiniciarSeguimiento(); },
     centrar() { vista = 'capri'; volando = true; modoControles(); reiniciarSeguimiento(); },
+    seguirPedido(codigo) {
+      if (!codigo) { seguido = null; return null; }
+      const s = datosVivos ? seguirPedido(datosVivos, codigo) : null;
+      seguido = s ? { codigo, ...s } : null;
+      if (seguido && vista !== 'capri') { vista = 'capri'; volando = true; modoControles(); }
+      return s?.etapa ?? null;
+    },
     estadoCamara: () => dirCam.estado,
     poseCamara: () => ({ pos: [camara.position.x, camara.position.y, camara.position.z], obj: [controles.target.x, controles.target.y, controles.target.z], interactiva: controles.enabled }),
     tema(clave) {

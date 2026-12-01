@@ -94,7 +94,7 @@ export function useCarrusel(vista: React.RefObject<HTMLElement | null>, lista: R
 
 const nombreArea = (n: string) => n.charAt(0).toUpperCase() + n.slice(1).toLowerCase();
 
-function Tarjeta({ p, alElegir }: { p: Pendiente; alElegir?: (mesaId: string) => void }) {
+function Tarjeta({ p, alElegir, siguiendo, alSeguir }: { p: Pendiente; alElegir?: (mesaId: string) => void; siguiendo?: string | null; alSeguir?: (codigo: string | null) => void }) {
   const abre = alElegir && p.mesaId ? () => alElegir(p.mesaId!) : undefined;
   return (
     <li
@@ -111,6 +111,11 @@ function Tarjeta({ p, alElegir }: { p: Pendiente; alElegir?: (mesaId: string) =>
           : <span className="sv-pend-cod"><small>{p.codigo.slice(0, 3)}</small>{p.codigo.slice(3)}</span>}
         <span className="sv-pend-donde">{p.donde}</span>
         <span className="sv-pend-etapa">{ETIQUETA[p.etapa]}</span>
+        {alSeguir && (
+          <button type="button" className="sv-pend-seguir" aria-pressed={siguiendo === p.codigo} aria-label={`${siguiendo === p.codigo ? 'Dejar de seguir' : 'Seguir'} el pedido ${p.codigo}`} onClick={(e) => { e.stopPropagation(); alSeguir(siguiendo === p.codigo ? null : p.codigo); }} onKeyDown={(e) => e.stopPropagation()}>
+            {siguiendo === p.codigo ? 'Siguiendo' : 'Seguir'}
+          </button>
+        )}
       </div>
       <div className="sv-pend-barra" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={p.porcentaje} aria-label={`${p.codigo}: ${ETIQUETA[p.etapa]}, ${p.porcentaje}%`}>
         <i style={{ width: `${p.porcentaje}%` }} />
@@ -140,7 +145,7 @@ function Tarjeta({ p, alElegir }: { p: Pendiente; alElegir?: (mesaId: string) =>
  * `tv`: la franja de abajo de la pantalla de la TV: solo la hora y el carrusel de pedidos (en bucle continuo si no caben).
  * Sin `tv`: el panel del admin, con el resumen y la lista vertical.
  */
-export function PanelPendientes({ datos, reloj, tv = false, reducir = false, alElegir }: { datos: SalonVivo; reloj: string; tv?: boolean; reducir?: boolean; alElegir?: (mesaId: string) => void }) {
+export function PanelPendientes({ datos, reloj, tv = false, reducir = false, alElegir, siguiendo, alSeguir }: { datos: SalonVivo; reloj: string; tv?: boolean; reducir?: boolean; alElegir?: (mesaId: string) => void; siguiendo?: string | null; alSeguir?: (codigo: string | null) => void }) {
   const lista = pendientesDe(datos);
   const cuenta = (e: EtapaPendiente) => lista.filter((p) => p.etapa === e).length;
   const vistaRef = useRef<HTMLDivElement>(null);
@@ -180,7 +185,7 @@ export function PanelPendientes({ datos, reloj, tv = false, reducir = false, alE
       </div>
       <ol className="sv-pend-lista" aria-live="polite">
         {lista.length === 0 && <li className="sv-pend-vacio">No hay pedidos pendientes 🎉</li>}
-        {lista.map((p) => <Tarjeta key={p.id} p={p} alElegir={alElegir} />)}
+        {lista.map((p) => <Tarjeta key={p.id} p={p} alElegir={alElegir} siguiendo={siguiendo} alSeguir={alSeguir} />)}
       </ol>
     </aside>
   );

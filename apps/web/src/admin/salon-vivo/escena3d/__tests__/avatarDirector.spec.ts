@@ -29,6 +29,7 @@ const AV = { url: '/archivos/a.png', config: { genero: 'mujer' } };
 function armar(ligero = false) {
   const datos = salonEjemplo();
   datos.caja = []; // sin clientes para llevar: aquí se cuentan solo los de las mesas
+  datos.espera = []; datos.personal = []; // ni lista de espera ni meseros extra: solo los clientes de las mesas
   const plano = planoAEscena(datos.pisos[0]);
   const escena = new THREE.Scene();
   const ctx = crearCtx(escena, document.createElement('div'), plano.ancho, plano.alto, false, ligero);

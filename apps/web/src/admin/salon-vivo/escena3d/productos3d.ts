@@ -54,6 +54,15 @@ export function planServicio(lineas: LineaVivo[], personas: number): Reparto[] {
   return plan;
 }
 
+/** Minutos que dura comer o beber lo servido; pasado ese tiempo queda el mínimo. */
+export const MIN_CONSUMO = 20;
+export const NIVEL_MIN = 0.12;
+/** Nivel (1 = recién servido, NIVEL_MIN = casi vacío) según los minutos desde que se sirvió. Puro. */
+export function nivelConsumo(minutosDesdeServido: number, total = MIN_CONSUMO): number {
+  const m = Number.isFinite(minutosDesdeServido) ? Math.max(0, minutosDesdeServido) : 0;
+  return Math.max(NIVEL_MIN, Math.min(1, 1 - m / total));
+}
+
 // ---- dibujo ----
 type G = THREE.Group;
 
@@ -65,6 +74,7 @@ export function dibujarProducto(ctx: Ctx, tipo: TipoProducto, padre: THREE.Objec
     malla(new THREE.CylinderGeometry(rs, ri, h, 14), M(c, o), px, py + h / 2, pz, g);
   const plato = () => cil(0.11, 0.11, 0.015, '#FFFFFF', 0);
   const p = piezaDeTipo(tipo);
+  g.userData.pieza = p; g.userData.bebida = esBebida(tipo);
   let alto = 0.17;
   switch (p) {
     case 'vaso_alto':
@@ -101,7 +111,31 @@ export function dibujarProducto(ctx: Ctx, tipo: TipoProducto, padre: THREE.Objec
     default:
       plato(); cil(0.06, 0.06, 0.05, '#C9874A', 0.015);
   }
+  g.children.forEach((h) => { h.userData.y0 = h.position.y; h.userData.x0 = h.position.x; h.userData.z0 = h.position.z; });
   return y + alto * esc;
+}
+
+/**
+ * Baja el nivel de la bebida o «vacía» el plato de una pieza dibujada por `dibujarProducto` (1 = recién servido).
+ * Vaso: el vaso se acorta y lo de arriba baja con el nivel; taza: baja el café; plato: la comida (todo menos el plato) se achica.
+ */
+export function aplicarConsumo(g: THREE.Object3D, nivel: number) {
+  const pieza = g.userData.pieza as Pieza | undefined;
+  if (!pieza) return;
+  const [primero, ...resto] = g.children;
+  if (!primero) return;
+  if (pieza === 'taza') { if (resto[0]) resto[0].position.y = (resto[0].userData.y0 as number) - 0.05 * (1 - nivel); return; }
+  if (g.userData.bebida) {
+    const h = (primero as THREE.Mesh).geometry instanceof THREE.CylinderGeometry ? ((primero as THREE.Mesh).geometry as THREE.CylinderGeometry).parameters.height : 0.17;
+    primero.scale.y = nivel; primero.position.y = (primero.userData.y0 as number) * nivel;
+    for (const o of resto) o.position.y = (o.userData.y0 as number) - h * (1 - nivel);
+    return;
+  }
+  const BASE = 0.015; // sobre el plato
+  for (const o of resto) {
+    o.scale.setScalar(nivel);
+    o.position.set((o.userData.x0 as number) * nivel, BASE + ((o.userData.y0 as number) - BASE) * nivel, (o.userData.z0 as number) * nivel);
+  }
 }
 
 /** Bandeja de Capri: exactamente las piezas del pedido que entrega (la base, primer hijo, queda). */
