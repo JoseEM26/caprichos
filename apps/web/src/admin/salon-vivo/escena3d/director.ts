@@ -9,7 +9,8 @@ import { cargarMotorAvatar, construirPersonaAvatar, usaAvatarReal, type MotorAva
 import { cantidadClientes, opcionesClasicas, TOPE_PERSONAS, TOPE_PERSONAS_LIGERO } from './acompanantes';
 import type { Foco, V2 } from './camaraDirector';
 import { repartirSillas, revisarAtasco, rastroNuevo, type Rastro } from './atasco';
-import { estaListo, frasePaseo, planEntrega, productosBandeja } from './entrega';
+import { estaListo, frasePaseo, lineasListasParaLlevar, planEntrega, productosBandeja } from './entrega';
+import { dibujarProducto, echaVapor, planServicio, ponerPiezasBandeja, tiposDeLineas } from './productos3d';
 import type { AvatarVivo, PedidoVivo, SalonVivo } from '../salonVivoApi';
 
 /**
@@ -314,10 +315,22 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
     const ped = datos?.mesas.find((x) => x.id === m.id)?.pedido;
     const { vasos, platos } = productosBandeja(ped?.bebidas, ped?.productos);
     const hayDatos = !!ped && ((ped.bebidas ?? 0) > 0 || (ped.productos ?? 0) > 0);
+    const plan = ped?.lineas?.length ? planServicio(ped.lineas, n) : null;
     m.sillas.slice(0, n).forEach((s, i) => {
       const pos = s.local.clone().multiplyScalar(0.45);
+      if (plan) {
+        // Cada cliente recibe lo suyo: su bebida y su plato (un poco hacia cada lado de la silla)
+        const r = plan[i] ?? { bebida: null, plato: null };
+        const lado = new THREE.Vector3(-pos.z, 0, pos.x).normalize().multiplyScalar(0.09);
+        if (r.plato) dibujarProducto(ctx, r.plato, m.comida, pos.x - lado.x, 0.755, pos.z - lado.z);
+        if (r.bebida) {
+          const alto = dibujarProducto(ctx, r.bebida, m.comida, pos.x + lado.x, 0.755, pos.z + lado.z);
+          if (echaVapor(r.bebida)) m.vapor.push(new THREE.Vector3(m.cx + pos.x + lado.x, alto + 0.04, m.cz + pos.z + lado.z));
+        }
+        return;
+      }
       malla(new THREE.CylinderGeometry(0.13, 0.13, 0.02, 16), M('#FFFFFF'), pos.x, 0.76, pos.z, m.comida);
-      // Con los datos del pedido: un vaso por bebida y comida en los platos que corresponden; sin datos, lo de siempre
+      // Sin líneas (datos viejos): un vaso por bebida y comida en los platos que corresponden; sin datos, lo de siempre
       const tipo = hayDatos ? (i < vasos ? 0 : i < vasos + platos ? 1 + ((i + Number(m.id)) % 2) : -1) : (i + Number(m.id)) % 3;
       if (tipo === -1) return;
       if (tipo === 0) { malla(new THREE.CylinderGeometry(0.06, 0.05, 0.17, 12), M('#E67929'), pos.x, 0.86, pos.z, m.comida); m.vapor.push(new THREE.Vector3(m.cx + pos.x, 0.96, m.cz + pos.z)); }
@@ -409,8 +422,10 @@ export function crearDirector(ctx: Ctx, plano: PlanoEscena, local: Local, gente:
       espera(650, () => {
         despachoOcupado = false;
         const pl = pedidoListo(tk.codigo);
-        const { vasos, platos } = productosBandeja(pl?.bebidas, pl?.productos);
-        ponerProductosBandeja(ctx, ms.bandeja, vasos, platos);
+        // Entrega parcial: lo que ya está listo va primero; si no hay detalle de listas, todo el pedido
+        const llevar = pl?.lineas?.length ? (lineasListasParaLlevar(pl.lineas).length ? lineasListasParaLlevar(pl.lineas) : pl.lineas) : null;
+        if (llevar) ponerPiezasBandeja(ctx, ms.bandeja, tiposDeLineas(llevar));
+        else { const { vasos, platos } = productosBandeja(pl?.bebidas, pl?.productos); ponerProductosBandeja(ctx, ms.bandeja, vasos, platos); }
         cargar(ms, 'bandeja'); ocultarBandeja(true);
         caminar(ms.obj, rutaA(ms.obj, puntoMesa(m)), ms.vel, () => {
           o.rotation.y = m.mira;

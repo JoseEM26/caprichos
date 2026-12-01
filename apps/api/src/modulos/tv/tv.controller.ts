@@ -1,3 +1,5 @@
+import * as crypto from 'crypto';
+import { HttpException, HttpStatus, Sse } from '@nestjs/common';
 import { Body, Controller, ForbiddenException, Get, Header, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { IsString } from 'class-validator';
 import { ComandasService } from '../cocina/comandas.service';
@@ -6,6 +8,7 @@ import { PantallaLocalService } from '../pantalla-local/pantalla-local.service';
 import { SalonVivoService } from '../salon/salon-vivo.service';
 import { TvGuard } from './tv.guard';
 import { limitarTv, llaveDe } from './tv.limite';
+import { TvEventosService } from './tv-eventos.service';
 import { TvService } from './tv.service';
 
 /** Cada TV solo lee la vista con la que se vinculó (salón no ve comandas y cocina no ve el salón). */
@@ -29,6 +32,7 @@ export class TvController {
     private readonly vivo: SalonVivoService,
     private readonly comandas: ComandasService,
     private readonly pantallaLocal: PantallaLocalService,
+    private readonly eventos: TvEventosService,
   ) {}
 
   @Post('codigo')
@@ -51,6 +55,20 @@ export class TvController {
   salonVivo(@Req() req: any) {
     exigirVista(req, 'SALON_VIVO');
     return this.vivo.obtener();
+  }
+
+  /** Avisos «cambió algo» para la TV del salón (SSE, la llave va en la cabecera Bearer). Solo el tipo, sin datos. */
+  @Sse('salon-vivo/eventos')
+  @UseGuards(TvGuard)
+  @Header('Cache-Control', 'no-store')
+  @Header('X-Accel-Buffering', 'no')
+  salonVivoEventos(@Req() req: any) {
+    exigirVista(req, 'SALON_VIVO');
+    limitarTv('eventos', req, 30);
+    const hash = crypto.createHash('sha256').update(llaveDe(req) ?? '').digest('hex');
+    const flujo = this.eventos.flujo(hash);
+    if (!flujo) throw new HttpException({ codigo: 'DEMASIADAS_CONEXIONES', mensaje: 'Esta pantalla ya tiene conexiones abiertas.' }, HttpStatus.TOO_MANY_REQUESTS);
+    return flujo;
   }
 
   /** Pedidos del local para la TV vinculada como «Pedidos del local»: nombre de pila, productos y pago; nunca celular, DNI ni dirección. */

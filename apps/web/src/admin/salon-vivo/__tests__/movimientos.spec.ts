@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { movimientos } from '../movimientos';
+import type { PedidoVivo } from '../salonVivoApi';
 import { pedido, salonEjemplo } from './datosEjemplo';
 
 describe('movimientos', () => {
@@ -33,5 +34,20 @@ describe('movimientos', () => {
     expect(m).toContain('Mesa 2 pide la cuenta 🙋');
     expect(m).toContain('Mesa 1 se liberó');
     expect(m).toContain('Salió el delivery: CP-W920 🛵');
+  });
+});
+
+describe('movimientos con líneas', () => {
+  it('por evento dice qué se pidió; sin la opción las frases no cambian', () => {
+    const antes = salonEjemplo();
+    const ahora = salonEjemplo();
+    const nuevo: PedidoVivo = pedido('CP-W910', { mesas: ['Mesa 4'] }) as PedidoVivo;
+    nuevo.lineas = [
+      { nombre: 'Frappé Oreo', cantidad: 2, tipo: 'FRAPPE', area: null, tamano: null, opciones: [], para: [], listas: 0, despachadas: 0 },
+      { nombre: 'Waffle', cantidad: 1, tipo: 'WAFFLE', area: null, tamano: null, opciones: [], para: [], listas: 0, despachadas: 0 },
+    ];
+    ahora.cocina = [...antes.cocina, nuevo];
+    expect(movimientos(antes, ahora, { conLineas: true })).toContain('CP-W910 · 2 × Frappé Oreo +1 más entró a cocina · Mesa 4');
+    expect(movimientos(antes, ahora)).toContain('CP-W910 entró a cocina · Mesa 4');
   });
 });

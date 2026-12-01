@@ -20,6 +20,8 @@ export interface Pendiente {
   /** Primeros productos del pedido y cuántas unidades lleva en total. */
   items: string[];
   productos: number;
+  /** Mesa del pedido (si es de mesa), para abrir su panel al tocar la tarjeta. */
+  mesaId: string | null;
 }
 
 const ETIQUETA: Record<EtapaPendiente, string> = { CAJA: 'En caja', COCINA: 'En cocina', LISTO: '¡Listo!' };
@@ -40,7 +42,7 @@ export function pendientesDe(d: SalonVivo): Pendiente[] {
       etapa === 'LISTO' ? 100 : etapa === 'CAJA' ? 12 : Math.round(25 + (p.estado === 'PREPARANDO' ? 10 : 0) + (total ? (listas / total) * 55 : 0));
     const previo = porId.get(p.id);
     if (previo && previo.porcentaje >= porcentaje) return;
-    porId.set(p.id, { id: p.id, codigo: p.codigo, donde: donde(p), cliente: p.cliente, etapa, porcentaje, minutos: p.minutos, areas: p.areas, avatarUrl: p.avatar?.url ?? null, items: p.items ?? [], productos: p.productos ?? 0 });
+    porId.set(p.id, { id: p.id, codigo: p.codigo, donde: donde(p), cliente: p.cliente, etapa, porcentaje, minutos: p.minutos, areas: p.areas, avatarUrl: p.avatar?.url ?? null, items: p.items ?? [], productos: p.productos ?? 0, mesaId: p.modalidad === 'MESA' ? p.mesaIds?.[0] ?? null : null });
   };
   // En caja solo cuenta mientras aún no entra a cocina ni está listo (por cobrar antes de preparar)
   // Los pedidos de delivery no se muestran: a los clientes del local no les interesan
@@ -92,9 +94,16 @@ export function useCarrusel(vista: React.RefObject<HTMLElement | null>, lista: R
 
 const nombreArea = (n: string) => n.charAt(0).toUpperCase() + n.slice(1).toLowerCase();
 
-function Tarjeta({ p }: { p: Pendiente }) {
+function Tarjeta({ p, alElegir }: { p: Pendiente; alElegir?: (mesaId: string) => void }) {
+  const abre = alElegir && p.mesaId ? () => alElegir(p.mesaId!) : undefined;
   return (
-    <li className={`sv-pend-item ${p.etapa.toLowerCase()} ${p.minutos >= 15 && p.etapa !== 'LISTO' ? 'tarde' : ''}`}>
+    <li
+      className={`sv-pend-item ${p.etapa.toLowerCase()} ${p.minutos >= 15 && p.etapa !== 'LISTO' ? 'tarde' : ''} ${abre ? 'tocable' : ''}`}
+      onClick={abre}
+      onKeyDown={abre ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abre(); } } : undefined}
+      tabIndex={abre ? 0 : undefined}
+      title={abre ? 'Ver el pedido de la mesa' : undefined}
+    >
       <div className="sv-pend-fila">
         {p.avatarUrl && <Retrato url={p.avatarUrl} />}
         {p.cliente
@@ -131,7 +140,7 @@ function Tarjeta({ p }: { p: Pendiente }) {
  * `tv`: la franja de abajo de la pantalla de la TV: solo la hora y el carrusel de pedidos (en bucle continuo si no caben).
  * Sin `tv`: el panel del admin, con el resumen y la lista vertical.
  */
-export function PanelPendientes({ datos, reloj, tv = false, reducir = false }: { datos: SalonVivo; reloj: string; tv?: boolean; reducir?: boolean }) {
+export function PanelPendientes({ datos, reloj, tv = false, reducir = false, alElegir }: { datos: SalonVivo; reloj: string; tv?: boolean; reducir?: boolean; alElegir?: (mesaId: string) => void }) {
   const lista = pendientesDe(datos);
   const cuenta = (e: EtapaPendiente) => lista.filter((p) => p.etapa === e).length;
   const vistaRef = useRef<HTMLDivElement>(null);
@@ -146,11 +155,11 @@ export function PanelPendientes({ datos, reloj, tv = false, reducir = false }: {
           <div className={`sv-pista ${anima ? 'anima' : ''}`} style={anima ? { animationDuration: `${Math.max(12, lista.length * SEGUNDOS_POR_TARJETA)}s` } : undefined}>
             <ol ref={listaRef} className="sv-pend-lista" aria-live="polite">
               {lista.length === 0 && <li className="sv-pend-vacio">No hay pedidos pendientes 🎉</li>}
-              {lista.map((p) => <Tarjeta key={p.id} p={p} />)}
+              {lista.map((p) => <Tarjeta key={p.id} p={p} alElegir={alElegir} />)}
             </ol>
             {anima && (
               <ol className="sv-pend-lista" aria-hidden="true">
-                {lista.map((p) => <Tarjeta key={p.id} p={p} />)}
+                {lista.map((p) => <Tarjeta key={p.id} p={p} alElegir={alElegir} />)}
               </ol>
             )}
           </div>
@@ -171,7 +180,7 @@ export function PanelPendientes({ datos, reloj, tv = false, reducir = false }: {
       </div>
       <ol className="sv-pend-lista" aria-live="polite">
         {lista.length === 0 && <li className="sv-pend-vacio">No hay pedidos pendientes 🎉</li>}
-        {lista.map((p) => <Tarjeta key={p.id} p={p} />)}
+        {lista.map((p) => <Tarjeta key={p.id} p={p} alElegir={alElegir} />)}
       </ol>
     </aside>
   );

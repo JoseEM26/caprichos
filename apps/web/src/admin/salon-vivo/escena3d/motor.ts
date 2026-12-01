@@ -26,6 +26,8 @@ export interface OpcionesMotor {
   reducir: boolean;
   ligero: boolean;
   alMeseros?: (m: ResumenMesero[]) => void;
+  /** Tocar (clic o toque) una mesa en el 3D: recibe el id de la mesa del plano. */
+  alTocarMesa?: (id: string) => void;
 }
 
 export interface Motor {
@@ -234,6 +236,16 @@ export function crearMotor(op: OpcionesMotor): Motor {
     if (!abajo || Math.hypot(e.clientX - abajo.x, e.clientY - abajo.y) > 6) return;
     const r = lienzo.getBoundingClientRect();
     rayo.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camara);
+    // Una mesa tocada abre su pedido; no depende de que la cámara se pueda mover (en «Seguir a Capri» los controles están apagados)
+    if (op.alTocarMesa) {
+      const grupos = local.mesas.flatMap((m) => (m.anillo.parent ? [m.anillo.parent] : []));
+      const toque = rayo.intersectObjects(grupos, true)[0];
+      const capriTocada = rayo.intersectObject(director.capriObj, true)[0];
+      if (toque && !(capriTocada && capriTocada.distance < toque.distance)) {
+        const mesa = local.mesas.find((m) => m.anillo.parent && (toque.object === m.anillo.parent || m.anillo.parent.getObjectById(toque.object.id)));
+        if (mesa) { op.alTocarMesa(mesa.id); return; }
+      }
+    }
     if (rayo.intersectObject(director.capriObj, true).length && !director.estaCaminando(director.capriObj)) {
       director.accion(Math.random() < 0.5 ? 'giro' : 'saludando', 1.6);
       director.decir(['¡Hola! 😊', '¡Jiji, cosquillas!', 'Estoy atenta a los pedidos 👀', '¡Hoy hay donas recién hechas! 🍩'][Math.floor(Math.random() * 4)], 2.4);

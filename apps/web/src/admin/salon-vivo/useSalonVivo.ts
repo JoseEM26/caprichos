@@ -3,14 +3,16 @@ import { useTiempoReal } from '../../comun/socket';
 import { movimientos } from './movimientos';
 import { salonVivoApi, type SalonVivo } from './salonVivoApi';
 import type { AccesoTv } from '../../tv/PuertaTv';
-import { llaveRevocada, tvFetch } from '../../tv/tvApi';
+import { escucharCambiosTv, llaveRevocada, tvFetch } from '../../tv/tvApi';
 
 export interface Movimiento { hora: string; texto: string }
 
 const EVENTOS = ['pedido:estado', 'pedido:nuevo', 'pedido:progreso', 'pedido:pago', 'salon:mesa', 'salon:listo', 'salon:espera', 'cocina:comanda', 'reserva:cambio', 'plano:cambio'] as const;
 const SONDEO_MS = 8000;
-/** TV sin sesión: no abre socket, sondea más seguido. */
+/** TV sin sesión y sin canal de avisos: sondea seguido. Con el canal activo basta un respaldo lento. */
 const SONDEO_TV_MS = 5000;
+const SONDEO_TV_CON_AVISOS_MS = 15000;
+const ANTIRREBOTE_TV_MS = 600;
 
 const hhmm = () => new Intl.DateTimeFormat('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Lima' }).format(new Date());
 
@@ -23,12 +25,13 @@ export function useSalonVivo(intervaloMs: number = SONDEO_MS, acceso?: AccesoTv)
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
   const [bitacora, setBitacora] = useState<Movimiento[]>([]);
+  const [avisos, setAvisos] = useState(false);
   const previo = useRef<SalonVivo | null>(null);
 
-  const cargar = useCallback(async () => {
+  const cargar = useCallback(async (porEvento: boolean | unknown = false) => {
     try {
       const d = llave ? await tvFetch<SalonVivo>('/carta/tv/salon-vivo', llave) : await salonVivoApi.obtener();
-      const nuevos = movimientos(previo.current, d);
+      const nuevos = movimientos(previo.current, d, { conLineas: porEvento === true });
       previo.current = d;
       setDatos(d);
       setError(null);
@@ -43,10 +46,25 @@ export function useSalonVivo(intervaloMs: number = SONDEO_MS, acceso?: AccesoTv)
 
   useEffect(() => { void cargar(); }, [cargar]);
   useEffect(() => {
-    const id = setInterval(() => { if (document.visibilityState !== 'hidden') void cargar(); }, llave ? SONDEO_TV_MS : intervaloMs);
+    const id = setInterval(() => { if (document.visibilityState !== 'hidden') void cargar(); }, llave ? (avisos ? SONDEO_TV_CON_AVISOS_MS : SONDEO_TV_MS) : intervaloMs);
     return () => clearInterval(id);
-  }, [cargar, intervaloMs, llave]);
-  useTiempoReal(llave ? [] : EVENTOS, cargar, 1200);
+  }, [cargar, intervaloMs, llave, avisos]);
+  useTiempoReal(llave ? [] : EVENTOS, () => void cargar(true), 1200);
 
-  return { datos, error, cargando, bitacora, recargar: cargar, camaraRemota: datos?.camaraRemota ?? null };
+  // TV con llave: canal SSE de solo lectura; cada «cambio» pide el payload completo (con antirrebote)
+  useEffect(() => {
+    if (!llave) return;
+    let t: ReturnType<typeof setTimeout> | null = null;
+    const parar = escucharCambiosTv('/carta/tv/salon-vivo/eventos', llave, {
+      alCambio: () => {
+        if (t) clearTimeout(t);
+        t = setTimeout(() => { t = null; void cargar(true); }, ANTIRREBOTE_TV_MS);
+      },
+      alEstado: setAvisos,
+      alRevocada: () => revocada.current?.(),
+    });
+    return () => { if (t) clearTimeout(t); parar(); setAvisos(false); };
+  }, [llave, cargar]);
+
+  return { datos, error, cargando, bitacora, recargar: () => cargar(), camaraRemota: datos?.camaraRemota ?? null };
 }

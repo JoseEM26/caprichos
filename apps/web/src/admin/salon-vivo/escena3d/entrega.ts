@@ -2,6 +2,8 @@
  * Entrega de pedidos listos (funciones puras): cuándo un pedido está de verdad listo, qué pasos hace Capri
  * y qué lleva en la bandeja. Una misma entrega no se repite (llave por id de pedido).
  */
+import type { LineaVivo } from '../salonVivoApi';
+
 export type PasoEntrega =
   | 'ir_cocina' | 'tomar_bandeja' | 'ir_mesa' | 'entregar' | 'agradecer'
   | 'tomar_bolsa' | 'ir_mostrador'
@@ -38,6 +40,11 @@ export function productosBandeja(bebidas: number | null | undefined, productos: 
   const vasos = Math.min(TOPE_BANDEJA, b);
   const platos = Math.min(TOPE_BANDEJA - vasos, Math.max(0, total - b));
   return vasos + platos === 0 ? { vasos: 0, platos: 1 } : { vasos, platos };
+}
+
+/** Lo que ya está listo en cocina y no se ha llevado (cantidad = listas − despachadas): la entrega parcial lleva primero esto. */
+export function lineasListasParaLlevar(lineas: LineaVivo[] | null | undefined): LineaVivo[] {
+  return (lineas ?? []).map((l) => ({ ...l, cantidad: Math.min(l.cantidad, l.listas) - l.despachadas })).filter((l) => l.cantidad > 0);
 }
 
 export const UMBRAL_ESPERA = 15;

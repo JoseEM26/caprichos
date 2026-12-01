@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../comun/prisma/prisma.service';
 import { obtenerRangoHoyLima } from '../plano/plano.util';
 import { celularValido } from '../clientes/party-puntos.service';
 import { jornadaDe } from '../asistencia/asistencia.calculo';
+import { SalonVivoCamaraService } from './salon-vivo-camara.service';
 import { armarSalonVivo, AvatarVivo, SalonVivo } from './salon-vivo.util';
 
 const nombrePila = (n: string | null | undefined): string | null => (n ?? '').trim().split(/\s+/)[0] || null;
@@ -15,7 +16,7 @@ const ROL_ESCENA: Record<string, 'MOZO' | 'COCINERO' | 'REPARTIDOR' | 'CAJERO'> 
 /** Salón en vivo (solo lectura): plano real + estado de mesas, cocina, despacho y reparto del día de Lima. */
 @Injectable()
 export class SalonVivoService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, @Optional() private readonly camara?: SalonVivoCamaraService) {}
 
   async obtener(ahora: Date = new Date()): Promise<SalonVivo> {
     const { inicio, fin } = obtenerRangoHoyLima(ahora);
@@ -120,7 +121,7 @@ export class SalonVivoService {
       personal.push({ nombre, rol, area: rol === 'COCINERO' ? c.areasCocina[0]?.area.nombre ?? null : null });
     }
 
-    return armarSalonVivo({
+    const vivo = armarSalonVivo({
       ahora,
       avatares,
       personal,
@@ -151,5 +152,6 @@ export class SalonVivoService {
         mesas: r.mesas.map((m) => ({ mesaId: m.mesa_id, nombre: m.mesa?.nombre ?? (m.mesa?.numero ? `Mesa ${m.mesa.numero}` : null) })),
       })),
     });
+    return { ...vivo, camaraRemota: (await this.camara?.leer()) ?? null };
   }
 }

@@ -240,3 +240,28 @@
 .sv-pend-items span::before { content: "• "; color: var(--sv-naranja); }
 .sv-pend-items span.mas { color: var(--sv-suave); font-weight: 600; }
 .sv-pend-items span.mas::before { content: ""; }
+
+/* Panel de la mesa tocada y control de la cámara de la TV */
+.sv-pend-item.tocable { cursor: pointer; }
+.sv-pend-item.tocable:focus-visible { outline: 3px solid var(--sv-naranja); outline-offset: 2px; }
+.sv-mesa-panel { position: absolute; top: 56px; left: 14px; z-index: 6; width: min(340px, calc(100% - 28px)); max-height: calc(100% - 140px); overflow-y: auto; padding: 14px 16px; border-radius: 16px; background: rgba(8, 34, 49, .94); color: var(--sv-hueso); border: 1px solid rgba(251, 244, 236, .16); backdrop-filter: blur(8px); box-shadow: 0 10px 30px rgba(0, 0, 0, .35); outline: none; }
+.sv-mesa-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sv-mesa-cab h2 { margin: 0; font-size: 1.15rem; }
+.sv-mesa-x { min-width: 36px; min-height: 36px; border-radius: 50%; border: 0; background: rgba(251, 244, 236, .12); color: inherit; font-size: 1rem; cursor: pointer; }
+.sv-mesa-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 10px; font-size: .85rem; opacity: .9; }
+.sv-mesa-estado { font-weight: 700; color: var(--sv-oro); }
+.sv-mesa-vacio, .sv-mesa-areas { margin: 8px 0 0; font-size: .85rem; opacity: .85; }
+.sv-mesa-lineas { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.sv-mesa-lineas li { display: flex; gap: 10px; align-items: flex-start; }
+.sv-mesa-ico { font-size: 1.4rem; line-height: 1.2; }
+.sv-mesa-lineas small { display: block; opacity: .8; }
+.sv-mesa-lineas b + small { display: inline; }
+.sv-mesa-barra { display: block; position: relative; height: 6px; margin-top: 5px; border-radius: 3px; background: rgba(251, 244, 236, .16); overflow: hidden; }
+.sv-mesa-barra i { position: absolute; left: 0; top: 0; bottom: 0; }
+.sv-mesa-barra i.listas { background: var(--sv-oro); }
+.sv-mesa-barra i.entregadas { background: var(--sv-verde); }
+.sv-camara-tv { position: absolute; top: 56px; right: 14px; z-index: 5; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: .8rem; }
+.sv-camara-tv label { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 12px; background: rgba(8, 34, 49, .86); border: 1px solid rgba(251, 244, 236, .12); }
+.sv-camara-ok, .sv-camara-error { padding: 3px 8px; border-radius: 8px; background: rgba(8, 34, 49, .86); }
+.sv-camara-ok { color: var(--sv-verde); }
+.sv-camara-error { color: #ff9b94; }

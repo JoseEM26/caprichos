@@ -70,7 +70,19 @@ export class EventosGateway implements OnGatewayInit, OnGatewayConnection, OnGat
     }
   }
 
+  // Oyentes del servidor (p. ej. la TV sin sesión, por SSE): reciben solo el nombre del evento, nunca los datos.
+  private readonly oyentes = new Set<(evento: string) => void>();
+
+  /** Suscribe un oyente local a todo lo que se emite a «admin». Devuelve la función para darse de baja. */
+  escuchar(fn: (evento: string) => void): () => void {
+    this.oyentes.add(fn);
+    return () => { this.oyentes.delete(fn); };
+  }
+
   emitirAdmin(evento: string, datos: unknown) {
+    for (const fn of this.oyentes) {
+      try { fn(evento); } catch { /* un oyente roto no frena el tiempo real */ }
+    }
     // «notificaciones:nueva» es solo una señal para que cada panel vuelva a pedir SU lista (el servidor filtra por
     // rol, permisos y destinatario): el título o el texto de un aviso nunca viajan por la sala común.
     if (evento === 'notificaciones:nueva') {

@@ -3,6 +3,8 @@ import { prefiereMovimientoReducido, tieneSoporteWebGL } from '../../mascota/sop
 import type { Motor, ModoHora, VistaCamara } from './escena3d/motor';
 import { TEMAS } from './escena3d/temas';
 import { PanelPendientes } from './PanelPendientes';
+import { PanelMesa } from './PanelMesa';
+import { salonVivoApi, type VistaRemota } from './salonVivoApi';
 import { useSalonVivo } from './useSalonVivo';
 import type { AccesoTv } from '../../tv/PuertaTv';
 import './salon-vivo.css';
@@ -39,7 +41,7 @@ function usePantallaCompletaActiva() {
  * Los controles se ven antes de entrar a pantalla completa; en pantalla completa desaparecen.
  */
 export function SalonVivoView({ tv = false, acceso }: { tv?: boolean; acceso?: AccesoTv }) {
-  const { datos, error, cargando } = useSalonVivo(undefined, acceso);
+  const { datos, error, cargando, camaraRemota } = useSalonVivo(undefined, acceso);
   const [soporta3d] = useState(() => tieneSoporteWebGL());
   const [falla3d, setFalla3d] = useState<string | null>(null);
   const reducir = useMemo(() => prefiereMovimientoReducido(), []);
@@ -52,6 +54,9 @@ export function SalonVivoView({ tv = false, acceso }: { tv?: boolean; acceso?: A
   const [sonido, setSonido] = useState(false);
   const [voz, setVoz] = useState(false);
   const [reloj, setReloj] = useState(relojLima);
+  const [mesaId, setMesaId] = useState<string | null>(null);
+  const [eleccionTv, setEleccionTv] = useState<VistaRemota | 'auto' | null>(null);
+  const [avisoTv, setAvisoTv] = useState<{ ok: boolean; texto: string } | null>(null);
   const completa = usePantallaCompletaActiva();
   const con3d = soporta3d && !falla3d;
 
@@ -62,6 +67,34 @@ export function SalonVivoView({ tv = false, acceso }: { tv?: boolean; acceso?: A
 
   useEffect(() => { if (motor) { motor.camara(camara); if (tema !== 'normal') motor.tema(tema); motor.hora(hora); } }, [motor]);
 
+  // En la TV: la cámara que se elige desde el panel manda (null = la TV sigue como estaba)
+  useEffect(() => { if (tv && camaraRemota) { setCamara(camaraRemota); motor?.camara(camaraRemota); } }, [tv, camaraRemota, motor]);
+
+  // Atajos del panel: 1 a 4 cambian de cámara
+  useEffect(() => {
+    if (tv || completa) return;
+    const f = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.ctrlKey || e.metaKey || e.altKey || (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName))) return;
+      const par = CAMARAS[Number(e.key) - 1];
+      if (par && motor) { setCamara(par[0]); motor.camara(par[0]); }
+    };
+    document.addEventListener('keydown', f);
+    return () => document.removeEventListener('keydown', f);
+  }, [tv, completa, motor]);
+
+  const elegirCamaraTv = async (v: VistaRemota | 'auto') => {
+    setEleccionTv(v);
+    try {
+      await salonVivoApi.fijarCamaraRemota(v === 'auto' ? null : v);
+      setAvisoTv({ ok: true, texto: 'Listo: la TV cambió de cámara.' });
+    } catch (e) {
+      setEleccionTv(null);
+      setAvisoTv({ ok: false, texto: e instanceof Error && e.message ? e.message : 'No se pudo cambiar la cámara de la TV. Inténtalo otra vez.' });
+    }
+  };
+  useEffect(() => { if (!avisoTv) return; const id = setTimeout(() => setAvisoTv(null), 4000); return () => clearTimeout(id); }, [avisoTv]);
+
   const cambiarTema = (k: string) => { setTema(k); guardar(CLAVE_TEMA, k); motor?.tema(k); };
   const cambiarHora = (h: ModoHora) => { setHora(h); motor?.hora(h); };
   const cambiarCamara = (v: VistaCamara) => { setCamara(v); motor?.camara(v); };
@@ -70,6 +103,8 @@ export function SalonVivoView({ tv = false, acceso }: { tv?: boolean; acceso?: A
   const alternarLigero = () => { const on = !ligero; setLigero(on); guardar(CLAVE_LIGERO, on ? '1' : '0'); };
   const entrarPantallaCompleta = () => { document.documentElement.requestFullscreen?.().catch(() => undefined); };
   const alError = useCallback((e: Error) => setFalla3d(e.message), []);
+
+  const mesaAbierta = mesaId ? datos?.mesas.find((m) => m.id === mesaId) ?? null : null;
 
   if (cargando && !datos) return <div className="sv-estado" role="status">Cargando el salón…</div>;
   if (!datos) return <div className="sv-estado" role="alert">{error ?? 'No se pudo cargar el salón en vivo.'}</div>;
@@ -80,7 +115,7 @@ export function SalonVivoView({ tv = false, acceso }: { tv?: boolean; acceso?: A
         <section className="sv-escena" aria-label="Salón de Caprichos en 3D">
           {con3d && piso ? (
             <Suspense fallback={<div className="sv-sin3d" role="status">Preparando el salón en 3D…</div>}>
-              <Escena3D piso={piso} datos={datos} reducir={reducir} ligero={ligero} onMotor={setMotor} alMeseros={sinMeseros} onError={alError} />
+              <Escena3D piso={piso} datos={datos} reducir={reducir} ligero={ligero} onMotor={setMotor} alMeseros={sinMeseros} onError={alError} alTocarMesa={setMesaId} />
             </Suspense>
           ) : (
             <div className="sv-sin3d" role="status">
@@ -134,10 +169,22 @@ export function SalonVivoView({ tv = false, acceso }: { tv?: boolean; acceso?: A
               )}
             </div>
           )}
+          {mesaAbierta && <PanelMesa key={mesaAbierta.id} mesa={mesaAbierta} onCerrar={() => setMesaId(null)} />}
+          {con3d && !tv && !completa && (
+            <div className="sv-camara-tv">
+              <label>Cámara de la TV
+                <select value={eleccionTv ?? camaraRemota ?? 'auto'} onChange={(e) => void elegirCamaraTv(e.target.value as VistaRemota | 'auto')}>
+                  <option value="auto">Automática</option>
+                  {CAMARAS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+                </select>
+              </label>
+              {avisoTv && <span className={avisoTv.ok ? 'sv-camara-ok' : 'sv-camara-error'} role={avisoTv.ok ? 'status' : 'alert'}>{avisoTv.texto}</span>}
+            </div>
+          )}
           <p className="sv-aviso-avatar">¿Quieres verte así? Personaliza tu avatar en la carta tocando <b>⋯</b></p>
           {tv && !completa && <p className="sv-ayuda-tv">En pantalla completa los controles se esconden. Para salir, presiona Esc.</p>}
         </section>
-        <PanelPendientes datos={datos} reloj={reloj} tv={tv} reducir={reducir} />
+        <PanelPendientes datos={datos} reloj={reloj} tv={tv} reducir={reducir} alElegir={setMesaId} />
       </div>
     </div>
   );
