@@ -1056,6 +1056,8 @@ export class PedidosEstadoService {
           select: { id: true },
           take: 1,
         },
+        // Estado real del crédito del personal (la pantalla no debe decir «se paga en su cuenta» si ya se saldó)
+        consumoPersonal: { select: { pagado_en: true, pago_medio: true } },
         ...INCLUIR_EXTRAS,
         // Última prueba de entrega fallida (cliente no salió con llegada registrada)
         incidentes: {

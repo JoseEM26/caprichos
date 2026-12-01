@@ -259,6 +259,8 @@ export interface Pedido {
   nota?: string | null;
   mesa_nombre?: string | null;
   es_personal?: boolean;
+  /** Estado real del crédito del personal (solo en el detalle): pagado_en null = sigue pendiente. */
+  consumoPersonal?: { pagado_en: string | null; pago_medio: string | null } | null;
   /** Parte a crédito del personal (delivery con crédito): no se cobra; se cobra total - monto_credito (el envío) */
   monto_credito?: string | number | null;
   pago_coordinado_en?: string | null;
