@@ -96,6 +96,9 @@ services:
       WEBHOOK_EVENTS_MESSAGES_DELETE: "false"
       WEBHOOK_EVENTS_SEND_MESSAGE: "false"
       CONFIG_SESSION_PHONE_CLIENT: Caprichos
+      # Versión de WhatsApp Web que anuncia Baileys. Si queda vieja WhatsApp responde 405 «Connection Failure» y no entrega el QR
+      # (pasó el 30/11/2026: Baileys traía 2.3000.1043857760 y WhatsApp ya estaba en 2.3000.1056491763). Subirla cuando vuelva a pasar.
+      CONFIG_SESSION_PHONE_VERSION: ${EVOLUTION_WA_VERSION:-2.3000.1056491763}
       QRCODE_LIMIT: "5"
       LOG_LEVEL: ERROR,WARN
     volumes:
