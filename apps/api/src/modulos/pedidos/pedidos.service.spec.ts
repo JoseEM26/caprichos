@@ -1002,7 +1002,7 @@ describe('PedidosService', () => {
         });
 
         it('pagar ahora: todo al instante, descuento solo en productos y envío íntegro', async () => {
-          prismaMock.caja = { findFirst: jest.fn().mockResolvedValue({ id: 1n }) };
+          prismaMock.caja = { findFirst: jest.fn().mockResolvedValue({ id: 1n }), findUnique: jest.fn().mockResolvedValue({ id: 1n, estado: 'ABIERTA' }) };
           prismaMock.movimientoCaja = { create: jest.fn().mockResolvedValue({ id: 3n }) };
           await service.crear(dtoDeliveryPers, 'idemp-persdel-3', { ...origen, puedeCobrarAhora: true, pagoPersonal: { modo: 'AHORA', medio: 'EFECTIVO', pagaCon: 30 } });
           const data = prismaMock.pedido.create.mock.calls[0][0].data;
@@ -1265,7 +1265,7 @@ describe('PedidosService', () => {
       describe('«Pagar ahora» (creditos/cobrar_ahora)', () => {
         const ahora = (medio: string, pagaCon?: number) => ({ ...origen, puedeCobrarAhora: true, pagoPersonal: { modo: 'AHORA' as const, medio, pagaCon } });
         beforeEach(() => {
-          prismaMock.caja = { findFirst: jest.fn().mockResolvedValue({ id: 3n }) };
+          prismaMock.caja = { findFirst: jest.fn().mockResolvedValue({ id: 3n }), findUnique: jest.fn().mockResolvedValue({ id: 3n, estado: 'ABIERTA' }) };
           prismaMock.movimientoCaja = { create: jest.fn().mockResolvedValue({ id: 77n }) };
           prismaMock.cobro = { create: jest.fn().mockResolvedValue({ id: 500n }) };
           prismaMock.cobroPago = { createMany: jest.fn() };

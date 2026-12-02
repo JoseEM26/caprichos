@@ -64,6 +64,7 @@ import { validarMotivoCortesia } from '../cortesias/cortesia.tipos';
 import { exigirCanalPersonal, textoCargoParaNota, validarCargosLibres } from './cargo-libre';
 import { AdelantoEntrada, registrarAdelantoTx } from './adelanto.util';
 import { leerConfigProgramados, validarProgramadoPara } from './programado.util';
+import { bloquearCaja } from '../caja/caja.calculo';
 
 /** Cortesía de una línea: solo con permiso cortesias/dar; sin oferta (la promoción ya tiene su precio). */
 function validarCortesiaLinea(l: { ofertaId?: unknown; cortesia?: { motivo: string; nota?: string } }, origen?: OrigenPedido) {
@@ -1662,8 +1663,9 @@ export class PedidosService {
         let notaSinCierre = '';
         if (cobroAhora) {
           if (cobroAhora.medio === 'EFECTIVO' && totalCalculado > 0) {
-            const caja = await tx.caja.findFirst({ where: { estado: 'ABIERTA' } });
-            if (!caja) throw new ConflictException({ codigo: 'CAJA_CERRADA', mensaje: 'Abre la caja para recibir el pago en efectivo' });
+            const caja0 = await tx.caja.findFirst({ where: { estado: 'ABIERTA' } });
+            const caja = caja0 ? await bloquearCaja(tx, caja0.id) : null;
+            if (!caja || caja.estado !== 'ABIERTA') throw new ConflictException({ codigo: 'CAJA_CERRADA', mensaje: 'Abre la caja para recibir el pago en efectivo' });
             const mov = await tx.movimientoCaja.create({
               data: { caja_id: caja.id, tipo: 'INGRESO', monto: totalCalculado, motivo: `Pago de crédito del personal · ${pedido.codigo}`.slice(0, 250) },
             });
@@ -1671,7 +1673,9 @@ export class PedidosService {
           } else if (cobroAhora.medio !== 'EFECTIVO' && totalCalculado > 0) {
             // Medio digital: el dinero entra al cierre por su medio con un cobro vigente (solo filas: sin comprobante, puntos ni stock).
             // Crédito + delivery no lleva cobro: el envío lo cobra Caja después y un cobro vigente lo bloquearía.
-            const caja = creditoConEnvio ? null : await tx.caja.findFirst({ where: { estado: 'ABIERTA' } });
+            const caja1 = creditoConEnvio ? null : await tx.caja.findFirst({ where: { estado: 'ABIERTA' } });
+            const cajaL = caja1 ? await bloquearCaja(tx, caja1.id) : null;
+            const caja = cajaL && cajaL.estado === 'ABIERTA' ? cajaL : null;
             if (caja) {
               const cobroCreado = await tx.cobro.create({
                 data: { pedido_id: pedido.id, caja_id: caja.id, total: new Prisma.Decimal(totalCalculado), credito_personal: false, cobrado_por: mozoPartyId! },

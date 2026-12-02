@@ -179,21 +179,43 @@ export class AjustarPagoService {
         select: { id: true, monto: true, pagado_en: true, pago_modo: true, movimiento_caja_id: true },
       });
       // Descontado por planilla: no hubo dinero en caja que cambiar de medio
-      const consumoDeCaja = consumo != null && !(consumo.pagado_en && consumo.pago_modo === 'PLANILLA');
+      // Crédito + delivery (monto_credito > 0): el consumo sigue pendiente (solo el envío se cobra en caja); no se salda ni se crea cobro
+      const creditoConEnvio = Number(p.monto_credito ?? 0) > 0;
+      const consumoDeCaja = consumo != null && !creditoConEnvio && !(consumo.pagado_en && consumo.pago_modo === 'PLANILLA');
       let cobroCreado = false;
+      let cobroCreadoId: bigint | null = null;
+      let movAnuladoId: bigint | null = null;
       if (consumo && consumoDeCaja && !cobro) {
-        const cajaAbierta = await tx.caja.findFirst({ where: { estado: 'ABIERTA' }, select: { id: true } });
-        if (!cajaAbierta) {
+        const cajaAbierta0 = await tx.caja.findFirst({ where: { estado: 'ABIERTA' }, select: { id: true } });
+        // Tras el bloqueo se revalida: el cierre pudo ganar la carrera
+        const cajaAbierta = cajaAbierta0 ? await bloquearCaja(tx, cajaAbierta0.id) : null;
+        const abierta = cajaAbierta != null && cajaAbierta.estado === 'ABIERTA';
+        const movPrevio = consumo.movimiento_caja_id
+          ? await tx.movimientoCaja.findUnique({ where: { id: consumo.movimiento_caja_id }, select: { monto: true, anulado_en: true, caja: { select: { estado: true } } } })
+          : null;
+        const ingresoEnCajaCerrada = movPrevio != null && !movPrevio.anulado_en && movPrevio.caja?.estado !== 'ABIERTA';
+        if (!abierta && efectivo > 0 && !ingresoEnCajaCerrada) {
           throw new ConflictException({ codigo: 'CAJA_CERRADA', mensaje: 'Abre la caja para registrar el cobro' });
         }
-        await bloquearCaja(tx, cajaAbierta.id);
+        if (!abierta || ingresoEnCajaCerrada) {
+          // Sin caja abierta (solo digital) o dinero ya contado en una caja cerrada: no se crea cobro; queda aviso y nota
+          const nota = ingresoEnCajaCerrada ? 'el dinero del crédito ya se contó en una caja cerrada: no se creó cobro' : 'sin caja abierta: el cambio no entró al cierre';
+          avisos.push(ingresoEnCajaCerrada ? 'El pago del crédito ya estaba en una caja cerrada: el cierre no cambia' : 'No hay caja abierta: el cambio no entró al cierre');
+          notasHistorial.push(nota);
+          if (abierta && ingresoEnCajaCerrada) {
+            await tx.movimientoCaja.create({
+              data: { caja_id: cajaAbierta!.id, tipo: 'INFORMATIVO', monto: movPrevio!.monto, motivo: `Informativo: cambio de método de pago ${p.codigo} (crédito pagado en caja cerrada) → ${textoPlanPago(planNuevo)}`.slice(0, 250) },
+            });
+          }
+        } else {
         const nuevo = await tx.cobro.create({
-          data: { pedido_id: pedidoId, caja_id: cajaAbierta.id, total: new Prisma.Decimal(montoACobrar(p)), credito_personal: false, cobrado_por: partyId },
+          data: { pedido_id: pedidoId, caja_id: cajaAbierta!.id, total: new Prisma.Decimal(montoACobrar(p)), credito_personal: false, cobrado_por: partyId },
           select: { id: true },
         });
         const propinas = repartirPropina(planNuevo.map((f) => ({ monto: f.monto })), Number(p.propina ?? 0));
         await tx.cobroPago.createMany({ data: filasCobro(nuevo.id, planNuevo, propinas, pagaCon) });
         cobroCreado = true;
+        cobroCreadoId = nuevo.id;
         // El efectivo que ya entró como INGRESO (Pagar ahora / v0.4.332 / Pagar consumos) ahora lo lleva el cobro
         if (consumo.movimiento_caja_id) {
           const mov = await tx.movimientoCaja.findUnique({
@@ -203,6 +225,7 @@ export class AjustarPagoService {
           if (mov && !mov.anulado_en) {
             const compartido = (await tx.consumoPersonal.count({ where: { movimiento_caja_id: consumo.movimiento_caja_id, id: { not: consumo.id } } })) > 0;
             if (!compartido && mov.caja?.estado === 'ABIERTA') {
+              movAnuladoId = consumo.movimiento_caja_id;
               await tx.movimientoCaja.update({
                 where: { id: consumo.movimiento_caja_id },
                 data: { anulado_en: new Date(), motivo_anulacion: `El cobro del pedido ${p.codigo} lleva este dinero (cambio de método de pago)`.slice(0, 250) },
@@ -211,15 +234,18 @@ export class AjustarPagoService {
               // Ingreso compartido con otros consumos o de una caja ya cerrada: no se toca; se compensa en la caja abierta
               await tx.movimientoCaja.create({
                 data: {
-                  caja_id: cajaAbierta.id,
+                  caja_id: cajaAbierta!.id,
                   tipo: 'EGRESO',
                   monto: compartido ? consumo.monto : mov.monto,
                   motivo: `Ajuste: el cobro del pedido ${p.codigo} lleva el efectivo del crédito del personal ya ingresado`.slice(0, 250),
                 },
               });
               avisos.push('El efectivo del crédito del personal ya había entrado a caja como ingreso: se compensó con un egreso de ajuste para no contarlo dos veces');
+              // Ya compensado: se suelta el vínculo para que un nuevo cambio no vuelva a compensar
+              await tx.consumoPersonal.update({ where: { id: consumo.id }, data: { movimiento_caja_id: null } });
             }
           }
+        }
         }
       }
       if (consumo && consumoDeCaja) {
@@ -290,7 +316,7 @@ export class AjustarPagoService {
           por_party_id: partyId,
         },
       });
-      return { p, planAntes, planNuevo, cobroActualizado, cierre, avisos, comprobanteEmitido, nombre, desde, creditoSaldado };
+      return { cobroCreadoId, movAnuladoId, p, planAntes, planNuevo, cobroActualizado, cierre, avisos, comprobanteEmitido, nombre, desde, creditoSaldado };
     });
 
     await this.auditoria.registrar({
@@ -309,6 +335,8 @@ export class AjustarPagoService {
         rol: usuario.rol,
         origen: r.desde,
         cobro_actualizado: r.cobroActualizado,
+        cobro_creado_id: r.cobroCreadoId ? String(r.cobroCreadoId) : null,
+        ingreso_anulado_id: r.movAnuladoId ? String(r.movAnuladoId) : null,
         ajuste_posterior_al_cierre: r.cierre,
         comprobante_conserva_medio: r.comprobanteEmitido,
       },
