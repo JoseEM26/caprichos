@@ -1659,6 +1659,7 @@ export class PedidosService {
         // «Pagar ahora»: el consumo nace COBRADO (quién, cuándo, medio) y, en efectivo, entra a la caja abierta; todo en esta
         // transacción: si algo falla no queda pedido a medias
         let movimientoCajaId: bigint | null = null;
+        let notaSinCierre = '';
         if (cobroAhora) {
           if (cobroAhora.medio === 'EFECTIVO' && totalCalculado > 0) {
             const caja = await tx.caja.findFirst({ where: { estado: 'ABIERTA' } });
@@ -1667,6 +1668,20 @@ export class PedidosService {
               data: { caja_id: caja.id, tipo: 'INGRESO', monto: totalCalculado, motivo: `Pago de crédito del personal · ${pedido.codigo}`.slice(0, 250) },
             });
             movimientoCajaId = mov.id;
+          } else if (cobroAhora.medio !== 'EFECTIVO' && totalCalculado > 0) {
+            // Medio digital: el dinero entra al cierre por su medio con un cobro vigente (solo filas: sin comprobante, puntos ni stock).
+            // Crédito + delivery no lleva cobro: el envío lo cobra Caja después y un cobro vigente lo bloquearía.
+            const caja = creditoConEnvio ? null : await tx.caja.findFirst({ where: { estado: 'ABIERTA' } });
+            if (caja) {
+              const cobroCreado = await tx.cobro.create({
+                data: { pedido_id: pedido.id, caja_id: caja.id, total: new Prisma.Decimal(totalCalculado), credito_personal: false, cobrado_por: mozoPartyId! },
+              });
+              await tx.cobroPago.createMany({
+                data: [{ cobro_id: cobroCreado.id, medio: cobroAhora.medio, origen: 'MANUAL', monto: new Prisma.Decimal(totalCalculado), propina: new Prisma.Decimal(0) }],
+              });
+            } else {
+              notaSinCierre = creditoConEnvio ? ' · crédito con delivery: no entró al cierre' : ' · sin caja abierta: no entró al cierre';
+            }
           }
         }
         await tx.consumoPersonal.create({
@@ -1684,7 +1699,7 @@ export class PedidosService {
                   pago_motivo:
                     cobroAhora.medio === 'EFECTIVO'
                       ? `Cobrado al instante · paga con S/ ${cobroAhora.pagaCon.toFixed(2)} · vuelto S/ ${(cobroAhora.pagaCon - totalCalculado).toFixed(2)}`
-                      : 'Cobrado al instante',
+                      : `Cobrado al instante${notaSinCierre}`,
                   movimiento_caja_id: movimientoCajaId,
                 }
               : {}),

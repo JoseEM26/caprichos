@@ -21,6 +21,7 @@ import { GuiaRevision } from './GuiaRevision';
 import { PendientesCobroCierre } from './PendientesCobroCierre';
 import { PedidosSinTerminarCierre } from './PedidosSinTerminarCierre';
 import { VentasTurno } from './VentasTurno';
+import { AlertaCobrosDistintos } from './AlertaCobrosDistintos';
 import { ServiciosLibresCierre } from './ServiciosLibresCierre';
 import { CuponesCierre } from './CuponesCierre';
 import { ProgramadosCierre } from './ProgramadosCierre';
@@ -462,7 +463,12 @@ export function CierreView() {
           pendientesCount={pedidosAbiertos.length}
           motivoSinCobro={motivoSinCobro}
           sinTerminarCount={sinTerminar.length}
-          guiaPanel={<GuiaRevision modo="antes" />}
+          guiaPanel={
+            <>
+              <GuiaRevision modo="antes" />
+              <AlertaCobrosDistintos alertas={esperado.cobrosDistintosAlPedido} />
+            </>
+          }
           motivoSinTerminar={motivoSinTerminar}
           sinTerminarPanel={
             <PedidosSinTerminarCierre
@@ -905,6 +911,8 @@ export function CierreView() {
                   </div>
                 </div>
               )}
+
+              {esperado && <AlertaCobrosDistintos alertas={esperado.cobrosDistintosAlPedido} />}
 
               {/* Ventas del turno: una fila por venta cobrada, en tabla o tarjetas (solo muestra, no calcula) */}
               {esperado && <VentasTurno cobrados={pedidosCobrados} ventas={esperado.ventas} fecha={fechaTurno} />}

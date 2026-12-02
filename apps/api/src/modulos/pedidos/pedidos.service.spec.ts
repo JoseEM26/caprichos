@@ -1267,6 +1267,8 @@ describe('PedidosService', () => {
         beforeEach(() => {
           prismaMock.caja = { findFirst: jest.fn().mockResolvedValue({ id: 3n }) };
           prismaMock.movimientoCaja = { create: jest.fn().mockResolvedValue({ id: 77n }) };
+          prismaMock.cobro = { create: jest.fn().mockResolvedValue({ id: 500n }) };
+          prismaMock.cobroPago = { createMany: jest.fn() };
         });
 
         it('a crédito (por defecto): consumo Pendiente, sin movimiento de caja', async () => {
@@ -1285,6 +1287,8 @@ describe('PedidosService', () => {
           expect(c.movimiento_caja_id).toBe(77n);
           expect(c.pago_motivo).toContain('vuelto S/ 29.00');
           expect(prismaMock.movimientoCaja.create.mock.calls[0][0].data).toMatchObject({ caja_id: 3n, tipo: 'INGRESO', monto: 21 });
+          // el efectivo lo lleva SOLO el ingreso: no hay cobro (no se cuenta dos veces)
+          expect(prismaMock.cobro.create).not.toHaveBeenCalled();
           expect(auditoriaMock.registrar).toHaveBeenCalledWith(
             expect.objectContaining({ accion: 'CREDITO_PERSONAL_COBRADO_AHORA', despues: expect.objectContaining({ cobradoPor: '5', trabajador: '9', medio: 'EFECTIVO', pagaCon: 50, vuelto: 29 }) }),
           );
@@ -1302,7 +1306,7 @@ describe('PedidosService', () => {
           expect(prismaMock.pedido.create).not.toHaveBeenCalled();
         });
 
-        it('digital (Yape, Plin, Transferencia): sin caja ni movimiento; queda COBRADO con su medio', async () => {
+        it('digital sin caja abierta: no se bloquea; queda COBRADO con su medio, sin cobro ni movimiento, y el motivo lo dice', async () => {
           prismaMock.caja.findFirst.mockResolvedValue(null);
           for (const medio of ['YAPE', 'PLIN', 'TRANSFERENCIA']) {
             prismaMock.consumoPersonal.create.mockClear();
@@ -1310,6 +1314,24 @@ describe('PedidosService', () => {
             const c = prismaMock.consumoPersonal.create.mock.calls[0][0].data;
             expect(c.pago_medio).toBe(medio);
             expect(c.movimiento_caja_id).toBeNull();
+            expect(c.pago_motivo).toContain('sin caja abierta: no entró al cierre');
+          }
+          expect(prismaMock.movimientoCaja.create).not.toHaveBeenCalled();
+          expect(prismaMock.cobro.create).not.toHaveBeenCalled();
+        });
+
+        it('digital con caja abierta: crea el cobro vigente (solo filas) con su renglón en el medio, para que entre al cierre; sin movimiento', async () => {
+          for (const medio of ['YAPE', 'PLIN', 'TRANSFERENCIA', 'TARJETA']) {
+            prismaMock.cobro.create.mockClear();
+            prismaMock.cobroPago.createMany.mockClear();
+            prismaMock.consumoPersonal.create.mockClear();
+            await service.crear(dtoPersonal, `ahora-c-${medio}`, ahora(medio));
+            expect(prismaMock.cobro.create.mock.calls[0][0].data).toMatchObject({ caja_id: 3n, credito_personal: false, cobrado_por: 5n });
+            expect(Number(prismaMock.cobro.create.mock.calls[0][0].data.total)).toBe(21);
+            const fila = prismaMock.cobroPago.createMany.mock.calls[0][0].data[0];
+            expect(fila).toMatchObject({ cobro_id: 500n, medio, origen: 'MANUAL' });
+            expect(Number(fila.monto)).toBe(21);
+            expect(prismaMock.consumoPersonal.create.mock.calls[0][0].data.pago_motivo).toBe('Cobrado al instante');
           }
           expect(prismaMock.movimientoCaja.create).not.toHaveBeenCalled();
         });

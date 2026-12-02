@@ -282,6 +282,8 @@ export interface Pedido {
   } | null;
   /** Medios con los que se pagó (EFECTIVO, YAPE...); lo trae el servidor de Caja si ya lo soporta. */
   mediosPago?: string[];
+  /** Monto por medio de los renglones del cobro vigente (vacío si aún no hay cobro) */
+  montosMedios?: Record<string, number>;
   /** Quién atendió el pedido (mozo o cajero) y cuándo (ISO), como los manda el servidor de Caja. */
   atendidoPorNombre?: string | null;
   atendidoEn?: string | null;

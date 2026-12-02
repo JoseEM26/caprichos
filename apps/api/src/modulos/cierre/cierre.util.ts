@@ -101,3 +101,78 @@ const soloEfectivo = (p: { planPago?: Array<{ medio: string; monto: unknown }> |
   const plan = (p.planPago ?? []).filter((f) => Number(f.monto) > 0);
   return plan.length ? plan.every((f) => String(f.medio).toUpperCase() === 'EFECTIVO') : String(p.pago_metodo ?? '').toUpperCase() === 'EFECTIVO';
 };
+
+const MEDIOS_CONCRETOS = ['EFECTIVO', 'YAPE', 'PLIN', 'TARJETA', 'TRANSFERENCIA'];
+
+export interface CobroDistintoAlPedido {
+  codigo: string;
+  cobradoComo: Array<{ medio: string; monto: number }>;
+  /** monto null = el pedido solo dice el medio (sin plan de pago) */
+  pedidoDice: Array<{ medio: string; monto: number | null }>;
+  pagaCon: number | null;
+  queRevisar: string;
+}
+
+/**
+ * Pedidos cuyo cobro vigente NO coincide con lo que dice el propio pedido (plan de pago o pago_metodo concreto).
+ * El cierre cuenta lo cobrado, así que un pedido «pagado distinto» deja el dinero en el medio equivocado. No bloquea.
+ * Sin falsos positivos: se ignora pago_preferido (la carta lo llena con lo que eligió el cliente), el MIXTO sin plan,
+ * los cobros Culqi y el crédito del personal; con plan, solo se comparan montos si plan y cobro suman lo mismo.
+ */
+export function cobrosDistintosAlPedido(
+  pedidos: Array<{
+    codigo: string;
+    es_personal?: boolean | null;
+    pago_metodo?: string | null;
+    paga_con?: unknown;
+    planPago?: Array<{ medio: string; monto: unknown }> | null;
+    cobros: Array<{ credito_personal?: boolean | null; pagos: Array<{ medio: string; monto: unknown; origen?: string | null }> }>;
+  }>,
+): CobroDistintoAlPedido[] {
+  const sumar = (filas: Array<{ medio: string; monto: unknown }>) => {
+    const m = new Map<string, number>();
+    for (const f of filas) {
+      const k = String(f.medio ?? '').trim().toUpperCase();
+      m.set(k, (m.get(k) ?? 0) + aCentimos(f.monto));
+    }
+    for (const [k, v] of m) if (v <= 0) m.delete(k);
+    return m;
+  };
+  const lista = (m: Map<string, number>) => [...m].map(([medio, c]) => ({ medio, monto: enPesos(c) }));
+  const total = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
+  const salida: CobroDistintoAlPedido[] = [];
+  for (const p of pedidos) {
+    if (p.es_personal || !p.cobros.length) continue;
+    if (p.cobros.some((c) => c.credito_personal)) continue;
+    const pagos = p.cobros.flatMap((c) => c.pagos);
+    if (pagos.some((x) => x.origen === 'CULQI' || /CULQI/i.test(String(x.medio)))) continue;
+    const cobrado = sumar(pagos);
+    if (!cobrado.size) continue;
+    const plan = sumar(p.planPago ?? []);
+    const metodo = String(p.pago_metodo ?? '').trim().toUpperCase();
+    let distinto = false;
+    let dice: CobroDistintoAlPedido['pedidoDice'];
+    let revisar = '';
+    if (plan.size) {
+      dice = lista(plan);
+      const mismosMedios = plan.size === cobrado.size && [...plan.keys()].every((k) => cobrado.has(k));
+      if (!mismosMedios) {
+        distinto = true;
+        revisar = 'Los medios del cobro no son los del pedido';
+      } else if (Math.abs(total(plan) - total(cobrado)) <= 1 && [...plan].some(([k, v]) => Math.abs(v - cobrado.get(k)!) > 1)) {
+        distinto = true;
+        revisar = 'Los montos por medio del cobro no son los del pedido';
+      }
+    } else if (MEDIOS_CONCRETOS.includes(metodo)) {
+      dice = [{ medio: metodo, monto: null }];
+      if (cobrado.size !== 1 || !cobrado.has(metodo)) {
+        distinto = true;
+        revisar = 'El cobro no es solo ' + metodo.toLowerCase();
+      }
+    } else continue;
+    if (!distinto) continue;
+    const pagaCon = p.paga_con == null ? null : Number(p.paga_con);
+    salida.push({ codigo: p.codigo, cobradoComo: lista(cobrado), pedidoDice: dice, pagaCon: pagaCon && pagaCon > 0 ? pagaCon : null, queRevisar: revisar });
+  }
+  return salida;
+}

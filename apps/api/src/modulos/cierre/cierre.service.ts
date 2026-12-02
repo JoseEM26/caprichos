@@ -43,6 +43,7 @@ import {
   ClaveDigitalCierre,
   calcularTotalConteo,
   pagadosSinCobroDelDia,
+  cobrosDistintosAlPedido,
   rangoDiaCaja,
   sumarDevolucionesDigitales,
 } from './cierre.util';
@@ -914,9 +915,32 @@ export class CierreService {
       .filter((p) => (p.medio || '').trim().toUpperCase() === 'EFECTIVO')
       .reduce((t, p) => t + aCentimos((p as { vuelto?: unknown }).vuelto), 0);
 
+    // Aviso NO bloqueante: cobros cuyo medio no coincide con lo que dice el pedido (no toca ningún cálculo)
+    let cobrosDistintos: ReturnType<typeof cobrosDistintosAlPedido> = [];
+    try {
+      const ids = [...new Set(cobros.filter((c) => !c.anulado_en).map((c) => c.pedido_id))];
+      const pedidosDeCobros = ids.length
+        ? await this.prisma.pedido.findMany({
+            where: { id: { in: ids } },
+            select: {
+              codigo: true,
+              es_personal: true,
+              pago_metodo: true,
+              paga_con: true,
+              planPago: { select: { medio: true, monto: true } },
+              cobros: { where: { anulado_en: null }, select: { credito_personal: true, pagos: { select: { medio: true, monto: true, origen: true } } } },
+            },
+          })
+        : [];
+      cobrosDistintos = cobrosDistintosAlPedido(pedidosDeCobros as any);
+    } catch {
+      cobrosDistintos = [];
+    }
+
     return {
       cajaId: Number(caja.id),
       fecha: caja.fecha,
+      cobrosDistintosAlPedido: cobrosDistintos,
       cobrados: mapearCobrosCaja(cobros),
       // Cupones dados y canjeados en el turno: informativo, no toca el esperado ni el cuadre
       cupones: await cuponesDelTurno(this.prisma, caja).catch(() => null),

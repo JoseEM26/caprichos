@@ -64,7 +64,7 @@ export function mapearCobrosCaja(
       codigo: c.pedido.codigo,
       cliente: c.pedido.cliente_nombre,
       total: enPesos(aCentimos(c.total)),
-      medios: c.pagos.map((p) => (p.medio || '').toUpperCase()),
+      medios: [...new Set(c.pagos.map((p) => (p.medio || '').toUpperCase()))],
       en: c.en,
     }));
 }

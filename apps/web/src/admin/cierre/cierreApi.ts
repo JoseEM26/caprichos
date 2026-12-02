@@ -189,8 +189,19 @@ export interface CulqiTurno {
   alertas?: AlertaCobroCulqi[];
 }
 
+/** Cobro vigente cuyo medio no coincide con lo que dice el pedido (aviso, no bloquea el cierre). */
+export interface CobroDistintoAlPedido {
+  codigo: string;
+  cobradoComo: Array<{ medio: string; monto: number }>;
+  pedidoDice: Array<{ medio: string; monto: number | null }>;
+  pagaCon: number | null;
+  queRevisar: string;
+}
+
 export interface MontosEsperados {
   cajaId: number;
+  /** Cobros que no coinciden con el pedido; puede faltar en servidores viejos */
+  cobrosDistintosAlPedido?: CobroDistintoAlPedido[];
   /** Fecha de la caja ABIERTA que se cierra (puede ser de un día anterior) */
   fecha: string;
   /** Cobros y movimientos de esa misma caja: los mismos que suman los montos de abajo */

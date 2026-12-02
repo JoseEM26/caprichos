@@ -2,6 +2,7 @@ import { exigirMediosActivos } from '../../comun/medios-pago-canal';
 import { montoACobrar } from '../../comun/monto-a-cobrar';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { obtenerFechaHoraLima } from '../local/local.util';
 import { PrismaService } from '../../comun/prisma/prisma.service';
 import { EventosGateway } from '../../comun/socket/eventos.gateway';
 import { AuditoriaService } from '../auditoria/auditoria.service';
@@ -18,6 +19,21 @@ const NOMBRES: Record<string, string> = { EFECTIVO: 'Efectivo', YAPE: 'Yape', PL
 
 /** «Efectivo 21.00 + Yape 20.00» (para historial y auditoría). */
 export const textoPlanPago = (plan: PlanPagoItem[]) => plan.map((f) => `${NOMBRES[f.medio] ?? f.medio} ${Number(f.monto).toFixed(2)}`).join(' + ');
+
+/** Renglones MANUAL de un cobro desde un plan: monto = venta, propina aparte; efectivo con recibido/vuelto si hay «paga con». */
+const filasCobro = (cobroId: bigint, plan: PlanPagoItem[], propinas: number[], pagaCon: number | null) =>
+  plan.map((f, i) => {
+    const conRecibido = f.medio === 'EFECTIVO' && pagaCon != null;
+    return {
+      cobro_id: cobroId,
+      medio: f.medio,
+      origen: 'MANUAL' as const,
+      monto: new Prisma.Decimal(redondear(f.monto - propinas[i])),
+      propina: new Prisma.Decimal(propinas[i]),
+      recibido: conRecibido ? new Prisma.Decimal(pagaCon as number) : null,
+      vuelto: conRecibido ? new Prisma.Decimal(redondear((pagaCon as number) - f.monto)) : null,
+    };
+  });
 
 const mismoPlan = (a: PlanPagoItem[], b: PlanPagoItem[]) => {
   const k = (p: PlanPagoItem[]) =>
@@ -152,63 +168,113 @@ export class AjustarPagoService {
         },
       });
 
-      // Crédito del personal sin saldar: si el trabajador paga con dinero real (cualquier medio del plan), el crédito queda
-      // saldado aquí; si no, el pedido figuraba PAGADO con Yape/efectivo y la planilla seguía descontándolo. Mismo criterio
-      // que «Pagar consumos» de Créditos: el efectivo entra a la caja abierta; Yape, Plin, tarjeta y transferencia no mueven caja.
+      // Crédito del personal: el dinero real que paga el trabajador debe entrar al cierre UNA sola vez, por `cobro_pago`
+      // (o, si el pedido ya tenía su cobro, por ese cobro). Nunca por cobro y movimiento a la vez.
+      const avisos: string[] = [];
+      const notasHistorial: string[] = [];
       let creditoSaldado = false;
-      const consumo = await tx.consumoPersonal.findUnique({ where: { pedido_id: pedidoId }, select: { id: true, pagado_en: true } });
-      if (consumo && !consumo.pagado_en) {
-        let movimientoId: bigint | null = null;
-        if (efectivo > 0) {
-          const cajaAbierta = await tx.caja.findFirst({ where: { estado: 'ABIERTA' }, select: { id: true } });
-          if (!cajaAbierta) {
-            throw new ConflictException({ codigo: 'CAJA_CERRADA', mensaje: 'Abre la caja para recibir el pago en efectivo del crédito del personal' });
-          }
-          const mov = await tx.movimientoCaja.create({
-            data: { caja_id: cajaAbierta.id, tipo: 'INGRESO', monto: new Prisma.Decimal(efectivo), motivo: `Pago de crédito del personal · ${p.codigo}`.slice(0, 250) },
-          });
-          movimientoId = mov.id;
+      const medioConsumo = planNuevo.length > 1 ? 'MIXTO' : planNuevo[0].medio;
+      const consumo = await tx.consumoPersonal.findUnique({
+        where: { pedido_id: pedidoId },
+        select: { id: true, monto: true, pagado_en: true, pago_modo: true, movimiento_caja_id: true },
+      });
+      // Descontado por planilla: no hubo dinero en caja que cambiar de medio
+      const consumoDeCaja = consumo != null && !(consumo.pagado_en && consumo.pago_modo === 'PLANILLA');
+      let cobroCreado = false;
+      if (consumo && consumoDeCaja && !cobro) {
+        const cajaAbierta = await tx.caja.findFirst({ where: { estado: 'ABIERTA' }, select: { id: true } });
+        if (!cajaAbierta) {
+          throw new ConflictException({ codigo: 'CAJA_CERRADA', mensaje: 'Abre la caja para registrar el cobro' });
         }
+        await bloquearCaja(tx, cajaAbierta.id);
+        const nuevo = await tx.cobro.create({
+          data: { pedido_id: pedidoId, caja_id: cajaAbierta.id, total: new Prisma.Decimal(montoACobrar(p)), credito_personal: false, cobrado_por: partyId },
+          select: { id: true },
+        });
+        const propinas = repartirPropina(planNuevo.map((f) => ({ monto: f.monto })), Number(p.propina ?? 0));
+        await tx.cobroPago.createMany({ data: filasCobro(nuevo.id, planNuevo, propinas, pagaCon) });
+        cobroCreado = true;
+        // El efectivo que ya entró como INGRESO (Pagar ahora / v0.4.332 / Pagar consumos) ahora lo lleva el cobro
+        if (consumo.movimiento_caja_id) {
+          const mov = await tx.movimientoCaja.findUnique({
+            where: { id: consumo.movimiento_caja_id },
+            select: { monto: true, anulado_en: true, caja: { select: { estado: true } } },
+          });
+          if (mov && !mov.anulado_en) {
+            const compartido = (await tx.consumoPersonal.count({ where: { movimiento_caja_id: consumo.movimiento_caja_id, id: { not: consumo.id } } })) > 0;
+            if (!compartido && mov.caja?.estado === 'ABIERTA') {
+              await tx.movimientoCaja.update({
+                where: { id: consumo.movimiento_caja_id },
+                data: { anulado_en: new Date(), motivo_anulacion: `El cobro del pedido ${p.codigo} lleva este dinero (cambio de método de pago)`.slice(0, 250) },
+              });
+            } else {
+              // Ingreso compartido con otros consumos o de una caja ya cerrada: no se toca; se compensa en la caja abierta
+              await tx.movimientoCaja.create({
+                data: {
+                  caja_id: cajaAbierta.id,
+                  tipo: 'EGRESO',
+                  monto: compartido ? consumo.monto : mov.monto,
+                  motivo: `Ajuste: el cobro del pedido ${p.codigo} lleva el efectivo del crédito del personal ya ingresado`.slice(0, 250),
+                },
+              });
+              avisos.push('El efectivo del crédito del personal ya había entrado a caja como ingreso: se compensó con un egreso de ajuste para no contarlo dos veces');
+            }
+          }
+        }
+      }
+      if (consumo && consumoDeCaja) {
         await tx.consumoPersonal.update({
           where: { id: consumo.id },
-          data: {
-            pagado_en: new Date(),
-            pagado_por: partyId,
-            pago_modo: 'CAJA',
-            pago_medio: planNuevo.length > 1 ? 'MIXTO' : planNuevo[0].medio,
-            pago_motivo: 'Pagó al cambiar el método de pago',
-            movimiento_caja_id: movimientoId,
-          },
+          data: consumo.pagado_en
+            ? { pago_medio: medioConsumo }
+            : { pagado_en: new Date(), pagado_por: partyId, pago_modo: 'CAJA', pago_medio: medioConsumo, pago_motivo: 'Pagó al cambiar el método de pago' },
         });
-        creditoSaldado = true;
+        creditoSaldado = !consumo.pagado_en;
       }
 
       // Cobro vigente completo en caja abierta: sus renglones pasan al plan nuevo (mismo cobro, caja y turno)
-      let cobroActualizado = false;
+      let cobroActualizado = cobroCreado;
       let cierre = false;
       if (cobro) {
-        if (caja && caja.estado !== 'ABIERTA') cierre = true;
-        else if (Number(cobro.total) >= montoACobrar(p)) {
+        if (caja && caja.estado !== 'ABIERTA') {
+          cierre = true;
+          // Caja cerrada: el cobro no se toca y NO se crea ingreso ni egreso (ese efectivo ya se contó en su cierre y no entra ni
+          // sale del cajón de hoy). Solo queda rastro: INFORMATIVO en la caja de hoy (si está abierta), aviso y nota de historial.
+          const nuevoEf = aCentimos(efectivo);
+          const viejoEf = cobro.pagos.filter((x) => x.medio === 'EFECTIVO').reduce((t, x) => t + aCentimos(x.monto) + aCentimos(x.propina), 0);
+          const digitalNuevo = planNuevo.filter((f) => f.medio !== 'EFECTIVO').reduce((t, f) => t + aCentimos(f.monto), 0);
+          const dif = nuevoEf - viejoEf;
+          avisos.push('El cierre de esa caja no cambia; si hace falta corregirlo, el administrador debe anular el cobro y volver a cobrar');
+          notasHistorial.push('el cierre de esa caja no cambia; si hace falta corregirlo, el administrador debe anular el cobro y volver a cobrar');
+          if (dif !== 0 || !mismoPlan(planAntes, planNuevo)) {
+            const { fechaIso } = obtenerFechaHoraLima();
+            const hoy = await tx.caja.findUnique({ where: { fecha: new Date(`${fechaIso}T00:00:00.000Z`) } });
+            const hoyAbierta = hoy ? await bloquearCaja(tx, hoy.id) : null;
+            const fechaCaja = caja.fecha instanceof Date ? caja.fecha.toISOString().slice(0, 10).split('-').reverse().slice(0, 2).join('/') : '';
+            if (hoyAbierta && hoyAbierta.estado === 'ABIERTA') {
+              const efTxt = dif !== 0 ? `efectivo ${dif > 0 ? '+' : '-'}S/ ${(Math.abs(dif) / 100).toFixed(2)} en esa caja (no se compensa: ya se contó en su cierre)` : 'sin cambio en el efectivo';
+              await tx.movimientoCaja.create({
+                data: {
+                  caja_id: hoyAbierta.id,
+                  tipo: 'INFORMATIVO',
+                  monto: new Prisma.Decimal((dif !== 0 ? Math.abs(dif) : digitalNuevo) / 100),
+                  motivo: `Informativo: cambio de método de pago ${p.codigo} (caja del ${fechaCaja} ya cerrada): ${textoPlanPago(planAntes)} → ${textoPlanPago(planNuevo)}; ${efTxt}`.slice(0, 250),
+                },
+              });
+            }
+          }
+        } else if (aCentimos(cobro.total) >= aCentimos(montoACobrar(p))) {
           // Los renglones CULQI quedan intactos (con su origen); solo se recrean los manuales, con la propina que les queda
           const propinaCulqiC = culqiRenglones.reduce((t, x) => t + aCentimos(x.propina), 0);
           const propinaResto = Math.max(0, (Math.round(Number(p.propina ?? 0) * 100) - propinaCulqiC) / 100);
           const propinas = repartirPropina(restoPlan.map((f) => ({ monto: f.monto })), propinaResto);
           await tx.cobroPago.deleteMany({ where: { cobro_id: cobro.id, origen: 'MANUAL' } });
-          await tx.cobroPago.createMany({
-            data: restoPlan.map((f, i) => {
-              const conRecibido = f.medio === 'EFECTIVO' && pagaCon != null;
-              return {
-                cobro_id: cobro.id,
-                medio: f.medio,
-                origen: 'MANUAL' as const,
-                monto: new Prisma.Decimal(redondear(f.monto - propinas[i])),
-                propina: new Prisma.Decimal(propinas[i]),
-                recibido: conRecibido ? new Prisma.Decimal(pagaCon as number) : null,
-                vuelto: conRecibido ? new Prisma.Decimal(redondear((pagaCon as number) - f.monto)) : null,
-              };
-            }),
-          });
+          await tx.cobroPago.createMany({ data: filasCobro(cobro.id, restoPlan, propinas, pagaCon) });
           cobroActualizado = true;
+        } else {
+          // Cobro parcial (solo cubre una parte del pedido): no se reasigna; antes se omitía en silencio
+          avisos.push('El cobro registrado cubre solo una parte del pedido: no se reasignó. El cambio quedó en el pedido y en el historial');
+          notasHistorial.push('cobro parcial: no se actualizó el cobro');
         }
       }
 
@@ -220,11 +286,11 @@ export class AjustarPagoService {
           pedido_id: pedidoId,
           estado_anterior: p.estado,
           estado_nuevo: p.estado,
-          motivo: `Pago modificado${desde === 'REPARTIDOR' ? ' por el repartidor' : ''}: ${textoPlanPago(planAntes)} → ${textoPlanPago(planNuevo)}${cierre ? ' (ajuste posterior al cierre)' : ''}${creditoSaldado ? ' (crédito del personal saldado)' : ''}${motivo ? ` · ${motivo}` : ''}`,
+          motivo: `Pago modificado${desde === 'REPARTIDOR' ? ' por el repartidor' : ''}: ${textoPlanPago(planAntes)} → ${textoPlanPago(planNuevo)}${cierre ? ' (ajuste posterior al cierre)' : ''}${creditoSaldado ? ' (crédito del personal saldado)' : ''}${notasHistorial.map((n) => ` (${n})`).join('')}${motivo ? ` · ${motivo}` : ''}`,
           por_party_id: partyId,
         },
       });
-      return { p, planAntes, planNuevo, cobroActualizado, cierre, comprobanteEmitido, nombre, desde, creditoSaldado };
+      return { p, planAntes, planNuevo, cobroActualizado, cierre, avisos, comprobanteEmitido, nombre, desde, creditoSaldado };
     });
 
     await this.auditoria.registrar({
@@ -270,6 +336,7 @@ export class AjustarPagoService {
       cobroActualizado: r.cobroActualizado,
       ajustePosteriorAlCierre: r.cierre,
       avisos: [
+        ...r.avisos,
         ...(r.comprobanteEmitido ? ['El comprobante ya emitido conserva el medio original'] : []),
         ...(r.cierre ? ['Este pedido es de un día cerrado: el cambio queda como ajuste, el cierre no se modifica'] : []),
       ],

@@ -35,6 +35,8 @@ export interface VentaFila {
   estadoCobro: string;
   comprobante: string;
   comprobanteTipo: string;
+  /** Con filtro de medio y pago dividido: `total` es solo la parte de esos medios y aquí va el total completo del cobro */
+  totalCompleto?: number;
 }
 
 const ESTADO_PEDIDO: Record<string, string> = {
@@ -97,7 +99,7 @@ export const COLUMNAS_VENTAS: ColumnaVenta[] = [
   { id: 'medios', titulo: 'Medio de pago', texto: (f) => f.medios.map(nombreMedio).join(' + ') },
   { id: 'repartidor', titulo: 'Repartidor', texto: (f) => f.repartidor },
   { id: 'cliente', titulo: 'Cliente', texto: (f) => f.cliente },
-  { id: 'total', titulo: 'Total', numerica: true, texto: (f) => dinero(f.total), orden: (f) => f.total },
+  { id: 'total', titulo: 'Total', numerica: true, texto: (f) => (f.totalCompleto != null ? `${dinero(f.total)} (de ${dinero(f.totalCompleto)})` : dinero(f.total)), orden: (f) => f.total },
   { id: 'propina', titulo: 'Propina', numerica: true, texto: (f) => (f.propina > 0 ? dinero(f.propina) : ''), orden: (f) => f.propina },
   { id: 'estadoCobro', titulo: 'Estado de cobro', texto: (f) => f.estadoCobro },
   { id: 'cobro', titulo: 'Cobró (Caja)', texto: (f) => f.cobro },
@@ -183,24 +185,41 @@ export interface TotalesVentas {
   porMedio: Record<string, number>;
 }
 
+const cent = (v: number) => Math.round(v * 100);
+// Partes (medio + monto) de una venta: el detalle del cobro; sin detalle y con un solo medio, todo el total
+const partesDe = (f: VentaFila) => (f.pagos.length ? f.pagos : f.medios.length === 1 ? [{ medio: f.medios[0], monto: f.total }] : []);
+
+/**
+ * Con filtro de medio (p. ej. Efectivo), un pago dividido Yape + Efectivo sigue en la lista pero muestra y suma
+ * solo su parte en los medios filtrados (`total`), con el total completo aparte (`totalCompleto`).
+ * Sin filtro, o si la venta no tiene partes conocidas, la fila queda como viene.
+ */
+export function conParteFiltrada(filas: VentaFila[], soloMedios: string[]): VentaFila[] {
+  if (soloMedios.length === 0) return filas;
+  return filas.map((f) => {
+    const partes = partesDe(f).filter((p) => soloMedios.includes(p.medio));
+    if (partes.length === 0) return f;
+    const parte = partes.reduce((a, p) => a + cent(p.monto), 0) / 100;
+    return parte === f.total ? f : { ...f, total: parte, totalCompleto: f.total };
+  });
+}
+
 /** Totales de lo que se ve: ventas (suma del total de cada cobro), propinas y monto por medio (con pagos divididos, cada parte). */
-// Con filtro de medio (p. ej. Efectivo), un pago dividido Efectivo + Tarjeta sigue en la lista pero el total
-// suma solo su parte en los medios filtrados: así el total cuadra directo con lo contado de ese medio.
-export function totalesVentas(filas: VentaFila[], soloMedios: string[] = []): TotalesVentas {
+// Con filtro de medio el total suma solo la parte en los medios filtrados (la misma que muestra cada fila),
+// así cuadra directo con lo contado de ese medio (conParteFiltrada es idempotente: da igual si ya se aplicó).
+export function totalesVentas(todas: VentaFila[], soloMedios: string[] = []): TotalesVentas {
+  const filas = conParteFiltrada(todas, soloMedios);
   const t: TotalesVentas = { n: filas.length, total: 0, propina: 0, porMedio: {} };
   const filtraMedio = soloMedios.length > 0;
-  const cent = (v: number) => Math.round(v * 100);
   let total = 0;
   let propina = 0;
   const medios: Record<string, number> = {};
   for (const f of filas) {
     propina += cent(f.propina);
-    const partes = f.pagos.length ? f.pagos : f.medios.length === 1 ? [{ medio: f.medios[0], monto: f.total }] : [];
-    if (!filtraMedio) total += cent(f.total);
-    for (const p of partes) {
+    total += cent(f.total);
+    for (const p of partesDe(f)) {
       if (filtraMedio && !soloMedios.includes(p.medio)) continue;
       medios[p.medio] = (medios[p.medio] ?? 0) + cent(p.monto);
-      if (filtraMedio) total += cent(p.monto);
     }
   }
   t.total = total / 100;

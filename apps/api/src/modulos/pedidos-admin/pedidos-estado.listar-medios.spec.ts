@@ -60,6 +60,22 @@ describe('PedidosEstadoService.listar: medio de pago, limite y columnas', () => 
     expect(r.items[0].atendidoEn).toEqual(t0);
   });
 
+  it('montosMedios: suma los renglones del cobro vigente por medio (dividido y mismo medio dos veces)', async () => {
+    prisma.pedido.findMany.mockResolvedValue([
+      fila({ id: 1n, cobros: [{ id: 9n, en: t0, cobrado_por: 5n, pagos: [{ medio: 'YAPE', monto: '7.50' }, { medio: 'EFECTIVO', monto: 7 }] }] }),
+      fila({ id: 2n, cobros: [{ id: 10n, en: t0, cobrado_por: 5n, pagos: [{ medio: 'efectivo', monto: 0.1 }, { medio: 'EFECTIVO', monto: 0.2 }] }] }),
+    ]);
+    const r: any = await service.listar({} as any, cajero);
+    expect(r.items[0].montosMedios).toEqual({ YAPE: 7.5, EFECTIVO: 7 });
+    expect(r.items[1].montosMedios).toEqual({ EFECTIVO: 0.3 });
+  });
+
+  it('montosMedios vacío sin cobro vigente (el plan lo pone la lista)', async () => {
+    prisma.pedido.findMany.mockResolvedValue([fila({ pago_preferido: 'PLIN', canal: 'CARTA' })]);
+    const r: any = await service.listar({} as any, cajero);
+    expect(r.items[0].montosMedios).toEqual({});
+  });
+
   it('sin cobro: medio elegido marcado como pendiente', async () => {
     prisma.pedido.findMany.mockResolvedValue([fila({ pago_preferido: 'PLIN', canal: 'CARTA' })]);
     const r: any = await service.listar({} as any, cajero);

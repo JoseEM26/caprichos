@@ -51,7 +51,7 @@ import { INCLUIR_EXTRAS, resumenExtras } from './extras-pedido.util';
 const INCLUIR_LISTA = {
   lineas: { include: { opcionesElegidas: true, sabores: true, area: true } },
   zona: true,
-  cobros: { where: { anulado_en: null }, select: { id: true, en: true, cobrado_por: true, pagos: { select: { medio: true, origen: true } } }, take: 1 },
+  cobros: { where: { anulado_en: null }, select: { id: true, en: true, cobrado_por: true, pagos: { select: { medio: true, origen: true, monto: true } } }, take: 1 },
   ...INCLUIR_EXTRAS,
 };
 /** Tope de «todas» en la lista: una jornada normal cabe sobrada. */
@@ -458,6 +458,13 @@ export class PedidosEstadoService {
       const cobro = p.cobros?.[0];
       const cobroVigenteId = cobro?.id ? String(cobro.id) : null;
       const mediosCobro = [...new Set((cobro?.pagos ?? []).map((x) => x.medio))];
+      // Montos por medio de los renglones del cobro vigente (en céntimos para no arrastrar decimales); sin cobro, vacío
+      const centimosPorMedio: Record<string, number> = {};
+      for (const x of cobro?.pagos ?? []) {
+        const m = String(x.medio ?? '').trim().toUpperCase();
+        if (m) centimosPorMedio[m] = (centimosPorMedio[m] ?? 0) + Math.round(Number(x.monto ?? 0) * 100);
+      }
+      const montosMedios = Object.fromEntries(Object.entries(centimosPorMedio).map(([m, c]) => [m, c / 100]));
       // Sin cobro vigente: el medio elegido (pago_metodo o pago_preferido), marcado como pendiente
       const mediosElegidos = (p.pago_metodo || p.pago_preferido || '').split('+').map((m) => m.trim()).filter(Boolean);
       const sinCobro = !cobro;
@@ -470,6 +477,7 @@ export class PedidosEstadoService {
             : { ...l, paraLlevar: l.para_llevar === true },
         ),
         mediosPago: sinCobro ? mediosElegidos : mediosCobro,
+        montosMedios,
         mediosPagoPendiente: sinCobro && mediosElegidos.length > 0,
         // Medios del cobro vigente que llegaron por la pasarela (Culqi), no al Yape/POS del local
         mediosCulqi: [...new Set((cobro?.pagos ?? []).filter((x: any) => x.origen === 'CULQI').map((x) => x.medio))],

@@ -17,6 +17,7 @@ import {
   COLUMNAS_VENTAS,
   COLUMNAS_VENTAS_POR_DEFECTO,
   FILTROS_VENTAS,
+  conParteFiltrada,
   filtrarVentas,
   hayFiltros,
   normalizarColumnasVentas,
@@ -81,7 +82,7 @@ const TarjetaVenta = memo(function TarjetaVenta({ f }: { f: VentaFila }) {
           <b className="vt-card-cod">{f.codigo}</b>
           <span className="vt-card-hora">{aHora(f.hora)}{f.horaCobro && f.horaCobro !== f.hora ? ` · cobro ${aHora(f.horaCobro)}` : ''}</span>
         </div>
-        <b className="vt-card-total">{soles(f.total)}</b>
+        <b className="vt-card-total">{soles(f.total)}{f.totalCompleto != null && <small className="vt-card-de"> de {soles(f.totalCompleto)}</small>}</b>
       </header>
       <div className="vt-chips">
         {f.modalidad && <span className="cj2-tb-chip vt-chip-tipo">{f.modalidad}</span>}
@@ -118,9 +119,11 @@ export function VentasTurno({ cobrados, ventas, fecha }: VentasTurnoProps) {
 
   const todas = useMemo(() => unir(cobrados, ventas), [cobrados, ventas]);
   const filtradas = useMemo(() => filtrarVentas(todas, elegidos, busqueda), [todas, elegidos, busqueda]);
-  const visibles = useMemo(() => ordenarVentas(filtradas, orden), [filtradas, orden]);
   const mediosFiltrados = useMemo(() => elegidos.medio ?? [], [elegidos]);
-  const totales = useMemo(() => totalesVentas(filtradas, mediosFiltrados), [filtradas, mediosFiltrados]);
+  // Con filtro de medio, cada fila (tabla, tarjetas y CSV) muestra solo su parte en esos medios
+  const enMedio = useMemo(() => conParteFiltrada(filtradas, mediosFiltrados), [filtradas, mediosFiltrados]);
+  const visibles = useMemo(() => ordenarVentas(enMedio, orden), [enMedio, orden]);
+  const totales = useMemo(() => totalesVentas(enMedio, mediosFiltrados), [enMedio, mediosFiltrados]);
   const mediosTotal = MEDIOS_FILTRO.filter((m) => totales.porMedio[m.id] != null);
   const filtrado = hayFiltros(elegidos, busqueda);
   const nFiltros = Object.values(elegidos).filter((v) => v.length > 0).length;

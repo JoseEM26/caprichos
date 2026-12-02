@@ -4,7 +4,7 @@ jest.mock('../caja/caja.calculo', () => ({
   bloquearCaja: jest.fn(),
 }));
 import { PagoPlanService } from '../pedidos/pago-plan.service';
-import { bloquearCaja } from '../caja/caja.calculo';
+import { bloquearCaja, calcularMontosCaja } from '../caja/caja.calculo';
 import { MATRIZ } from '../acceso/permisos';
 import { AjustarPagoService } from './ajustar-pago.service';
 
@@ -31,15 +31,15 @@ describe('AjustarPagoService (cambiar o agregar medios de pago, siempre y sin ap
   beforeEach(() => {
     pedidoActual = pedido();
     tx = {
-      cobro: { findFirst: jest.fn().mockResolvedValue(null) },
       pedido: { findUnique: jest.fn(async () => pedidoActual), update: jest.fn() },
       pedidoPagoPlan: { deleteMany: jest.fn(), createMany: jest.fn() },
+      cobro: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 500n }) },
       cobroPago: { deleteMany: jest.fn(), createMany: jest.fn() },
       comprobante: { count: jest.fn().mockResolvedValue(0) },
       pedidoEstadoHistorial: { create: jest.fn() },
-      consumoPersonal: { findUnique: jest.fn().mockResolvedValue(null), update: jest.fn() },
-      caja: { findFirst: jest.fn().mockResolvedValue({ id: 5n }) },
-      movimientoCaja: { create: jest.fn().mockResolvedValue({ id: 77n }) },
+      consumoPersonal: { findUnique: jest.fn().mockResolvedValue(null), update: jest.fn(), count: jest.fn().mockResolvedValue(0) },
+      caja: { findFirst: jest.fn().mockResolvedValue({ id: 5n }), findUnique: jest.fn().mockResolvedValue({ id: 9n, estado: 'ABIERTA' }) },
+      movimientoCaja: { create: jest.fn().mockResolvedValue({ id: 77n }), findUnique: jest.fn().mockResolvedValue(null), update: jest.fn() },
     };
     prisma = {
       pedido: { findUnique: jest.fn(async () => pedidoActual) },
@@ -148,56 +148,233 @@ describe('AjustarPagoService (cambiar o agregar medios de pago, siempre y sin ap
     });
   });
 
-  describe('crédito del personal sin saldar: pagar con dinero real lo salda', () => {
-    const credito = () => ({ id: 31n, pagado_en: null });
+  describe('crédito del personal: el dinero real entra al cierre UNA sola vez (cobro, nunca cobro + movimiento)', () => {
+    const credito = (extra: any = {}) => ({ id: 31n, monto: 6, pagado_en: null, pago_modo: null, movimiento_caja_id: null, ...extra });
+    const personal = (extra: any = {}) => pedido({ pago_estado: 'PAGADO', pago_metodo: 'CREDITO_PERSONAL', pago_preferido: null, total: 6, ...extra });
 
-    it('cambiar a Yape: el consumo queda pagado (modo CAJA, medio YAPE) sin mover caja, y el historial lo dice', async () => {
-      pedidoActual = pedido({ pago_estado: 'PAGADO', pago_metodo: 'CREDITO_PERSONAL', pago_preferido: null, total: 6 });
+    /** Cierre real (calcularMontosCaja) con lo que el servicio escribió: cobros creados + ingresos previos no anulados. */
+    const cierre = async (ingresosPrevios: Array<{ id: bigint; monto: number }> = []) => {
+      const anulados = new Set(tx.movimientoCaja.update.mock.calls.map((c: any) => c[0].where.id));
+      const cobrosCreados = tx.cobro.create.mock.calls.map((c: any, i: number) => ({
+        ...c[0].data, id: 500n, anulado_en: null,
+        pagos: tx.cobroPago.createMany.mock.calls[i][0].data,
+      }));
+      const nuevosMov = tx.movimientoCaja.create.mock.calls.map((c: any) => ({ ...c[0].data, anulado_en: null }));
+      const movs = [...ingresosPrevios.filter((m) => !anulados.has(m.id)).map((m) => ({ tipo: 'INGRESO', monto: m.monto, anulado_en: null })), ...nuevosMov];
+      const cliente: any = {
+        cobro: { findMany: jest.fn(async (a: any) => (a.where.anulado_en === null ? cobrosCreados : [])) },
+        movimientoCaja: { findMany: jest.fn(async () => movs) },
+        liquidacion: { findMany: jest.fn(async () => []) },
+        pedido: { findMany: jest.fn(async () => []) },
+      };
+      return calcularMontosCaja(cliente, { id: 5n, fecha: new Date('2026-12-01T00:00:00Z'), apertura: 0 });
+    };
+
+    it('pendiente → Yape: crea el cobro vigente (solo filas), salda el consumo y no crea movimiento', async () => {
+      pedidoActual = personal();
       tx.consumoPersonal.findUnique.mockResolvedValue(credito());
-      await service.ajustar('7', { plan: [{ medio: 'YAPE', monto: 6 }] }, cajero);
-      expect(tx.consumoPersonal.update).toHaveBeenCalledTimes(1);
+      const r = await service.ajustar('7', { plan: [{ medio: 'YAPE', monto: 6 }] }, cajero);
+      expect(tx.cobro.create.mock.calls[0][0].data).toMatchObject({ pedido_id: 7n, caja_id: 5n, credito_personal: false, cobrado_por: 2n });
+      expect(Number(tx.cobro.create.mock.calls[0][0].data.total)).toBe(6);
+      expect(tx.cobroPago.createMany.mock.calls[0][0].data[0]).toMatchObject({ cobro_id: 500n, medio: 'YAPE', origen: 'MANUAL' });
       expect(tx.consumoPersonal.update.mock.calls[0][0]).toMatchObject({
         where: { id: 31n },
-        data: { pagado_por: 2n, pago_modo: 'CAJA', pago_medio: 'YAPE', movimiento_caja_id: null },
+        data: { pagado_por: 2n, pago_modo: 'CAJA', pago_medio: 'YAPE', pago_motivo: 'Pagó al cambiar el método de pago' },
       });
-      expect(tx.consumoPersonal.update.mock.calls[0][0].data.pagado_en).toBeInstanceOf(Date);
       expect(tx.movimientoCaja.create).not.toHaveBeenCalled();
       expect(tx.pedidoEstadoHistorial.create.mock.calls[0][0].data.motivo).toContain('crédito del personal saldado');
+      expect(r.cobroActualizado).toBe(true);
+      const m = await cierre();
+      expect(m.sistemaYape).toBe(6);
+      expect(m.esperadoEfectivo).toBe(0);
     });
 
-    it('cambiar a Efectivo con la caja abierta: el efectivo entra a caja como INGRESO y el consumo guarda ese movimiento', async () => {
-      pedidoActual = pedido({ pago_estado: 'PAGADO', pago_metodo: 'CREDITO_PERSONAL', pago_preferido: null, total: 6 });
+    it('pendiente → Efectivo (con paga con): el cobro lleva el efectivo con recibido/vuelto; sin INGRESO', async () => {
+      pedidoActual = personal();
       tx.consumoPersonal.findUnique.mockResolvedValue(credito());
-      await service.ajustar('7', { plan: [{ medio: 'EFECTIVO', monto: 6 }] }, cajero);
-      expect(tx.movimientoCaja.create.mock.calls[0][0].data).toMatchObject({ caja_id: 5n, tipo: 'INGRESO' });
-      expect(Number(tx.movimientoCaja.create.mock.calls[0][0].data.monto)).toBe(6);
-      expect(tx.consumoPersonal.update.mock.calls[0][0].data).toMatchObject({ pago_medio: 'EFECTIVO', movimiento_caja_id: 77n });
+      await service.ajustar('7', { plan: [{ medio: 'EFECTIVO', monto: 6 }], pagaCon: 10 }, cajero);
+      const fila = tx.cobroPago.createMany.mock.calls[0][0].data[0];
+      expect(fila).toMatchObject({ medio: 'EFECTIVO' });
+      expect(Number(fila.recibido)).toBe(10);
+      expect(Number(fila.vuelto)).toBe(4);
+      expect(tx.movimientoCaja.create).not.toHaveBeenCalled();
+      expect((await cierre()).esperadoEfectivo).toBe(6);
     });
 
-    it('pago dividido: queda MIXTO y solo el efectivo entra a caja', async () => {
-      pedidoActual = pedido({ pago_estado: 'PAGADO', pago_metodo: 'CREDITO_PERSONAL', pago_preferido: null, total: 6 });
+    it('pendiente → mixto: un renglón por medio, consumo MIXTO', async () => {
+      pedidoActual = personal();
       tx.consumoPersonal.findUnique.mockResolvedValue(credito());
       await service.ajustar('7', { plan: [{ medio: 'YAPE', monto: 4 }, { medio: 'EFECTIVO', monto: 2 }] }, cajero);
-      expect(Number(tx.movimientoCaja.create.mock.calls[0][0].data.monto)).toBe(2);
+      expect(tx.cobroPago.createMany.mock.calls[0][0].data.map((f: any) => f.medio)).toEqual(['YAPE', 'EFECTIVO']);
       expect(tx.consumoPersonal.update.mock.calls[0][0].data.pago_medio).toBe('MIXTO');
+      const m = await cierre();
+      expect(m.sistemaYape).toBe(4);
+      expect(m.esperadoEfectivo).toBe(2);
     });
 
-    it('efectivo sin caja abierta: 409 CAJA_CERRADA y no se saldó nada', async () => {
-      pedidoActual = pedido({ pago_estado: 'PAGADO', pago_metodo: 'CREDITO_PERSONAL', pago_preferido: null, total: 6 });
+    it('ya saldado «ahora» con YAPE (sin cobro) → Efectivo: cobro creado, pago_medio actualizado, sin movimiento; el efectivo cuenta una vez', async () => {
+      pedidoActual = personal({ pago_metodo: 'YAPE', pago_preferido: 'YAPE' });
+      tx.consumoPersonal.findUnique.mockResolvedValue(credito({ pagado_en: new Date(), pago_modo: 'CAJA', pago_medio: 'YAPE' }));
+      const r = await service.ajustar('7', { plan: [{ medio: 'EFECTIVO', monto: 6 }] }, cajero);
+      expect(tx.consumoPersonal.update.mock.calls[0][0].data).toEqual({ pago_medio: 'EFECTIVO' });
+      expect(tx.movimientoCaja.create).not.toHaveBeenCalled();
+      expect(r.cobroActualizado).toBe(true);
+      const m = await cierre();
+      expect(m.esperadoEfectivo).toBe(6);
+      expect(m.sistemaYape).toBe(0);
+    });
+
+    it('ya saldado en EFECTIVO con INGRESO propio (Pagar ahora) → Yape: el INGRESO se anula y el cobro lleva el dinero (antes 6 efectivo, después 6 Yape y 0 efectivo)', async () => {
+      pedidoActual = personal({ pago_metodo: 'EFECTIVO' });
+      tx.consumoPersonal.findUnique.mockResolvedValue(credito({ pagado_en: new Date(), pago_modo: 'CAJA', pago_medio: 'EFECTIVO', movimiento_caja_id: 70n }));
+      tx.movimientoCaja.findUnique.mockResolvedValue({ monto: 6, anulado_en: null, caja: { estado: 'ABIERTA' } });
+      const ingreso = { id: 70n, monto: 6 };
+      const antes = await calcularMontosCaja(
+        { cobro: { findMany: async () => [] }, movimientoCaja: { findMany: async () => [{ tipo: 'INGRESO', monto: 6, anulado_en: null }] }, liquidacion: { findMany: async () => [] }, pedido: { findMany: async () => [] } } as any,
+        { id: 5n, fecha: new Date('2026-12-01T00:00:00Z'), apertura: 0 },
+      );
+      expect(antes.esperadoEfectivo).toBe(6);
+      await service.ajustar('7', { plan: [{ medio: 'YAPE', monto: 6 }] }, cajero);
+      expect(tx.movimientoCaja.update.mock.calls[0][0]).toMatchObject({ where: { id: 70n }, data: { motivo_anulacion: expect.any(String) } });
+      expect(tx.movimientoCaja.update.mock.calls[0][0].data.anulado_en).toBeInstanceOf(Date);
+      const despues = await cierre([ingreso]);
+      expect(despues.esperadoEfectivo).toBe(0);
+      expect(despues.sistemaYape).toBe(6);
+    });
+
+    it('INGRESO previo + cambio a Efectivo: el efectivo sigue contando UNA sola vez (INGRESO anulado, cobro nuevo)', async () => {
+      pedidoActual = personal({ pago_metodo: 'EFECTIVO' });
+      tx.consumoPersonal.findUnique.mockResolvedValue(credito({ pagado_en: new Date(), pago_modo: 'CAJA', pago_medio: 'EFECTIVO', movimiento_caja_id: 70n }));
+      tx.movimientoCaja.findUnique.mockResolvedValue({ monto: 6, anulado_en: null, caja: { estado: 'ABIERTA' } });
+      await service.ajustar('7', { plan: [{ medio: 'YAPE', monto: 3 }, { medio: 'EFECTIVO', monto: 3 }] }, cajero);
+      const m = await cierre([{ id: 70n, monto: 6 }]);
+      expect(m.esperadoEfectivo).toBe(3);
+      expect(m.sistemaYape).toBe(3);
+    });
+
+    it('INGRESO compartido (Pagar consumos de varios) o de caja cerrada: no se anula; se compensa con un EGRESO y se avisa', async () => {
+      pedidoActual = personal({ pago_metodo: 'EFECTIVO' });
+      tx.consumoPersonal.findUnique.mockResolvedValue(credito({ pagado_en: new Date(), pago_modo: 'CAJA', pago_medio: 'EFECTIVO', movimiento_caja_id: 70n }));
+      tx.movimientoCaja.findUnique.mockResolvedValue({ monto: 20, anulado_en: null, caja: { estado: 'ABIERTA' } });
+      tx.consumoPersonal.count.mockResolvedValue(2);
+      const r = await service.ajustar('7', { plan: yape.map((f) => ({ ...f, monto: 6 })) }, cajero);
+      expect(tx.movimientoCaja.update).not.toHaveBeenCalled();
+      expect(tx.movimientoCaja.create.mock.calls[0][0].data).toMatchObject({ tipo: 'EGRESO', caja_id: 5n });
+      expect(Number(tx.movimientoCaja.create.mock.calls[0][0].data.monto)).toBe(6);
+      expect(r.avisos.join(' ')).toContain('egreso de ajuste');
+    });
+
+    it('sin caja abierta: 409 CAJA_CERRADA «Abre la caja para registrar el cobro» y no se cambia nada', async () => {
+      pedidoActual = personal();
       tx.consumoPersonal.findUnique.mockResolvedValue(credito());
       tx.caja.findFirst.mockResolvedValue(null);
-      await expect(service.ajustar('7', { plan: [{ medio: 'EFECTIVO', monto: 6 }] }, cajero)).rejects.toMatchObject({ response: { codigo: 'CAJA_CERRADA' } });
+      await expect(service.ajustar('7', { plan: [{ medio: 'EFECTIVO', monto: 6 }] }, cajero)).rejects.toMatchObject({
+        response: { codigo: 'CAJA_CERRADA', mensaje: 'Abre la caja para registrar el cobro' },
+      });
+      expect(tx.consumoPersonal.update).not.toHaveBeenCalled();
+      expect(tx.cobro.create).not.toHaveBeenCalled();
+    });
+
+    it('consumo descontado por planilla: no hay dinero de caja que mover (ni cobro ni consumo tocado)', async () => {
+      pedidoActual = personal({ pago_metodo: 'YAPE' });
+      tx.consumoPersonal.findUnique.mockResolvedValue(credito({ pagado_en: new Date(), pago_modo: 'PLANILLA' }));
+      await service.ajustar('7', { plan: [{ medio: 'EFECTIVO', monto: 6 }] }, cajero);
+      expect(tx.cobro.create).not.toHaveBeenCalled();
       expect(tx.consumoPersonal.update).not.toHaveBeenCalled();
     });
 
-    it('pedido sin crédito, o con crédito ya saldado: no se toca ningún consumo ni caja', async () => {
+    it('con cobro vigente: reasigna renglones, actualiza el pago_medio del consumo y NO crea cobro ni ingreso', async () => {
+      pedidoActual = personal({ pago_metodo: 'YAPE', cobros: [cobro({ total: 6, pagos: [{ medio: 'YAPE', monto: 6, propina: 0 }] })] });
+      tx.cobro.findFirst.mockResolvedValue({ caja_id: 5n });
+      tx.consumoPersonal.findUnique.mockResolvedValue(credito({ pagado_en: new Date(), pago_modo: 'CAJA', pago_medio: 'YAPE' }));
+      await service.ajustar('7', { plan: [{ medio: 'EFECTIVO', monto: 6 }] }, cajero);
+      expect(tx.cobro.create).not.toHaveBeenCalled();
+      expect(tx.movimientoCaja.create).not.toHaveBeenCalled();
+      expect(tx.cobroPago.createMany).toHaveBeenCalledTimes(1);
+      expect(tx.consumoPersonal.update.mock.calls[0][0].data).toEqual({ pago_medio: 'EFECTIVO' });
+    });
+
+    it('pedido sin consumo: no se toca ningún consumo, cobro nuevo ni caja', async () => {
       await service.ajustar('7', { plan: yape }, cajero);
-      tx.consumoPersonal.findUnique.mockResolvedValue({ id: 32n, pagado_en: new Date() });
-      pedidoActual = pedido({ pago_metodo: 'YAPE', pago_preferido: 'YAPE' });
-      await service.ajustar('7', { plan: [{ medio: 'EFECTIVO', monto: 41 }] }, cajero);
       expect(tx.consumoPersonal.update).not.toHaveBeenCalled();
+      expect(tx.cobro.create).not.toHaveBeenCalled();
       expect(tx.movimientoCaja.create).not.toHaveBeenCalled();
     });
+  });
+
+  describe('caja ya CERRADA: el cobro no se toca y no se compensa; solo INFORMATIVO + aviso', () => {
+    const cerrada = (pagos: any[]) => {
+      pedidoActual = pedido({ pago_estado: 'PAGADO', estado: 'ENTREGADO', cobros: [cobro({ pagos })] });
+      tx.cobro.findFirst.mockResolvedValue({ caja_id: 5n });
+      (bloquearCaja as jest.Mock).mockImplementation(async (_t: any, id: bigint) => (id === 5n ? { id: 5n, estado: 'CERRADA', fecha: new Date('2026-11-30T00:00:00Z') } : { id: 9n, estado: 'ABIERTA' }));
+    };
+    afterEach(() => (bloquearCaja as jest.Mock).mockReset());
+
+    const cierreHoy = async (movs: any[]) =>
+      (
+        await calcularMontosCaja(
+          { cobro: { findMany: async () => [] }, movimientoCaja: { findMany: async () => movs }, liquidacion: { findMany: async () => [] }, pedido: { findMany: async () => [] } } as any,
+          { id: 9n, fecha: new Date('2026-12-01T00:00:00Z'), apertura: 100 },
+        )
+      ).esperadoEfectivo;
+
+    it('entra más efectivo (Yape → Efectivo): NUNCA ingreso; solo INFORMATIVO con el detalle, aviso y el efectivo esperado de hoy no cambia', async () => {
+      cerrada([{ medio: 'YAPE', monto: 41, propina: 0 }]);
+      const antes = await cierreHoy([]);
+      const r = await service.ajustar('7', { plan: [{ medio: 'EFECTIVO', monto: 41 }] }, cajero);
+      expect(tx.movimientoCaja.create).toHaveBeenCalledTimes(1);
+      const mov = tx.movimientoCaja.create.mock.calls[0][0].data;
+      expect(mov).toMatchObject({ caja_id: 9n, tipo: 'INFORMATIVO' });
+      expect(mov.motivo).toContain('Informativo: cambio de método de pago CP-007 (caja del 30/11 ya cerrada): Yape 41.00 → Efectivo 41.00; efectivo +S/ 41.00 en esa caja (no se compensa: ya se contó en su cierre)');
+      expect(Number(mov.monto)).toBe(41);
+      expect(await cierreHoy([{ ...mov, anulado_en: null }])).toBe(antes);
+      expect(tx.cobroPago.createMany).not.toHaveBeenCalled();
+      expect(tx.cobroPago.deleteMany).not.toHaveBeenCalled();
+      expect(r.cobroActualizado).toBe(false);
+      expect(r.avisos.join(' ')).toContain('el administrador debe anular el cobro y volver a cobrar');
+      expect(tx.pedidoEstadoHistorial.create.mock.calls[0][0].data.motivo).toContain('anular el cobro y volver a cobrar');
+    });
+
+    it('sale efectivo (Efectivo → Yape, o mixto): tampoco egreso; INFORMATIVO por el valor absoluto de la diferencia', async () => {
+      cerrada([{ medio: 'EFECTIVO', monto: 41, propina: 0 }]);
+      await service.ajustar('7', { plan: yape }, cajero);
+      expect(tx.movimientoCaja.create.mock.calls[0][0].data).toMatchObject({ caja_id: 9n, tipo: 'INFORMATIVO' });
+      expect(Number(tx.movimientoCaja.create.mock.calls[0][0].data.monto)).toBe(41);
+      expect(tx.movimientoCaja.create.mock.calls[0][0].data.motivo).toContain('efectivo -S/ 41.00');
+      tx.movimientoCaja.create.mockClear();
+      await service.ajustar('7', { plan: [{ medio: 'YAPE', monto: 21 }, { medio: 'EFECTIVO', monto: 20 }] }, cajero);
+      expect(tx.movimientoCaja.create.mock.calls[0][0].data.tipo).toBe('INFORMATIVO');
+      expect(Number(tx.movimientoCaja.create.mock.calls[0][0].data.monto)).toBe(21);
+    });
+
+    it('solo cambia lo digital (Yape → Tarjeta): INFORMATIVO con la parte digital', async () => {
+      cerrada([{ medio: 'YAPE', monto: 41, propina: 0 }]);
+      await service.ajustar('7', { plan: [{ medio: 'TARJETA', monto: 41 }] }, cajero);
+      const mov = tx.movimientoCaja.create.mock.calls[0][0].data;
+      expect(mov).toMatchObject({ caja_id: 9n, tipo: 'INFORMATIVO' });
+      expect(Number(mov.monto)).toBe(41);
+      expect(mov.motivo).toContain('Yape 41.00 → Tarjeta 41.00');
+    });
+
+    it('sin caja de hoy abierta: ningún movimiento, solo el aviso y la nota de historial', async () => {
+      cerrada([{ medio: 'YAPE', monto: 41, propina: 0 }]);
+      tx.caja.findUnique.mockResolvedValue(null);
+      const r = await service.ajustar('7', { plan: [{ medio: 'EFECTIVO', monto: 41 }] }, cajero);
+      expect(tx.movimientoCaja.create).not.toHaveBeenCalled();
+      expect(r.avisos.join(' ')).toContain('anular el cobro y volver a cobrar');
+      expect(tx.pedidoEstadoHistorial.create.mock.calls[0][0].data.motivo).toContain('el cierre de esa caja no cambia');
+      expect(r.ajustePosteriorAlCierre).toBe(true);
+    });
+  });
+
+  it('cobro parcial (cubre menos que el pedido): no se reasigna, cobroActualizado false con aviso y nota en el historial', async () => {
+    pedidoActual = pedido({ pago_estado: 'PAGADO', cobros: [cobro({ total: 20, pagos: [{ medio: 'YAPE', monto: 20, propina: 0 }] })] });
+    tx.cobro.findFirst.mockResolvedValue({ caja_id: 5n });
+    const r = await service.ajustar('7', { plan: [{ medio: 'EFECTIVO', monto: 41 }] }, cajero);
+    expect(r.cobroActualizado).toBe(false);
+    expect(tx.cobroPago.createMany).not.toHaveBeenCalled();
+    expect(r.avisos.join(' ')).toContain('solo una parte del pedido');
+    expect(tx.pedidoEstadoHistorial.create.mock.calls[0][0].data.motivo).toContain('cobro parcial');
   });
 
   it('pedido anulado: se rechaza; entregado, en cocina y listo: se permite', async () => {

@@ -1,7 +1,7 @@
 import type { Pedido } from './pedidosApi';
 import { estadoVisual } from './estadosCaja';
 import { claveModalidad, textoMesa } from './InsigniaModalidad';
-import { mediosDePedido, medioPorCulqi } from './mediosFila';
+import { mediosDePedido, medioPorCulqi, parteEnMedios } from './mediosFila';
 import { textoMedio } from './EtiquetaMedio';
 import { totalDe } from './resumenDia';
 import { TEXTO_ESPERA_PAGO_EN_LINEA, esperaPagoEnLinea } from './EsperaPagoEnLinea';
@@ -39,7 +39,7 @@ export interface ColumnaCaja {
   /** Alineada a la derecha (cifras). */
   numerica?: boolean;
   /** Texto de la celda (los medios y el estado se pintan como chips en la tabla). */
-  texto: (p: Pedido) => string;
+  texto: (p: Pedido, mediosFiltro?: readonly string[]) => string;
 }
 
 const dinero = (v: unknown) => `S/ ${Number(v || 0).toFixed(2)}`;
@@ -72,7 +72,12 @@ export const COLUMNAS_CAJA: ColumnaCaja[] = [
   { id: 'estado', titulo: 'Estado', texto: (p) => estadoVisual(p).l },
   { id: 'pago', titulo: 'Estado de pago', texto: textoPago },
   { id: 'medios', titulo: 'Medios de pago', texto: (p) => mediosDePedido(p).map((m) => textoMedio(m, medioPorCulqi(p, m))).join(' + ') },
-  { id: 'total', titulo: 'Total', numerica: true, texto: (p) => dinero(totalDe(p)) },
+  { id: 'total', titulo: 'Total', numerica: true, texto: (p, mediosFiltro = []) => {
+      // Con filtro de medio, un pago dividido muestra solo su parte y el total completo como dato secundario
+      const parte = parteEnMedios(p, mediosFiltro);
+      return parte != null && parte !== totalDe(p) ? `${dinero(parte)} (de ${dinero(totalDe(p))})` : dinero(totalDe(p));
+    },
+  },
   { id: 'propina', titulo: 'Propina', numerica: true, texto: (p) => (Number(p.propina || 0) > 0 ? dinero(p.propina) : '') },
   { id: 'atendio', titulo: 'Atendió', texto: (p) => p.atendidoPorNombre ?? p.cobroMozo?.mozo ?? '' },
   { id: 'horaAtencion', titulo: 'Hora de atención', texto: (p) => aHora(p.atendidoEn ?? p.entregado_mesa_en ?? p.despachado_en) },

@@ -4,7 +4,7 @@ import { memo, useMemo } from 'react';
 import type { Pedido } from './pedidosApi';
 import { COLUMNAS_CAJA } from './columnasCaja';
 import { estadoVisual } from './estadosCaja';
-import { mediosDePedido, medioPorCulqi, montosPorMedio, MEDIOS_FILTRO } from './mediosFila';
+import { mediosDePedido, medioPorCulqi, montosPorMedio, mediosVistos, parteEnMedios, MEDIOS_FILTRO } from './mediosFila';
 import { MotivoAnulacion } from './MotivoAnulacion';
 import { EtiquetaMedio } from './EtiquetaMedio';
 import { IconoMedioPago } from '../../comun/IconoMedioPago';
@@ -20,21 +20,35 @@ export interface TotalesTabla {
   porMedio: Record<string, number>;
 }
 
-/** Totales del filtro (los anulados y rechazados no suman). Por medio: con plan dividido, sus montos. */
-export function totalesDeFilas(filas: Pedido[]): TotalesTabla {
+/**
+ * Totales del filtro (los anulados y rechazados no suman). Por medio: los montos del cobro (o del plan).
+ * Con filtro de medio, un pago dividido suma solo su parte en esos medios: el pie es la suma de lo que muestran las filas.
+ */
+export function totalesDeFilas(filas: Pedido[], mediosFiltro: readonly string[] = []): TotalesTabla {
   const t: TotalesTabla = { filas: filas.length, total: 0, propina: 0, porMedio: {} };
+  const cent = (v: number) => Math.round(v * 100);
+  let total = 0;
+  let propina = 0;
+  const porMedio: Record<string, number> = {};
   for (const p of filas) {
     if (anulado(p)) continue;
-    t.total += totalDe(p);
-    t.propina += Number(p.propina || 0);
+    total += cent(parteEnMedios(p, mediosFiltro) ?? totalDe(p));
+    propina += cent(Number(p.propina || 0));
+    const vistos = mediosFiltro.length ? mediosVistos(p, mediosFiltro) : null;
     // Lo pagado por Culqi se totaliza aparte (YAPE_CULQI…): no es lo que llegó al Yape ni al POS del local
     for (const [m, v] of Object.entries(montosPorMedio(p))) {
+      if (vistos && !vistos.has(m)) continue;
       const clave = medioPorCulqi(p, m) ? `${m}_CULQI` : m;
-      t.porMedio[clave] = (t.porMedio[clave] ?? 0) + v;
+      porMedio[clave] = (porMedio[clave] ?? 0) + cent(v);
     }
   }
+  t.total = total / 100;
+  t.propina = propina / 100;
+  for (const [m, v] of Object.entries(porMedio)) t.porMedio[m] = v / 100;
   return t;
 }
+
+const SIN_FILTRO: readonly string[] = [];
 
 const TOTALES_CULQI = [
   { id: 'YAPE_CULQI', n: 'Yape · Culqi', icono: 'YAPE' },
@@ -47,17 +61,19 @@ export interface TablaCajaProps {
   /** Todas las filas del filtro (para los totales al pie). */
   todas: Pedido[];
   columnas: string[];
+  /** Medios del filtro «Medio de pago»: con ellos, cada fila y el pie muestran solo la parte de esos medios */
+  mediosFiltro?: readonly string[];
   seleccionadoId?: string | null;
   alVerDetalle: (p: Pedido) => void;
 }
 
-const Fila = memo(function Fila({ p, columnas, alVerDetalle }: { p: Pedido; columnas: string[]; alVerDetalle: (p: Pedido) => void }) {
+const Fila = memo(function Fila({ p, columnas, mediosFiltro, alVerDetalle }: { p: Pedido; columnas: string[]; mediosFiltro: readonly string[]; alVerDetalle: (p: Pedido) => void }) {
   const v = estadoVisual(p);
   return (
     <tr data-estado={v.clave} data-testid="fila-caja">
       {columnas.map((id) => {
         const c = COLUMNAS_CAJA.find((x) => x.id === id)!;
-        let contenido: React.ReactNode = c.texto(p);
+        let contenido: React.ReactNode = c.texto(p, mediosFiltro);
         if (id === 'estado') {
           // Programado: dice para cuándo (texto, no solo color)
           const pc = paraCuandoDe(p);
@@ -93,8 +109,8 @@ const Fila = memo(function Fila({ p, columnas, alVerDetalle }: { p: Pedido; colu
 });
 
 /** Tabla compacta para cuadrar la caja: cabecera fija, scroll horizontal dentro de su cuadro y totales al pie. */
-export function TablaCaja({ filas, todas, columnas, alVerDetalle }: TablaCajaProps) {
-  const totales = useMemo(() => totalesDeFilas(todas), [todas]);
+export function TablaCaja({ filas, todas, columnas, mediosFiltro = SIN_FILTRO, alVerDetalle }: TablaCajaProps) {
+  const totales = useMemo(() => totalesDeFilas(todas, mediosFiltro), [todas, mediosFiltro]);
   const medios = [
     ...MEDIOS_FILTRO.filter((m) => totales.porMedio[m.id] != null).map((m) => ({ ...m, icono: m.id })),
     ...TOTALES_CULQI.filter((m) => totales.porMedio[m.id] != null),
@@ -114,7 +130,7 @@ export function TablaCaja({ filas, todas, columnas, alVerDetalle }: TablaCajaPro
           </thead>
           <tbody>
             {filas.map((p) => (
-              <Fila key={p.id} p={p} columnas={columnas} alVerDetalle={alVerDetalle} />
+              <Fila key={p.id} p={p} columnas={columnas} mediosFiltro={mediosFiltro} alVerDetalle={alVerDetalle} />
             ))}
           </tbody>
         </table>

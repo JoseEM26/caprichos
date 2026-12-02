@@ -3,6 +3,7 @@ import {
   aCentimos,
   calcularMontosCaja,
   efectivoDelRepartidor,
+  mapearCobrosCaja,
   errorCajaAnteriorAbierta,
   esCentimosValidos,
   exigirCajaAbiertaHoy,
@@ -22,6 +23,15 @@ describe('caja.calculo', () => {
     });
     tx.caja.findFirst.mockResolvedValue(null);
     await expect(errorCajaAnteriorAbierta(tx)).resolves.toBeNull();
+  });
+
+  it('mapearCobrosCaja: no repite el medio cuando el cobro tiene dos renglones del mismo medio', () => {
+    const c = (pagos: Array<{ medio: string | null }>, anulado: Date | null = null) => ({
+      pedido_id: 1n, total: 14.5, en: new Date(), anulado_en: anulado, pedido: { codigo: 'CP-1', cliente_nombre: null }, pagos,
+    });
+    const r = mapearCobrosCaja([c([{ medio: 'Yape' }, { medio: 'EFECTIVO' }, { medio: 'YAPE' }]), c([{ medio: 'YAPE' }], new Date())]);
+    expect(r).toHaveLength(1);
+    expect(r[0].medios).toEqual(['YAPE', 'EFECTIVO']);
   });
 
   it('rechaza montos con más de dos decimales', () => {

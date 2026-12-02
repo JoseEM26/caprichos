@@ -40,17 +40,47 @@ export function medioPorCulqi(p: Pedido, medio: string): boolean {
   return (p.mediosCulqi ?? []).map(norm).includes(norm(medio));
 }
 
-/** Reparte el total de un pedido entre sus medios: con plan dividido usa sus montos; si no, todo al único medio (o al primero). */
+const cent = (v: unknown) => Math.round(Number(v || 0) * 100);
+
+/**
+ * Monto por medio de un pedido. Fuente, en orden: los renglones del cobro vigente (`montosMedios`, lo que de verdad
+ * entró a caja), el plan de pago si aún no hay cobro y, solo si hay un único medio, el total del pedido.
+ * Con varios medios y sin montos no se inventa un reparto: devuelve vacío.
+ */
 export function montosPorMedio(p: Pedido): Record<string, number> {
   const out: Record<string, number> = {};
-  const total = montoPorCobrar(p);
+  const cobro = Object.entries(p.montosMedios ?? {});
+  if (cobro.some(([, v]) => Number(v) > 0)) {
+    for (const [m, v] of cobro) out[norm(m)] = (out[norm(m)] ?? 0) + cent(v) / 100;
+    return out;
+  }
   if (p.planPago?.length) {
-    for (const x of p.planPago) out[norm(x.medio)] = (out[norm(x.medio)] ?? 0) + Number(x.monto || 0);
+    for (const x of p.planPago) out[norm(x.medio)] = (out[norm(x.medio)] ?? 0) + cent(x.monto) / 100;
     return out;
   }
   const medios = mediosDePedido(p);
-  if (medios.length) out[medios[0]] = total;
+  if (medios.length === 1) out[medios[0]] = montoPorCobrar(p);
   return out;
+}
+
+/** Medios (ya normalizados) que quedan a la vista bajo el filtro; «CULQI» se traduce a los medios que llegaron por la pasarela. */
+export function mediosVistos(p: Pedido, filtro: readonly string[]): Set<string> {
+  const v = new Set(filtro.map(norm).filter((m) => m !== 'CULQI'));
+  if (filtro.some((m) => norm(m) === 'CULQI')) (p.mediosCulqi ?? []).forEach((m) => v.add(norm(m)));
+  return v;
+}
+
+/**
+ * Parte del pedido que corresponde a los medios filtrados (p. ej. Efectivo 7.00 de un Yape 7.50 + Efectivo 7.00).
+ * null = no hay filtro o no se puede saber (sin montos por medio): se usa el total completo.
+ */
+export function parteEnMedios(p: Pedido, filtro: readonly string[]): number | null {
+  if (filtro.length === 0) return null;
+  const montos = montosPorMedio(p);
+  const vistos = mediosVistos(p, filtro);
+  const claves = Object.keys(montos).filter((m) => vistos.has(m));
+  if (claves.length === 0) return null;
+  return claves.reduce((a, m) => a + cent(montos[m]), 0) / 100;
 }
 
 export { nombreMedio };

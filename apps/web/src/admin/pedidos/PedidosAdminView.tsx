@@ -1298,6 +1298,7 @@ export function PedidosAdminView() {
                 filas={filasTabla}
                 todas={pedidosDelDia}
                 columnas={columnasTabla}
+                mediosFiltro={mediosFiltro}
                 alVerDetalle={(p) => setDetalleVentaId(String(p.id))}
               />
             ) : (
@@ -1352,7 +1353,7 @@ export function PedidosAdminView() {
               alAbrir={abrirDetalle}
             />
           ) : enTabla ? (
-            <TablaCaja filas={programadosOtrosDias} todas={programadosOtrosDias} columnas={columnasTabla} alVerDetalle={(p) => setDetalleVentaId(String(p.id))} />
+            <TablaCaja filas={programadosOtrosDias} todas={programadosOtrosDias} columnas={columnasTabla} mediosFiltro={mediosFiltro} alVerDetalle={(p) => setDetalleVentaId(String(p.id))} />
           ) : (
             <div className={`cj2-cuadricula ${tarjetas.clase}`.trim()} data-columnas={columnas} style={{ ...tarjetas.estilo, ['--cj2-cols' as string]: columnas }}>
               {programadosOtrosDias.map((o) => (
