@@ -693,6 +693,29 @@ describe('neto con todos los descuentos, sin doble descuento', () => {
     expect(m2.vigencias.map((v) => v.vigente_desde.toISOString().slice(0, 10))).toEqual(['1900-01-01', '2026-12-02']);
   });
 
+  it('horas extra desde X (modo planilla): el exceso sobre el umbral lleva el recargo y el resultado lo expone; sin umbral queda igual', async () => {
+    const m = montar({ sueldo: { metodo_valor_hora: 'TARIFA_HORA', tarifa_hora: 20, horas_extra_desde: 20 } });
+    const r = await m.svc.detalle(7, '2026-11-15', [], AHORA);
+    // 30 h trabajadas, umbral 20 h → exceso 10 h × 20 × 0.25 = 50
+    expect([r.resultado.umbralExtraHoras, r.resultado.horasPeriodoMin, r.resultado.extraSobreUmbralMin, r.resultado.recargoExtra]).toEqual([20, 1800, 600, 50]);
+    expect(r.resultado.ganado).toBe(650);
+    const sin = await montar({ sueldo: { metodo_valor_hora: 'TARIFA_HORA', tarifa_hora: 20 } }).svc.detalle(7, '2026-11-15', [], AHORA);
+    expect([sin.resultado.umbralExtraHoras, sin.resultado.recargoExtra, sin.resultado.ganado]).toEqual([null, 0, 600]);
+  });
+
+  it('horas extra desde X: se guarda con vigencia, se lee en el historial y null lo borra; el umbral sale del sueldo vigente del período', async () => {
+    const m = montar({ sueldo: { metodo_valor_hora: 'DIAS_HORAS' } });
+    await m.svc.guardarSueldo(7, { modalidad: 'MENSUAL', monto: 1000, horasExtraDesde: 240, vigenteDesde: '2026-11-10' }, ADMIN, undefined, AHORA);
+    expect(m.vigencias.map((v) => [v.vigente_desde.toISOString().slice(0, 10), v.horas_extra_desde ?? null])).toEqual([['1900-01-01', null], ['2026-11-10', 240]]);
+    expect((await m.svc.obtenerSueldo(7)).historial.map((x: any) => x.horasExtraDesde)).toEqual([240, null]);
+    // el umbral del período lo da la fila vigente al final del período (mes de noviembre → 240)
+    expect((await m.svc.detalle(7, '2026-11-15', [], AHORA)).resultado.umbralExtraHoras).toBe(240);
+    // quitar el umbral (la persona ya lo tenía): fila nueva con null, el historial conserva el 240 anterior
+    const q = montar({ sueldo: { metodo_valor_hora: 'DIAS_HORAS', horas_extra_desde: 240 } });
+    await q.svc.guardarSueldo(7, { modalidad: 'MENSUAL', monto: 1000, horasExtraDesde: null, vigenteDesde: '2026-11-20' }, ADMIN, undefined, AHORA);
+    expect((await q.svc.obtenerSueldo(7)).historial.map((x: any) => x.horasExtraDesde)).toEqual([null, 240]);
+  });
+
   it('guardar solo el celular de pago no crea una fila nueva de sueldo', async () => {
     const m = montar({ sueldo: { metodo_valor_hora: 'DIAS_HORAS' } });
     await m.svc.guardarSueldo(7, { modalidad: 'MENSUAL', monto: 1000, pagoMedio: 'YAPE' }, ADMIN);

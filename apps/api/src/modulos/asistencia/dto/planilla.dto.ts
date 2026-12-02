@@ -14,6 +14,8 @@ export class SueldoDto {
   /** DIAS_HORAS: días del mes (defecto 24) y horas por día (defecto 9) de ESTA persona; null = el defecto general. */
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(31) diasMes?: number | null;
   @IsOptional() @Type(() => Number) @IsNumber() @Min(1) @Max(24) horasDia?: number | null;
+  /** Modo planilla: horas del período (semana o mes) desde las que hay hora extra; 1 a 744 con un decimal; null = quitar (regla de siempre). */
+  @IsOptional() @Type(() => Number) @IsNumber({ maxDecimalPlaces: 1 }) @Min(1) @Max(744) horasExtraDesde?: number | null;
   /** TARIFA_HORA: monto fijo por hora. */
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(10_000) tarifaHora?: number | null;
   /** Dato personal de pago: solo ADMIN. */

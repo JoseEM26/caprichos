@@ -3369,6 +3369,8 @@ model SueldoPersonal {
   dias_mes          Int?
   horas_dia         Decimal? @db.Decimal(4, 1)
   tarifa_hora       Decimal? @db.Decimal(10, 4)
+  /// Modo planilla: horas del período desde las que hay hora extra (null = regla de siempre)
+  horas_extra_desde Decimal? @db.Decimal(6, 1)
   /// Dato personal: solo ADMIN (planilla/ver)
   pago_celular      String?  @db.VarChar(20)
   pago_medio        String?  @db.VarChar(14) // YAPE | PLIN | TRANSFERENCIA | EFECTIVO
@@ -3389,6 +3391,8 @@ model SueldoVigencia {
   dias_mes          Int?
   horas_dia         Decimal? @db.Decimal(4, 1)
   tarifa_hora       Decimal? @db.Decimal(10, 4)
+  /// Modo planilla: horas del período desde las que hay hora extra (null = regla de siempre)
+  horas_extra_desde Decimal? @db.Decimal(6, 1)
   creado_en         DateTime @default(now()) @db.Timestamptz
   creado_por        BigInt?
 

@@ -5,6 +5,7 @@ import { itemsCaja, type ItemCaja } from './detalleCaja';
 import { esCargoLibre, etiquetaCargoLibre } from './ModalCargoLibre';
 import { useState } from 'react';
 import { ChipParaLlevar, DialogoCuantosLlevar, ResumenParaLlevar, modalidadPermiteParaLlevar, unidadesParaLlevar } from './paraLlevar';
+import { estadoCreditoPersonal } from './creditoPersonal';
 
 const soles = (n: unknown) => `S/ ${Number(n || 0).toFixed(2)}`;
 
@@ -50,6 +51,7 @@ const mensajeLlevar = (e: unknown) => (e instanceof Error && e.message ? e.messa
 /** Capa 1: cada línea como tarjeta grande y, al lado (PC) o debajo (celular), el resumen con el total. */
 export function CapaProductos({ pedido, puedeDarCortesia, alCortesia, alAbrirPedido, puedeCambiarLlevar = false, alCambiarLlevar }: CapaProductosProps) {
   const estaPagado = String(pedido.pago_estado || '').toUpperCase() === 'PAGADO';
+  const credito = estadoCreditoPersonal(pedido);
   const todas = pedido.lineas ?? [];
   const lineas = todas.filter((l) => l.linea_combo_id == null);
   const items = itemsCaja(todas);
@@ -160,11 +162,11 @@ export function CapaProductos({ pedido, puedeDarCortesia, alCortesia, alAbrirPed
           <h3 className="dp-sec-titulo">Resumen y cobro</h3>
           <div className="dp-fila">
             <span>Estado del pago</span>
-            <strong>{estaPagado ? 'Pagado' : 'Pendiente'}</strong>
+            <strong>{credito ? (credito.saldado ? 'Crédito cobrado' : 'Crédito por cobrar') : estaPagado ? 'Pagado' : 'Pendiente'}</strong>
           </div>
           <div className="dp-fila">
             <span>Medio de pago</span>
-            <strong>{pedido.pago_metodo || pedido.pago_preferido || 'Efectivo'}</strong>
+            <strong>{credito ? credito.medio : pedido.pago_metodo || pedido.pago_preferido || 'Efectivo'}</strong>
           </div>
           {pedido.puntos?.texto && (
             <div className="dp-fila">

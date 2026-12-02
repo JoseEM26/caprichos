@@ -361,3 +361,102 @@ describe('movimientosPlanilla', () => {
     expect(en(null)).toContain('Cuota 1 de 3 del préstamo');
   });
 });
+
+describe('horas extra a partir de X horas (modo planilla)', () => {
+  const entrada = (dias: DiaPlanilla[], over: Record<string, unknown> = {}) => ({ ...base, sueldoPeriodo: 0, dias, valorHora: 10, multiplicadorExtra: 1.25, ...over });
+  const d8 = (n: number, extraMin = 0, over: Partial<DiaPlanilla> = {}) => dia({ jornada: `2026-11-${String(n).padStart(2, '0')}`, programadaMin: 480, trabajadaMin: 480, extraMin, ...over });
+
+  it('regresión: sin umbral (null o ausente) el resultado es el de siempre y los campos nuevos van en null/0', () => {
+    const d = [dia({ programadaMin: 540, trabajadaMin: 540, extraMin: 60 })];
+    const apr = calcularPlanilla(entrada(d, { valorHora: 8, extrasAprobadas: new Set(['2026-11-02']) }));
+    expect(apr.pagoExtra).toBe(10);
+    expect(apr.extraAprobadaMin).toBe(60);
+    for (const h of [undefined, null]) {
+      const r = calcularPlanilla(entrada(d, { valorHora: 8, horasExtraDesde: h }));
+      expect(r.pagoExtra).toBe(0); // sin aprobar no se paga
+      expect(r.ganado).toBe(72);
+      expect([r.umbralExtraHoras, r.horasPeriodoMin, r.extraSobreUmbralMin, r.recargoExtra]).toEqual([null, 0, 0, 0]);
+    }
+    expect(calcularPlanilla(entrada(d, { valorHora: 8, horasExtraDesde: 0 })).umbralExtraHoras).toBeNull();
+  });
+
+  it('ejemplo real: 105.47 h dentro + 31.93 h fuera, valor hora 8.33, umbral 240 → 137.40 h × 8.33 y sin recargo ni aprobación', () => {
+    const r = calcularPlanilla(entrada([dia({ programadaMin: 6328, trabajadaMin: 6328, extraMin: 1916 })], { valorHora: 8.33, horasExtraDesde: 240 }));
+    expect(r.horasPeriodoMin).toBe(8244);
+    expect(r.extraSobreUmbralMin).toBe(0);
+    expect(r.recargoExtra).toBe(0);
+    expect(r.extraAprobadaMin).toBe(1916);
+    expect(r.ganado).toBe(redondear((8244 / 60) * 8.33 * 100));
+    // lo mismo que la regla vieja con la extra aprobada a ×1
+    expect(r.ganado).toBe(calcularPlanilla(entrada([dia({ programadaMin: 6328, trabajadaMin: 6328, extraMin: 1916 })], { valorHora: 8.33, multiplicadorExtra: 1, extrasAprobadas: new Set(['2026-11-02']) })).ganado);
+  });
+
+  it('exactamente en el umbral: sin recargo; un minuto más: recargo de ese minuto', () => {
+    const justo = calcularPlanilla(entrada([d8(2, 0), d8(3, 0)], { horasExtraDesde: 16 }));
+    expect([justo.horasPeriodoMin, justo.extraSobreUmbralMin, justo.recargoExtra, justo.ganado]).toEqual([960, 0, 0, 160]);
+    const uno = calcularPlanilla(entrada([d8(2, 0), d8(3, 1)], { horasExtraDesde: 16 }));
+    expect(uno.extraSobreUmbralMin).toBe(1);
+    expect(uno.recargoExtra).toBe(0.04); // 1/60 × 10 × 0.25 = 0.0417
+    expect(uno.ganado).toBe(160.21); // 160 + 1/60×10 (0.1667) + 0.04
+  });
+
+  it('sobre el umbral: ×1.25 solo sobre el exceso; las demás horas a valor normal', () => {
+    // 3 días de 8 h + 2 h fuera del turno = 26 h; umbral 24 → exceso 2 h
+    const r = calcularPlanilla(entrada([d8(2), d8(3), d8(4, 120)], { horasExtraDesde: 24 }));
+    expect(r.horasPeriodoMin).toBe(1560);
+    expect(r.extraSobreUmbralMin).toBe(120);
+    expect(r.pagoTrabajado).toBe(240);
+    expect(r.pagoExtra).toBe(20); // 2 h × 10 a ×1
+    expect(r.recargoExtra).toBe(5); // 2 h × 10 × 0.25
+    expect(r.ganado).toBe(265);
+    expect(r.extraMin).toBe(120);
+  });
+
+  it('descanso trabajado y feriado: el descanso cuenta para el umbral y se paga sin aprobar; el feriado sigue con su recargo', () => {
+    const d = [d8(2, 0, { recargo: 2 }), dia({ jornada: '2026-11-03', extraMin: 240, descansoTrabajado: true })];
+    const r = calcularPlanilla(entrada(d, { horasExtraDesde: 10 }));
+    expect(r.horasPeriodoMin).toBe(720);
+    expect(r.pagoTrabajado).toBe(160); // 8 h × 10 × 2
+    expect(r.pagoExtra).toBe(40);
+    expect(r.extraSobreUmbralMin).toBe(120);
+    expect(r.recargoExtra).toBe(5);
+    expect(r.ganado).toBe(205);
+  });
+
+  it('las vacaciones no cuentan como horas del período', () => {
+    const r = calcularPlanilla(entrada([d8(2, 0, { estado: 'VACACIONES' }), d8(3)], { horasExtraDesde: 8 }));
+    expect(r.horasPeriodoMin).toBe(480);
+    expect(r.recargoExtra).toBe(0);
+  });
+
+  it('la penalidad por tardanza no cambia', () => {
+    const d = [d8(2, 60, { trabajadaMin: 450, tardanzaMin: 30 })];
+    const normal = calcularPlanilla(entrada(d, { penalidadTardanzaPct: 100, extrasAprobadas: new Set(['2026-11-02']), multiplicadorExtra: 1 }));
+    const plan = calcularPlanilla(entrada(d, { penalidadTardanzaPct: 100, horasExtraDesde: 240 }));
+    expect(plan.penalidadTardanza).toBe(5);
+    expect(plan.penalidadTardanza).toBe(normal.penalidadTardanza);
+    expect(plan.neto).toBe(normal.neto);
+  });
+
+  it('SEMANAL: el umbral rige por período (cada semana se calcula aparte), no sobre la suma del mes', () => {
+    const semana = (ini: number) => entrada([d8(ini), d8(ini + 1), d8(ini + 2)], { modalidad: 'SEMANAL', horasExtraDesde: 24 });
+    const s1 = calcularPlanilla(semana(2));
+    const s2 = calcularPlanilla(semana(9));
+    expect([s1.recargoExtra, s2.recargoExtra]).toEqual([0, 0]); // 24 h c/u = umbral, aunque el mes sume 48 h
+    expect(calcularPlanilla(entrada([d8(2), d8(3), d8(4), d8(9), d8(10), d8(11)], { horasExtraDesde: 24 })).recargoExtra).toBe(60); // mismo dato en un solo período sí rebasa
+  });
+
+  it('el detalle por movimientos cierra con el neto y explica horas fuera del turno y recargo', () => {
+    const e = entrada([d8(2), d8(3, 30), d8(4)], { horasExtraDesde: 24 });
+    const r = calcularPlanilla(e);
+    expect(r.recargoExtra).toBe(1.25); // 30 min sobre 24 h
+    const mov = movimientosPlanilla(e, { consumos: [], ajustes: [], cuotas: [], recurrentes: [], vacacionesPagadas: [] }, r.neto, r.valorHoraExacto);
+    expect(redondear(mov.reduce((a, m) => a + m.monto, 0) * 100)).toBe(redondear(r.neto * 100));
+    expect(mov.map((m) => m.concepto)).toEqual(expect.arrayContaining(['Horas fuera del turno (30 min)', 'Recargo 25% por horas extra sobre 24 h (30 min)']));
+    expect(mov.every((m) => m.concepto !== 'Ajuste por redondeo')).toBe(true);
+  });
+});
+
+function redondear(n: number): number {
+  return Math.round(n) / 100;
+}

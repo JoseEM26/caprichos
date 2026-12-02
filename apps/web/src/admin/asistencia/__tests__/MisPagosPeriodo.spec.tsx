@@ -171,3 +171,29 @@ describe('Mi calendario: lo que se paga ese día', () => {
     expect(pago).toHaveTextContent('- S/ 4.00');
   });
 });
+
+describe('Mis pagos: horas extra desde X horas (la forma real de la API: dentro de `horas`)', () => {
+  beforeEach(() => { miPlanilla.mockReset(); miCalendario.mockReset(); });
+  const conUmbral = (horas: Record<string, unknown>, extraPendienteMin = 0) =>
+    semana({ horas: { trabajadasMin: 6328, extraAprobadaMin: 1916, extraPendienteMin, umbralExtraHoras: 240, horasPeriodoMin: 8244, extraSobreUmbralMin: 0, recargoExtra: 0, ...horas } });
+
+  it('con umbral: muestra horas del período, el umbral y lo que pasa de él, sin «extras pendientes de aprobar»', async () => {
+    miPlanilla.mockResolvedValue(conUmbral({}, 0));
+    render(<MisPagos />);
+    expect(await screen.findByText(/Horas del período: 137.40 h · Horas extra desde: 240 h · Sobre el umbral: 0.00 h/)).toBeInTheDocument();
+    expect(screen.queryByText(/Extras pendientes de aprobar/)).toBeNull();
+  });
+
+  it('con exceso: añade el recargo en soles', async () => {
+    miPlanilla.mockResolvedValue(conUmbral({ horasPeriodoMin: 15000, extraSobreUmbralMin: 600, recargoExtra: 12.5 }));
+    render(<MisPagos />);
+    expect(await screen.findByText(/Recargo por horas extra: S\/ 12.50/)).toBeInTheDocument();
+  });
+
+  it('sin umbral: se ve como siempre (extras pendientes de aprobar y ningún desglose)', async () => {
+    miPlanilla.mockResolvedValue(semana({ horas: { trabajadasMin: 600, extraPendienteMin: 90 } }));
+    render(<MisPagos />);
+    expect(await screen.findByText(/Extras pendientes de aprobar/)).toBeInTheDocument();
+    expect(screen.queryByTestId('desglose-umbral')).toBeNull();
+  });
+});

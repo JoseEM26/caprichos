@@ -12,6 +12,7 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
   const [diasMes, setDiasMes] = useState('');
   const [horasDia, setHorasDia] = useState('');
   const [tarifa, setTarifa] = useState('');
+  const [horasExtra, setHorasExtra] = useState('');
   const [pagoCelular, setPagoCelular] = useState('');
   const [pagoMedio, setPagoMedio] = useState('');
   const [celularGuardado, setCelularGuardado] = useState('');
@@ -34,12 +35,13 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
         setDiasMes(r.sueldo.diasMes ? String(r.sueldo.diasMes) : '');
         setHorasDia(r.sueldo.horasDia ? String(r.sueldo.horasDia) : '');
         setTarifa(r.sueldo.tarifaHora ? String(r.sueldo.tarifaHora) : '');
+        setHorasExtra(r.sueldo.horasExtraDesde ? String(r.sueldo.horasExtraDesde) : '');
         setPagoCelular(r.pago?.celular ?? '');
         setPagoMedio(r.pago?.medio ?? '');
         setModalidad(r.sueldo.modalidad);
         setMonto(String(r.sueldo.modalidad === 'SEMANAL' ? r.sueldo.semanal : r.sueldo.mensual));
         setBase(JSON.stringify([r.sueldo.modalidad, String(r.sueldo.modalidad === 'SEMANAL' ? r.sueldo.semanal : r.sueldo.mensual), r.sueldo.metodo ?? 'PROGRAMADAS',
-          r.sueldo.diasMes ? String(r.sueldo.diasMes) : '', r.sueldo.horasDia ? String(r.sueldo.horasDia) : '', r.sueldo.tarifaHora ? String(r.sueldo.tarifaHora) : '', r.pago?.celular ?? '', r.pago?.medio ?? '', '']));
+          r.sueldo.diasMes ? String(r.sueldo.diasMes) : '', r.sueldo.horasDia ? String(r.sueldo.horasDia) : '', r.sueldo.tarifaHora ? String(r.sueldo.tarifaHora) : '', r.sueldo.horasExtraDesde ? String(r.sueldo.horasExtraDesde) : '', r.pago?.celular ?? '', r.pago?.medio ?? '', '']));
       })
       .catch(() => undefined);
     return () => { vivo = false; };
@@ -56,10 +58,16 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
   // Referencia: lo mismo que calcula el servidor (mensual ÷ días ÷ horas)
   const vhRef = metodo === 'DIAS_HORAS' && eq ? eq.mensual / (Number(diasMes) > 0 ? Number(diasMes) : 24) / (Number(horasDia) > 0 ? Number(horasDia) : 9) : null;
 
-  const actual = JSON.stringify([modalidad, monto, metodo, diasMes, horasDia, tarifa, pagoCelular, pagoMedio, vigenteDesde]);
+  const actual = JSON.stringify([modalidad, monto, metodo, diasMes, horasDia, tarifa, horasExtra, pagoCelular, pagoMedio, vigenteDesde]);
   const sucio = actual !== base;
 
+  const he = Number(horasExtra);
+  const errorExtra = horasExtra.trim() === '' ? null
+    : !Number.isFinite(he) || he < 1 || he > 744 ? 'Las horas extra desde deben estar entre 1 y 744.'
+      : Math.round(he * 10) / 10 !== he ? 'Las horas extra desde admiten un solo decimal (por ejemplo 240 o 48,5).' : null;
+
   const guardar = async (): Promise<boolean> => {
+    if (errorExtra) { setMsg({ ok: false, texto: errorExtra }); return false; }
     setGuardando(true);
     setMsg(null);
     try {
@@ -68,12 +76,13 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
         diasMes: diasMes ? Number(diasMes) : null,
         horasDia: horasDia ? Number(horasDia) : null,
         tarifaHora: porHora ? t : null,
+        horasExtraDesde: horasExtra.trim() === '' ? null : he,
         pagoCelular: pagoCelular.trim(),
         pagoMedio,
         ...(vigenteDesde ? { vigenteDesde } : {}),
       });
       setVigenteDesde('');
-      setBase(JSON.stringify([modalidad, monto, metodo, diasMes, horasDia, tarifa, pagoCelular, pagoMedio, '']));
+      setBase(JSON.stringify([modalidad, monto, metodo, diasMes, horasDia, tarifa, horasExtra, pagoCelular, pagoMedio, '']));
       obtenerSueldo(Number(partyId)).then((r) => setHistorial(r.historial ?? [])).catch(() => undefined);
       setMsg({ ok: true, texto: 'Sueldo guardado.' });
       return true;
@@ -87,6 +96,7 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
   if (guardarRef) {
     guardarRef.current = async () => {
       if (!sucio) return true;
+      if (errorExtra) { setMsg({ ok: false, texto: errorExtra }); return false; }
       if (!valido) { setMsg({ ok: false, texto: porHora ? 'Escribe la tarifa por hora para guardar el sueldo.' : 'Escribe el monto para guardar el sueldo.' }); return false; }
       return guardar();
     };
@@ -116,6 +126,11 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
           <input type="number" inputMode="decimal" min="0.01" step="0.01" value={tarifa} disabled={deshabilitado || guardando} onChange={(e) => setTarifa(e.target.value)} style={ENTRADA} />
         </label>
       )}
+      <label style={{ fontSize: 12, fontWeight: 700 }}>Horas extra desde (por período)
+        <input type="number" inputMode="decimal" min="1" max="744" step="0.1" value={horasExtra} aria-label="Horas extra desde (por período)" aria-invalid={!!errorExtra} disabled={deshabilitado || guardando} onChange={(e) => setHorasExtra(e.target.value)} style={ENTRADA} />
+        <small style={{ fontWeight: 400, color: 'var(--cp-soft)' }}>{modalidad === 'SEMANAL' ? 'horas por semana' : 'horas al mes'}. Vacío = las horas fuera del turno cuentan como extra y las aprueba el administrador. Con un número (por ejemplo 240 al mes, o 48 por semana) todas las horas trabajadas se pagan normal y solo lo que pase de ese número se paga con recargo.</small>
+        {errorExtra && <small role="alert" style={{ display: 'block', color: 'var(--cp-rust)', fontWeight: 700 }}>{errorExtra}</small>}
+      </label>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
         <label style={{ flex: '1 1 140px', fontSize: 12, fontWeight: 700 }}>
           Se paga

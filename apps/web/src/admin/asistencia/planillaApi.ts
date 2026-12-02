@@ -17,6 +17,8 @@ export interface SueldoPersona {
   diasMes?: number | null;
   horasDia?: number | null;
   tarifaHora?: number | null;
+  /** Horas extra a partir de X horas por período (null = regla de turno). */
+  horasExtraDesde?: number | null;
 }
 
 /** Dato personal de pago (solo ADMIN). */
@@ -174,6 +176,10 @@ export interface DetallePlanilla {
     salidaAnticipadaMin: number;
     extraMin: number;
     extraAprobadaMin: number;
+    umbralExtraHoras?: number | null;
+    horasPeriodoMin?: number;
+    extraSobreUmbralMin?: number;
+    recargoExtra?: number;
     valorHora: number;
     pagoTrabajado: number;
     pagoTardanza?: number;
@@ -253,6 +259,7 @@ export interface DatosSueldoExtra {
   diasMes?: number | null;
   horasDia?: number | null;
   tarifaHora?: number | null;
+  horasExtraDesde?: number | null;
   pagoCelular?: string | null;
   pagoMedio?: string | null;
 }

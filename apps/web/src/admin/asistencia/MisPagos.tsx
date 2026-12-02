@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Insignia } from '../../comun/Insignia';
 import { Cargando } from '../../comun/Cargando';
 import { miPlanilla, type MiPlanilla } from './miCalendarioApi';
+import { DesgloseUmbral } from './DesgloseUmbral';
 import { LineaPropinas } from './LineaPropinas';
 import { horasMin } from './tiposMarca';
 import { DIAS_SEMANA } from './planillaApi';
@@ -220,7 +221,8 @@ export function MisPagos() {
             <h4>Se te suma</h4>
             <Fila titulo="Horas trabajadas" detalle={p.horas?.trabajadasMin != null ? `(${horasMin(p.horas.trabajadasMin)})` : undefined} monto={s(trabajado)} signo="+" />
             <Fila titulo="Horas extra aprobadas" detalle={p.horas?.extraAprobadaMin != null ? `(${horasMin(p.horas.extraAprobadaMin)})` : undefined} monto={s(p.ganado?.extras)} signo="+" />
-            {(p.horas?.extraPendienteMin ?? 0) > 0 && <p className="as-ayuda">Extras pendientes de aprobar: {horasMin(p.horas?.extraPendienteMin)} (aún no se suman).</p>}
+            <DesgloseUmbral d={p.horas} />
+            {p.horas?.umbralExtraHoras == null && (p.horas?.extraPendienteMin ?? 0) > 0 && <p className="as-ayuda">Extras pendientes de aprobar: {horasMin(p.horas?.extraPendienteMin)} (aún no se suman).</p>}
             {(p.horas?.extraRechazadaMin ?? 0) > 0 && <p className="as-ayuda">Extras rechazadas: {horasMin(p.horas?.extraRechazadaMin)}.</p>}
             {(p.ganado?.bonos ?? 0) > 0 && (
               <>

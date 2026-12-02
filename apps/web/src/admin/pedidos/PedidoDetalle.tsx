@@ -25,7 +25,7 @@ import { ModalConfirmarPago } from './ModalConfirmarPago';
 import { useAvisoCocinaPendiente } from './avisoCocinaPendiente';
 import { useAvisoCobroPendiente } from './avisoCobroPendiente';
 import { esDeliveryContraEntrega } from './mediosPago';
-import { nombreMedio } from './planPago';
+import { estadoCreditoPersonal } from './creditoPersonal';
 import { InsigniaModalidad } from './InsigniaModalidad';
 import { BloqueParaCuando, BloqueServicioEncargo } from './ProgramadoDetalle';
 import { InsigniaMesa } from './InsigniaMesa';
@@ -302,12 +302,11 @@ export function PedidoDetalle({ pedido, alActualizar, alRepetir, alEditar, alAgr
 
   const totalNum = Number(pedido.total || 0);
   const hora = new Date(pedido.creado_en).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Lima' });
-  const creditoSaldado = pedido.es_personal && !!pedido.consumoPersonal?.pagado_en;
-  const medioCredito = String(pedido.consumoPersonal?.pago_medio ?? '');
-  const pagoChip = creditoSaldado
-    ? { t: `Crédito del personal · ya pagado${medioCredito && medioCredito !== 'PLANILLA' ? ` (${nombreMedio(medioCredito)})` : medioCredito === 'PLANILLA' ? ' (descontado en planilla)' : ''}`, bg: 'var(--cp-greenbg, #DFF3E3)', fg: '#1F5C33' }
-    : pedido.es_personal
-    ? { t: 'Crédito del personal · se paga en su cuenta', bg: '#E3EEF8', fg: 'var(--cp-navy, #0B2C3E)' }
+  const credito = estadoCreditoPersonal(pedido);
+  const pagoChip = credito
+    ? credito.saldado
+      ? { t: credito.chip, bg: 'var(--cp-greenbg, #DFF3E3)', fg: '#1F5C33' }
+      : { t: credito.chip, bg: '#E3EEF8', fg: 'var(--cp-navy, #0B2C3E)' }
     : Number(pedido.monto_credito || 0) > 0
     ? { t: estaPagado ? `Pagado · A crédito del personal S/ ${Number(pedido.monto_credito).toFixed(2)}` : `A crédito del personal S/ ${Number(pedido.monto_credito).toFixed(2)} · Por cobrar S/ ${montoPorCobrar(pedido).toFixed(2)}`, bg: estaPagado ? 'var(--cp-greenbg, #DFF3E3)' : '#FFF0E6', fg: estaPagado ? '#1F5C33' : 'var(--cp-rust, #B2500F)' }
     : estaPagado

@@ -271,6 +271,12 @@ export interface EntradaPlanilla {
   valorHora?: number;
   /** Multiplicador de la hora extra aprobada (defecto 1: método PROGRAMADAS no cambia). */
   multiplicadorExtra?: number;
+  /**
+   * Modo «planilla» (por persona): horas del PERÍODO a partir de las cuales hay hora extra. Con valor, todo lo trabajado
+   * (dentro y fuera del turno) se paga a valor hora normal sin aprobación y solo el exceso sobre este umbral lleva el recargo
+   * (multiplicadorExtra − 1). null/ausente = regla de siempre (extra fuera del turno, solo si el admin la aprueba).
+   */
+  horasExtraDesde?: number | null;
   /** Descuentos con etiqueta (ajustes manuales, cuotas de préstamo, Netflix y otros recurrentes). */
   lineasDescuento?: Array<{ categoria: string; monto: number }>;
   /** «Adicional» del Excel: bonos y ajustes positivos. */
@@ -290,7 +296,16 @@ export interface ResultadoPlanilla {
   /** Penalidad por tardanza (se resta). */
   penalidadTardanza: number;
   penalidadTardanzaDetalle: Array<{ fecha: string; minutos: number; monto: number }>;
+  /** Pago de la extra: modo normal = aprobadas × multiplicador; modo planilla = TODAS las horas fuera del turno a valor hora normal (sin recargo). */
   pagoExtra: number;
+  /** Umbral de horas extra del período (modo planilla); null = modo normal. */
+  umbralExtraHoras: number | null;
+  /** Modo planilla: horas del período (dentro + fuera del turno, sin vacaciones) en minutos. 0 en modo normal. */
+  horasPeriodoMin: number;
+  /** Modo planilla: minutos por encima del umbral (los únicos con recargo). */
+  extraSobreUmbralMin: number;
+  /** Modo planilla: recargo (mult − 1) sobre el exceso. Va APARTE de pagoExtra y se suma a `ganado`. */
+  recargoExtra: number;
   ganado: number;
   consumosCobrados: number;
   consumosPendientes: number;
@@ -308,6 +323,18 @@ export interface ResultadoPlanilla {
   neto: number;
 }
 
+/** Umbral válido del modo planilla (> 0) o null. */
+export const umbralExtraDe = (e: Pick<EntradaPlanilla, 'horasExtraDesde'>): number | null => (e.horasExtraDesde != null && e.horasExtraDesde > 0 ? e.horasExtraDesde : null);
+
+/** Modo planilla: horas del período, exceso sobre el umbral y su recargo. Única fuente (la usan el total y el detalle por movimientos). */
+export function extraPlanilla(e: EntradaPlanilla, vh: number): { horasPeriodoMin: number; extraSobreUmbralMin: number; recargo: number } {
+  const umbral = umbralExtraDe(e);
+  if (umbral === null) return { horasPeriodoMin: 0, extraSobreUmbralMin: 0, recargo: 0 };
+  const horasPeriodoMin = e.dias.filter((d) => d.estado !== 'VACACIONES').reduce((a, d) => a + d.trabajadaMin + d.extraMin, 0);
+  const extraSobreUmbralMin = Math.max(0, horasPeriodoMin - Math.round(umbral * 60));
+  return { horasPeriodoMin, extraSobreUmbralMin, recargo: redondear2((extraSobreUmbralMin / 60) * vh * ((e.multiplicadorExtra ?? 1) - 1)) };
+}
+
 export function calcularPlanilla(e: EntradaPlanilla): ResultadoPlanilla {
   const suma = (f: (d: DiaPlanilla) => number) => e.dias.reduce((a, d) => a + f(d), 0);
   const programadaMin = suma((d) => d.programadaMin);
@@ -315,16 +342,21 @@ export function calcularPlanilla(e: EntradaPlanilla): ResultadoPlanilla {
   const tardanzaMin = suma((d) => d.tardanzaMin);
   const salidaAnticipadaMin = suma((d) => d.salidaAnticipadaMin);
   const extraMin = suma((d) => d.extraMin);
-  const extraAprobadaMin = e.dias.filter((d) => e.extrasAprobadas.has(d.jornada)).reduce((a, d) => a + d.extraMin, 0);
+  const umbral = umbralExtraDe(e);
+  // Modo planilla: toda la extra se paga (sin aprobación); modo normal: solo la aprobada por el admin.
+  const paga = (d: DiaPlanilla) => umbral !== null || e.extrasAprobadas.has(d.jornada);
+  const extraAprobadaMin = e.dias.filter(paga).reduce((a, d) => a + d.extraMin, 0);
 
   const vh = e.valorHora !== undefined ? e.valorHora : programadaMin > 0 ? e.sueldoPeriodo / (programadaMin / 60) : 0;
   const mult = e.multiplicadorExtra ?? 1;
   // Las horas del período para el valor hora NO cambian por feriado; solo el pago de esas horas lleva recargo.
   const pagoTrabajado = redondear2(e.dias.reduce((a, d) => a + pagoTrabajadoDia(d, vh), 0));
-  const pagoExtra = redondear2(e.dias.filter((d) => e.extrasAprobadas.has(d.jornada)).reduce((a, d) => a + pagoExtraDia(d, vh, mult), 0));
+  // Modo planilla: las horas fuera del turno van a valor hora normal (×1); el recargo del exceso va aparte (extraPlanilla).
+  const pagoExtra = redondear2(e.dias.filter(paga).reduce((a, d) => a + pagoExtraDia(d, vh, umbral !== null ? 1 : mult), 0));
+  const xp = extraPlanilla(e, vh);
   const total = (xs: number[]) => redondear2(xs.reduce((a, x) => a + x, 0));
   const pagoVacaciones = total(e.vacacionesPagadas ?? []);
-  const ganado = redondear2(pagoTrabajado + pagoExtra + pagoVacaciones);
+  const ganado = redondear2(pagoTrabajado + pagoExtra + xp.recargo + pagoVacaciones);
   const penalidadTardanzaDetalle = e.dias
     .filter((d) => d.tardanzaMin > 0)
     .map((d) => ({ fecha: d.jornada, minutos: d.tardanzaMin, monto: penalidadTardanzaDia(d, vh, e.penalidadTardanzaPct) }))
@@ -356,6 +388,10 @@ export function calcularPlanilla(e: EntradaPlanilla): ResultadoPlanilla {
     penalidadTardanza,
     penalidadTardanzaDetalle,
     pagoExtra,
+    umbralExtraHoras: umbral,
+    horasPeriodoMin: xp.horasPeriodoMin,
+    extraSobreUmbralMin: xp.extraSobreUmbralMin,
+    recargoExtra: xp.recargo,
     pagoVacaciones,
     ganado,
     consumosCobrados,
@@ -399,6 +435,7 @@ const hm = (min: number): string => [min >= 60 ? `${Math.floor(min / 60)} h` : '
  */
 export function movimientosPlanilla(e: EntradaPlanilla, x: DatosMovimientos, neto: number, vhExacto: number): MovimientoPlanilla[] {
   const mult = e.multiplicadorExtra ?? 1;
+  const umbral = umbralExtraDe(e);
   const out: MovimientoPlanilla[] = [];
   const ing = (fecha: string | null, concepto: string, monto: number, detalle?: string) => out.push({ fecha, concepto, monto: redondear2(monto), detalle, tipo: 'INGRESO' });
   const res = (fecha: string | null, concepto: string, monto: number, detalle?: string) => out.push({ fecha, concepto, monto: -redondear2(monto), detalle, tipo: 'RESTA' });
@@ -413,7 +450,8 @@ export function movimientosPlanilla(e: EntradaPlanilla, x: DatosMovimientos, net
     }
     if (d.extraMin > 0) {
       const t = d.descansoTrabajado ? `Descanso trabajado (${hm(d.extraMin)})` : `Horas extra (${hm(d.extraMin)})`;
-      if (e.extrasAprobadas.has(f)) ing(f, t, pagoExtraDia(d, vhExacto, mult), 'Aprobadas');
+      if (umbral !== null) ing(f, d.descansoTrabajado ? t : `Horas fuera del turno (${hm(d.extraMin)})`, pagoExtraDia(d, vhExacto, 1), 'A valor hora normal');
+      else if (e.extrasAprobadas.has(f)) ing(f, t, pagoExtraDia(d, vhExacto, mult), 'Aprobadas');
       else info(f, t, 'Sin aprobar, no se paga');
     }
     if (d.tardanzaMin > 0) {
@@ -423,6 +461,8 @@ export function movimientosPlanilla(e: EntradaPlanilla, x: DatosMovimientos, net
     }
     if (d.salidaAnticipadaMin > 0) info(f, `Salida ${d.salidaAnticipadaMin} min antes`, 'Ese tiempo no se paga');
   }
+  const xp = extraPlanilla(e, vhExacto);
+  if (xp.recargo > 0) ing(null, `Recargo ${Math.round((mult - 1) * 100)}% por horas extra sobre ${umbral} h (${hm(xp.extraSobreUmbralMin)})`, xp.recargo, `Horas del período: ${hm(xp.horasPeriodoMin)}`);
   for (const v of x.vacacionesPagadas) ing(v.fecha, 'Vacaciones pagadas', v.monto, v.dias ? `${v.dias} días` : undefined);
   for (const p of x.propinas ?? []) ing(p.fecha, p.concepto, p.monto, p.detalle);
   for (const c of x.consumos) {

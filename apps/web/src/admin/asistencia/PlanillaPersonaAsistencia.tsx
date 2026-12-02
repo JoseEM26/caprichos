@@ -1,3 +1,4 @@
+import { DesgloseUmbral } from './DesgloseUmbral';
 import { useState } from 'react';
 import { Boton } from '../../comun/Boton';
 import { Insignia, type VarianteInsignia } from '../../comun/Insignia';
@@ -104,11 +105,11 @@ export function PestanaAsistencia({ c, diaInicial }: { c: CtlPlanilla; diaInicia
       <ul className="pl-filas">
         <Fila t="Horas programadas" v={`${horas(r.programadaMin)} h`} />
         <Fila t="Horas trabajadas (el break se paga)" v={`${horas(r.trabajadaMin)} h → ${soles(r.pagoTrabajado)}`} />
-        <Fila t={`Horas extra aprobadas (de ${horas(r.extraMin)} h)`} v={`${horas(r.extraAprobadaMin)} h → ${soles(r.pagoExtra)}`} />
+        <Fila t={r.umbralExtraHoras != null ? 'Horas fuera del turno (se pagan normal)' : `Horas extra aprobadas (de ${horas(r.extraMin)} h)`} v={`${horas(r.extraAprobadaMin)} h → ${soles(r.pagoExtra)}`} />
         <Fila t="Faltas del período" v={String(faltas)} />
       </ul>
 
-      <ResumenExtraSemanas dias={dias} />
+      {r.umbralExtraHoras != null ? <DesgloseUmbral d={r} /> : <ResumenExtraSemanas dias={dias} />}
 
       <Plegable titulo="Penalidad por tardanza" resumen={c.penal > 0 ? `− ${soles(c.penal)}` : 'Sin penalidad'} abierta={c.penal > 0}>
         <p className="as-ayuda">La hora tarde no se paga y además se cobra una penalidad según su valor (el factor se cambia en Configuración).</p>

@@ -86,3 +86,47 @@ describe('SeccionSueldo: el botón principal del modal también guarda', () => {
     expect(m.guardar.mock.calls[0][3].tarifaHora).toBe(9.5);
   });
 });
+
+describe('SeccionSueldo: horas extra desde', () => {
+  beforeEach(() => { m.obtener.mockReset(); m.guardar.mockReset().mockResolvedValue({}); });
+  const campoHE = () => screen.getByLabelText('Horas extra desde (por período)') as HTMLInputElement;
+  const sueldo = (extra: object) => ({ sueldo: { modalidad: 'MENSUAL', semanal: 0, mensual: 1500, metodo: 'DIAS_HORAS', ...extra } });
+
+  it('lee el valor guardado y guarda null si se vacía', async () => {
+    m.obtener.mockResolvedValue(sueldo({ horasExtraDesde: 240 }));
+    const ref = { current: null as null | (() => Promise<boolean>) };
+    render(<SeccionSueldo partyId="7" guardarRef={ref} />);
+    await waitFor(() => expect(campoHE().value).toBe('240'));
+    fireEvent.change(campoHE(), { target: { value: '' } });
+    await waitFor(async () => { await ref.current!(); expect(m.guardar).toHaveBeenCalled(); });
+    expect(m.guardar.mock.calls[0][3].horasExtraDesde).toBeNull();
+  });
+
+  it('guarda el número con un decimal', async () => {
+    m.obtener.mockResolvedValue(sueldo({}));
+    const ref = { current: null as null | (() => Promise<boolean>) };
+    render(<SeccionSueldo partyId="7" guardarRef={ref} />);
+    await waitFor(() => expect(m.obtener).toHaveBeenCalled());
+    fireEvent.change(await screen.findByLabelText('Horas extra desde (por período)'), { target: { value: '240.5' } });
+    await waitFor(async () => { await ref.current!(); expect(m.guardar).toHaveBeenCalled(); });
+    expect(m.guardar.mock.calls[0][3].horasExtraDesde).toBe(240.5);
+  });
+
+  it.each(['0', '745', '10.25'])('rechaza %s con mensaje y no guarda', async (v) => {
+    m.obtener.mockResolvedValue(sueldo({}));
+    const ref = { current: null as null | (() => Promise<boolean>) };
+    render(<SeccionSueldo partyId="7" guardarRef={ref} />);
+    fireEvent.change(await screen.findByLabelText('Horas extra desde (por período)'), { target: { value: v } });
+    expect(await ref.current!()).toBe(false);
+    expect(m.guardar).not.toHaveBeenCalled();
+    expect((await screen.findAllByRole('alert'))[0].textContent).toMatch(/horas extra desde/i);
+  });
+
+  it('el texto de la unidad cambia con la modalidad', async () => {
+    m.obtener.mockResolvedValue(sueldo({}));
+    render(<SeccionSueldo partyId="7" />);
+    expect(await screen.findByText(/horas al mes\./)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Se paga'), { target: { value: 'SEMANAL' } });
+    expect(screen.getByText(/horas por semana\./)).toBeInTheDocument();
+  });
+});

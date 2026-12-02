@@ -22,6 +22,7 @@ import { RecuadroPagoCulqi } from './RecuadroPagoCulqi';
 import { EtiquetaMedio } from './EtiquetaMedio';
 import { medioPorCulqi } from './mediosFila';
 import type { VoucherPagoItem } from '../vouchers/tipos';
+import { estadoCreditoPersonal } from './creditoPersonal';
 
 const soles = (n: number) => `S/ ${n.toFixed(2)}`;
 
@@ -79,6 +80,7 @@ export function CapaPago({ pedido, esMesa, estaPagado, cambioCobroPendiente, alR
   // Pagado por Culqi: la prueba es la operación de Culqi, no una captura: nunca «falta captura»
   const faltan = useMemo(() => (vouchers && !pagoOnline ? faltanCapturas(digitales, vouchers) : []), [digitales, vouchers, pagoOnline]);
   const v = calcularVuelto(pedido);
+  const credito = estadoCreditoPersonal(pedido);
 
   // Cambiar comprobante: solo antes de cobrar y sin comprobante emitido (la API lo rechaza si no)
   const [cambiandoComp, setCambiandoComp] = useState(false);
@@ -97,11 +99,15 @@ export function CapaPago({ pedido, esMesa, estaPagado, cambioCobroPendiente, alR
             <span>Estado del pago</span>
             <span
               className="dp-chip"
-              style={{ background: estaPagado ? 'var(--cp-greenbg, #DFF3E3)' : '#FFF0E6', color: estaPagado ? '#1F5C33' : 'var(--cp-rust, #B2500F)' }}
+              data-testid="estado-pago"
+              style={credito
+                ? { background: credito.saldado ? 'var(--cp-greenbg, #DFF3E3)' : '#E3EEF8', color: credito.saldado ? '#1F5C33' : 'var(--cp-navy, #0B2C3E)' }
+                : { background: estaPagado ? 'var(--cp-greenbg, #DFF3E3)' : '#FFF0E6', color: estaPagado ? '#1F5C33' : 'var(--cp-rust, #B2500F)' }}
             >
-              {estaPagado ? 'PAGADO' : 'PENDIENTE'}
+              {credito ? credito.estado : estaPagado ? 'PAGADO' : 'PENDIENTE'}
             </span>
           </div>
+          {credito && <p className="dp-ayuda" data-testid="detalle-credito" style={{ margin: '2px 0 6px', fontSize: 13 }}>{credito.detalle}</p>}
           {cambioCobroPendiente && (
             <div className="dp-fila">
               <span>Cambio de cobro</span>
@@ -138,7 +144,7 @@ export function CapaPago({ pedido, esMesa, estaPagado, cambioCobroPendiente, alR
             <div className="dp-fila">
               <span>Medio de pago</span>
               <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                {pagoOnline ? <EtiquetaMedio medio={medioTxt.toUpperCase()} culqi tamano={20} /> : (<><IconoMedioPago medio={medioTxt} tamano={20} ariaHidden /><span>{medioTxt}</span></>)}
+                {credito ? <span data-testid="medio-pago">{credito.medio}</span> : pagoOnline ? <EtiquetaMedio medio={medioTxt.toUpperCase()} culqi tamano={20} /> : (<><IconoMedioPago medio={medioTxt} tamano={20} ariaHidden /><span>{medioTxt}</span></>)}
               </strong>
             </div>
           )}
@@ -146,7 +152,7 @@ export function CapaPago({ pedido, esMesa, estaPagado, cambioCobroPendiente, alR
             <div className="dp-fila" style={{ fontSize: 14 }}>
               <span>Medio de pago</span>
               <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                {pagoOnline ? <EtiquetaMedio medio={medioTxt.toUpperCase()} culqi tamano={18} /> : (<><IconoMedioPago medio={medioTxt} tamano={18} ariaHidden /><span>{medioTxt}</span></>)}
+                {credito ? <span data-testid="medio-pago">{credito.medio}</span> : pagoOnline ? <EtiquetaMedio medio={medioTxt.toUpperCase()} culqi tamano={18} /> : (<><IconoMedioPago medio={medioTxt} tamano={18} ariaHidden /><span>{medioTxt}</span></>)}
               </strong>
             </div>
           )}
