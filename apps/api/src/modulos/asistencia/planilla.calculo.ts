@@ -277,6 +277,8 @@ export interface EntradaPlanilla {
    * (multiplicadorExtra − 1). null/ausente = regla de siempre (extra fuera del turno, solo si el admin la aprueba).
    */
   horasExtraDesde?: number | null;
+  /** Solo modo planilla: días de la semana (0 = domingo) que se pagan aunque no se trabajen, con las horas de su turno. */
+  descansosPagados?: readonly number[];
   /** Descuentos con etiqueta (ajustes manuales, cuotas de préstamo, Netflix y otros recurrentes). */
   lineasDescuento?: Array<{ categoria: string; monto: number }>;
   /** «Adicional» del Excel: bonos y ajustes positivos. */
@@ -306,6 +308,12 @@ export interface ResultadoPlanilla {
   extraSobreUmbralMin: number;
   /** Modo planilla: recargo (mult − 1) sobre el exceso. Va APARTE de pagoExtra y se suma a `ganado`. */
   recargoExtra: number;
+  /** Modo planilla: fechas (ISO) de los descansos pagados. [] en modo normal. */
+  descansosPagadosDias: string[];
+  /** Modo planilla: minutos pagados por descansos (no cuentan en las horas del período). */
+  descansosPagadosMin: number;
+  /** Modo planilla: pago de los descansos a valor hora normal (×1). Se suma a `ganado`. */
+  pagoDescansos: number;
   ganado: number;
   consumosCobrados: number;
   consumosPendientes: number;
@@ -335,6 +343,28 @@ export function extraPlanilla(e: EntradaPlanilla, vh: number): { horasPeriodoMin
   return { horasPeriodoMin, extraSobreUmbralMin, recargo: redondear2((extraSobreUmbralMin / 60) * vh * ((e.multiplicadorExtra ?? 1) - 1)) };
 }
 
+/**
+ * Descansos pagados (solo modo planilla): cada fecha del período cuyo día de la semana esté en `descansosPagados` se paga
+ * SIEMPRE (×1 al valor hora exacto, sin recargo de feriado) con las horas del turno programado de ESE día; sin turno, el
+ * promedio de los demás días con turno; sin ninguno, 0. Una vacación tomada ese día no se paga doble. No entra en las horas
+ * del umbral. Única fuente: la usan el total y el detalle por movimientos.
+ */
+export function descansosPagadosPlanilla(e: EntradaPlanilla, vh: number): { dias: Array<{ fecha: string; min: number; pago: number }>; min: number; pago: number } {
+  const sem = new Set(e.descansosPagados ?? []);
+  if (umbralExtraDe(e) === null || sem.size === 0) return { dias: [], min: 0, pago: 0 };
+  const conTurno = e.dias.filter((d) => d.programadaMin > 0);
+  const promedio = conTurno.length ? Math.round(conTurno.reduce((a, d) => a + d.programadaMin, 0) / conTurno.length) : 0;
+  const dias = e.dias
+    .filter((d) => sem.has(diaSemana(d.jornada)) && d.estado !== 'VACACIONES')
+    .map((d) => {
+      const min = d.programadaMin > 0 ? d.programadaMin : promedio;
+      return { fecha: d.jornada, min, pago: (min / 60) * (d.valorHora ?? vh) };
+    })
+    .filter((x) => x.min > 0)
+    .sort((a, b) => a.fecha.localeCompare(b.fecha));
+  return { dias, min: dias.reduce((a, x) => a + x.min, 0), pago: redondear2(dias.reduce((a, x) => a + x.pago, 0)) };
+}
+
 export function calcularPlanilla(e: EntradaPlanilla): ResultadoPlanilla {
   const suma = (f: (d: DiaPlanilla) => number) => e.dias.reduce((a, d) => a + f(d), 0);
   const programadaMin = suma((d) => d.programadaMin);
@@ -354,9 +384,10 @@ export function calcularPlanilla(e: EntradaPlanilla): ResultadoPlanilla {
   // Modo planilla: las horas fuera del turno van a valor hora normal (×1); el recargo del exceso va aparte (extraPlanilla).
   const pagoExtra = redondear2(e.dias.filter(paga).reduce((a, d) => a + pagoExtraDia(d, vh, umbral !== null ? 1 : mult), 0));
   const xp = extraPlanilla(e, vh);
+  const dp = descansosPagadosPlanilla(e, vh);
   const total = (xs: number[]) => redondear2(xs.reduce((a, x) => a + x, 0));
   const pagoVacaciones = total(e.vacacionesPagadas ?? []);
-  const ganado = redondear2(pagoTrabajado + pagoExtra + xp.recargo + pagoVacaciones);
+  const ganado = redondear2(pagoTrabajado + pagoExtra + xp.recargo + dp.pago + pagoVacaciones);
   const penalidadTardanzaDetalle = e.dias
     .filter((d) => d.tardanzaMin > 0)
     .map((d) => ({ fecha: d.jornada, minutos: d.tardanzaMin, monto: penalidadTardanzaDia(d, vh, e.penalidadTardanzaPct) }))
@@ -392,6 +423,9 @@ export function calcularPlanilla(e: EntradaPlanilla): ResultadoPlanilla {
     horasPeriodoMin: xp.horasPeriodoMin,
     extraSobreUmbralMin: xp.extraSobreUmbralMin,
     recargoExtra: xp.recargo,
+    descansosPagadosDias: dp.dias.map((x) => x.fecha),
+    descansosPagadosMin: dp.min,
+    pagoDescansos: dp.pago,
     pagoVacaciones,
     ganado,
     consumosCobrados,
@@ -462,6 +496,14 @@ export function movimientosPlanilla(e: EntradaPlanilla, x: DatosMovimientos, net
     if (d.salidaAnticipadaMin > 0) info(f, `Salida ${d.salidaAnticipadaMin} min antes`, 'Ese tiempo no se paga');
   }
   const xp = extraPlanilla(e, vhExacto);
+  const DIAS_ES = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+  const MESES_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const dp = descansosPagadosPlanilla(e, vhExacto);
+  for (const x of dp.dias) {
+    const d = e.dias.find((y) => y.jornada === x.fecha)!;
+    const trabajo = d.trabajadaMin + d.extraMin > 0;
+    ing(x.fecha, `Descanso pagado · ${DIAS_ES[diaSemana(x.fecha)]} ${Number(x.fecha.slice(8, 10))} ${MESES_ES[Number(x.fecha.slice(5, 7)) - 1]} (${hm(x.min)})`, x.pago, `Descanso semanal pagado${trabajo ? ' · además trabajó ese día: sus horas se pagan aparte' : ''}`);
+  }
   if (xp.recargo > 0) ing(null, `Recargo ${Math.round((mult - 1) * 100)}% por horas extra sobre ${umbral} h (${hm(xp.extraSobreUmbralMin)})`, xp.recargo, `Horas del período: ${hm(xp.horasPeriodoMin)}`);
   for (const v of x.vacacionesPagadas) ing(v.fecha, 'Vacaciones pagadas', v.monto, v.dias ? `${v.dias} días` : undefined);
   for (const p of x.propinas ?? []) ing(p.fecha, p.concepto, p.monto, p.detalle);

@@ -197,3 +197,17 @@ describe('Mis pagos: horas extra desde X horas (la forma real de la API: dentro 
     expect(screen.queryByTestId('desglose-umbral')).toBeNull();
   });
 });
+
+describe('Mis pagos: descansos pagados', () => {
+  beforeEach(() => { miPlanilla.mockReset(); miCalendario.mockReset(); miCalendario.mockResolvedValue({ dias: [] }); });
+  it('muestra la línea solo si hay descansos pagados', async () => {
+    miPlanilla.mockResolvedValue(semana({ horas: { trabajadasMin: 0, descansosPagadosDias: ['2026-11-08', '2026-11-15'], descansosPagadosMin: 840 }, ganado: { bruto: 0, extras: 0, bonos: 0, descansos: 116.62 } }));
+    const { unmount } = render(<MisPagos />);
+    expect(await screen.findByText(/Descansos pagados: 2 días \(14\.00 h\) → S\/\s?116\.62/)).toBeInTheDocument();
+    unmount();
+    miPlanilla.mockResolvedValue(semana());
+    render(<MisPagos />);
+    await screen.findByText('Se te suma');
+    expect(screen.queryByText(/Descansos pagados/)).toBeNull();
+  });
+});

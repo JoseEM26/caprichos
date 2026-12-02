@@ -716,6 +716,35 @@ describe('neto con todos los descuentos, sin doble descuento', () => {
     expect((await q.svc.obtenerSueldo(7)).historial.map((x: any) => x.horasExtraDesde)).toEqual([null, 240]);
   });
 
+  it('descansos pagados: el detalle los suma (sueldo vigente) y expone los campos; sin ellos todo queda igual', async () => {
+    // 1 nov (domingo, trabajó) y 8 nov con turno de 5 h; 15, 22 y 29 sin turno → promedio 5 h. 5 × 5 h × 20 = 500
+    const m = montar({ sueldo: { metodo_valor_hora: 'TARIFA_HORA', tarifa_hora: 20, horas_extra_desde: 20, descansos_pagados: [0] } });
+    const r = await m.svc.detalle(7, '2026-11-15', [], AHORA);
+    expect(r.resultado.descansosPagadosDias).toEqual(['2026-11-01', '2026-11-08', '2026-11-15', '2026-11-22', '2026-11-29']);
+    expect([r.resultado.descansosPagadosMin, r.resultado.pagoDescansos, r.resultado.ganado]).toEqual([1500, 500, 1150]);
+    expect(r.descansosPagados).toEqual([0]);
+    expect(r.movimientos.filter((x: any) => x.concepto.startsWith('Descanso pagado'))).toHaveLength(5);
+    const sinUmbral = await montar({ sueldo: { metodo_valor_hora: 'TARIFA_HORA', tarifa_hora: 20, descansos_pagados: [0] } }).svc.detalle(7, '2026-11-15', [], AHORA);
+    expect([sinUmbral.resultado.descansosPagadosDias, sinUmbral.resultado.pagoDescansos, sinUmbral.resultado.ganado]).toEqual([[], 0, 600]);
+    const vacio = await montar({ sueldo: { metodo_valor_hora: 'TARIFA_HORA', tarifa_hora: 20, horas_extra_desde: 20 } }).svc.detalle(7, '2026-11-15', [], AHORA);
+    expect([vacio.resultado.pagoDescansos, vacio.resultado.ganado]).toEqual([0, 650]);
+  });
+
+  it('descansos pagados: se guarda con vigencia (cuenta como cambio de cifras), se lee y [] los borra; Mis pagos los expone', async () => {
+    const m = montar({ sueldo: { metodo_valor_hora: 'DIAS_HORAS', horas_extra_desde: 240 } });
+    await m.svc.guardarSueldo(7, { modalidad: 'MENSUAL', monto: 1000, descansosPagados: [6, 0], vigenteDesde: '2026-11-10' }, ADMIN, undefined, AHORA);
+    expect(m.vigencias.map((v) => [v.vigente_desde.toISOString().slice(0, 10), v.descansos_pagados])).toEqual([['1900-01-01', []], ['2026-11-10', [0, 6]]]);
+    expect((await m.svc.obtenerSueldo(7)).historial.map((x: any) => x.descansosPagados)).toEqual([[0, 6], []]);
+    expect((await m.svc.detalle(7, '2026-11-15', [], AHORA)).descansosPagados).toEqual([0, 6]);
+    const q = montar({ sueldo: { metodo_valor_hora: 'DIAS_HORAS', horas_extra_desde: 240, descansos_pagados: [0] } });
+    await q.svc.guardarSueldo(7, { modalidad: 'MENSUAL', monto: 1000, descansosPagados: [], vigenteDesde: '2026-11-20' }, ADMIN, undefined, AHORA);
+    expect((await q.svc.obtenerSueldo(7)).historial.map((x: any) => x.descansosPagados)).toEqual([[], [0]]);
+    // sin tocar el campo, no cambia ni crea fila nueva
+    const n = montar({ sueldo: { metodo_valor_hora: 'DIAS_HORAS', descansos_pagados: [0] } });
+    await n.svc.guardarSueldo(7, { modalidad: 'MENSUAL', monto: 1000 }, ADMIN, undefined, AHORA);
+    expect(n.vigencias).toHaveLength(0);
+  });
+
   it('guardar solo el celular de pago no crea una fila nueva de sueldo', async () => {
     const m = montar({ sueldo: { metodo_valor_hora: 'DIAS_HORAS' } });
     await m.svc.guardarSueldo(7, { modalidad: 'MENSUAL', monto: 1000, pagoMedio: 'YAPE' }, ADMIN);

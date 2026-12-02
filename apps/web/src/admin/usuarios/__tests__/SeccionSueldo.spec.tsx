@@ -130,3 +130,45 @@ describe('SeccionSueldo: horas extra desde', () => {
     expect(screen.getByText(/horas por semana\./)).toBeInTheDocument();
   });
 });
+
+describe('SeccionSueldo: días de descanso pagados', () => {
+  beforeEach(() => { m.obtener.mockReset(); m.guardar.mockReset().mockResolvedValue({}); });
+  const base = { modalidad: 'MENSUAL', semanal: 346.15, mensual: 1500, metodo: 'DIAS_HORAS' };
+
+  it('sin «Horas extra desde» las casillas están deshabilitadas con su ayuda', async () => {
+    m.obtener.mockResolvedValue({ sueldo: { ...base, horasExtraDesde: null, descansosPagados: [] } });
+    render(<SeccionSueldo partyId="7" />);
+    expect(await screen.findByText('Primero indica «Horas extra desde».')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Dom' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Horas extra desde (por período)'), { target: { value: '240' } });
+    expect(screen.getByRole('checkbox', { name: 'Dom' })).not.toBeDisabled();
+    expect(screen.getByRole('group', { name: 'Días de descanso pagados' })).toBeInTheDocument();
+  });
+
+  it('lee los días guardados, marca la edición como cambio y guarda el arreglo ordenado', async () => {
+    m.obtener.mockResolvedValue({ sueldo: { ...base, horasExtraDesde: 240, descansosPagados: [0, 6] } });
+    render(<SeccionSueldo partyId="7" />);
+    expect(await screen.findByRole('checkbox', { name: 'Dom' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Sáb' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Lun' })).not.toBeChecked();
+    expect(screen.queryByText('Cambios sin guardar')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Lun' }));
+    expect(screen.getByText('Cambios sin guardar')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar sueldo' }));
+    await waitFor(() => expect(m.guardar).toHaveBeenCalled());
+    expect(m.guardar.mock.calls[0][3].descansosPagados).toEqual([0, 1, 6]);
+  });
+
+  it('ninguna marcada guarda []; y un sueldo sin el campo se lee como vacío', async () => {
+    m.obtener.mockResolvedValue({ sueldo: { ...base, horasExtraDesde: 240 } });
+    render(<SeccionSueldo partyId="7" />);
+    await waitFor(() => expect(m.obtener).toHaveBeenCalled());
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Vie' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Vie' }));
+    expect(screen.queryByText('Cambios sin guardar')).toBeNull();
+    fireEvent.change(screen.getByLabelText(/Monto/), { target: { value: '1600' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar sueldo' }));
+    await waitFor(() => expect(m.guardar).toHaveBeenCalled());
+    expect(m.guardar.mock.calls[0][3].descansosPagados).toEqual([]);
+  });
+});

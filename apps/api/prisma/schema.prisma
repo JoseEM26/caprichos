@@ -3371,6 +3371,8 @@ model SueldoPersonal {
   tarifa_hora       Decimal? @db.Decimal(10, 4)
   /// Modo planilla: horas del período desde las que hay hora extra (null = regla de siempre)
   horas_extra_desde Decimal? @db.Decimal(6, 1)
+  /// Modo planilla: días de la semana (0 = domingo) que se pagan aunque no se trabajen
+  descansos_pagados Int[]    @default([])
   /// Dato personal: solo ADMIN (planilla/ver)
   pago_celular      String?  @db.VarChar(20)
   pago_medio        String?  @db.VarChar(14) // YAPE | PLIN | TRANSFERENCIA | EFECTIVO
@@ -3393,6 +3395,8 @@ model SueldoVigencia {
   tarifa_hora       Decimal? @db.Decimal(10, 4)
   /// Modo planilla: horas del período desde las que hay hora extra (null = regla de siempre)
   horas_extra_desde Decimal? @db.Decimal(6, 1)
+  /// Modo planilla: días de la semana (0 = domingo) que se pagan aunque no se trabajen
+  descansos_pagados Int[]    @default([])
   creado_en         DateTime @default(now()) @db.Timestamptz
   creado_por        BigInt?
 

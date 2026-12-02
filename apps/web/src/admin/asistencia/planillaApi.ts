@@ -19,6 +19,8 @@ export interface SueldoPersona {
   tarifaHora?: number | null;
   /** Horas extra a partir de X horas por período (null = regla de turno). */
   horasExtraDesde?: number | null;
+  /** Días de la semana (0 = domingo) que se pagan aunque no se trabajen; solo con horasExtraDesde. */
+  descansosPagados?: number[];
 }
 
 /** Dato personal de pago (solo ADMIN). */
@@ -180,6 +182,9 @@ export interface DetallePlanilla {
     horasPeriodoMin?: number;
     extraSobreUmbralMin?: number;
     recargoExtra?: number;
+    descansosPagadosDias?: string[];
+    descansosPagadosMin?: number;
+    pagoDescansos?: number;
     valorHora: number;
     pagoTrabajado: number;
     pagoTardanza?: number;
@@ -260,6 +265,7 @@ export interface DatosSueldoExtra {
   horasDia?: number | null;
   tarifaHora?: number | null;
   horasExtraDesde?: number | null;
+  descansosPagados?: number[];
   pagoCelular?: string | null;
   pagoMedio?: string | null;
 }

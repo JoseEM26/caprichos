@@ -76,8 +76,8 @@ export interface MiPlanilla {
   periodo?: { desde: string; hasta: string; tipo?: string };
   base?: { sueldo?: number | null; tarifaHora?: number | null; valorHora?: number | null };
   /** Con `umbralExtraHoras` (modo planilla) todas las horas se pagan normal y solo lo que pase del umbral lleva recargo. */
-  horas?: { trabajadasMin?: number; extraAprobadaMin?: number; extraPendienteMin?: number; extraRechazadaMin?: number; umbralExtraHoras?: number | null; horasPeriodoMin?: number; extraSobreUmbralMin?: number; recargoExtra?: number };
-  ganado?: { bruto?: number; extras?: number; bonos?: number };
+  horas?: { trabajadasMin?: number; extraAprobadaMin?: number; extraPendienteMin?: number; extraRechazadaMin?: number; umbralExtraHoras?: number | null; horasPeriodoMin?: number; extraSobreUmbralMin?: number; recargoExtra?: number; descansosPagadosDias?: string[]; descansosPagadosMin?: number };
+  ganado?: { bruto?: number; extras?: number; bonos?: number; descansos?: number };
   /** Se te suma (bruto + bonos) y se te descuenta (suma − neto), para «Cómo se calcula». */
   resumen?: { seSuma: number; seDescuenta: number };
   reglas?: { metodo?: string; valorHora?: number; toleranciaMin?: number; penalidadTardanzaPct?: number; multiplicadorExtra?: number; tercerizado?: boolean; tarifasEspeciales?: { diaSemana: number; desdeHora: string; tarifaHora: number; vigenteDesde: string; vigenteHasta: string | null }[] };

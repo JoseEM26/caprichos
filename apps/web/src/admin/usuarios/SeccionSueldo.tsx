@@ -2,6 +2,9 @@ import { MutableRefObject, useEffect, useState } from 'react';
 import { Boton } from '../../comun/Boton';
 import { ETIQUETA_METODO, guardarSueldo, MEDIOS_PAGO, MetodoValorHora, Modalidad, obtenerSueldo, SueldoHistorial, soles, sueldoEquivalente } from '../asistencia/planillaApi';
 
+const DIAS_DESCANSO: Array<[number, string]> = [[1, 'Lun'], [2, 'Mar'], [3, 'Mié'], [4, 'Jue'], [5, 'Vie'], [6, 'Sáb'], [0, 'Dom']];
+const ordenar = (a: number[]) => Array.from(new Set(a)).sort((x, y) => x - y);
+
 const ENTRADA = { minHeight: 44, width: '100%', boxSizing: 'border-box', borderRadius: 8, border: '1.5px solid var(--cp-line)', padding: '0 8px' } as const;
 
 /** Sueldo de la persona (solo ADMIN): modalidad, monto, cómo se calcula el valor hora y a dónde se le paga. */
@@ -13,6 +16,7 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
   const [horasDia, setHorasDia] = useState('');
   const [tarifa, setTarifa] = useState('');
   const [horasExtra, setHorasExtra] = useState('');
+  const [descansos, setDescansos] = useState<number[]>([]);
   const [pagoCelular, setPagoCelular] = useState('');
   const [pagoMedio, setPagoMedio] = useState('');
   const [celularGuardado, setCelularGuardado] = useState('');
@@ -36,12 +40,13 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
         setHorasDia(r.sueldo.horasDia ? String(r.sueldo.horasDia) : '');
         setTarifa(r.sueldo.tarifaHora ? String(r.sueldo.tarifaHora) : '');
         setHorasExtra(r.sueldo.horasExtraDesde ? String(r.sueldo.horasExtraDesde) : '');
+        setDescansos(ordenar(r.sueldo.descansosPagados ?? []));
         setPagoCelular(r.pago?.celular ?? '');
         setPagoMedio(r.pago?.medio ?? '');
         setModalidad(r.sueldo.modalidad);
         setMonto(String(r.sueldo.modalidad === 'SEMANAL' ? r.sueldo.semanal : r.sueldo.mensual));
         setBase(JSON.stringify([r.sueldo.modalidad, String(r.sueldo.modalidad === 'SEMANAL' ? r.sueldo.semanal : r.sueldo.mensual), r.sueldo.metodo ?? 'PROGRAMADAS',
-          r.sueldo.diasMes ? String(r.sueldo.diasMes) : '', r.sueldo.horasDia ? String(r.sueldo.horasDia) : '', r.sueldo.tarifaHora ? String(r.sueldo.tarifaHora) : '', r.sueldo.horasExtraDesde ? String(r.sueldo.horasExtraDesde) : '', r.pago?.celular ?? '', r.pago?.medio ?? '', '']));
+          r.sueldo.diasMes ? String(r.sueldo.diasMes) : '', r.sueldo.horasDia ? String(r.sueldo.horasDia) : '', r.sueldo.tarifaHora ? String(r.sueldo.tarifaHora) : '', r.sueldo.horasExtraDesde ? String(r.sueldo.horasExtraDesde) : '', ordenar(r.sueldo.descansosPagados ?? []), r.pago?.celular ?? '', r.pago?.medio ?? '', '']));
       })
       .catch(() => undefined);
     return () => { vivo = false; };
@@ -58,9 +63,10 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
   // Referencia: lo mismo que calcula el servidor (mensual ÷ días ÷ horas)
   const vhRef = metodo === 'DIAS_HORAS' && eq ? eq.mensual / (Number(diasMes) > 0 ? Number(diasMes) : 24) / (Number(horasDia) > 0 ? Number(horasDia) : 9) : null;
 
-  const actual = JSON.stringify([modalidad, monto, metodo, diasMes, horasDia, tarifa, horasExtra, pagoCelular, pagoMedio, vigenteDesde]);
+  const actual = JSON.stringify([modalidad, monto, metodo, diasMes, horasDia, tarifa, horasExtra, ordenar(descansos), pagoCelular, pagoMedio, vigenteDesde]);
   const sucio = actual !== base;
 
+  const sinUmbral = horasExtra.trim() === '';
   const he = Number(horasExtra);
   const errorExtra = horasExtra.trim() === '' ? null
     : !Number.isFinite(he) || he < 1 || he > 744 ? 'Las horas extra desde deben estar entre 1 y 744.'
@@ -77,12 +83,13 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
         horasDia: horasDia ? Number(horasDia) : null,
         tarifaHora: porHora ? t : null,
         horasExtraDesde: horasExtra.trim() === '' ? null : he,
+        descansosPagados: sinUmbral ? [] : ordenar(descansos),
         pagoCelular: pagoCelular.trim(),
         pagoMedio,
         ...(vigenteDesde ? { vigenteDesde } : {}),
       });
       setVigenteDesde('');
-      setBase(JSON.stringify([modalidad, monto, metodo, diasMes, horasDia, tarifa, horasExtra, pagoCelular, pagoMedio, '']));
+      setBase(JSON.stringify([modalidad, monto, metodo, diasMes, horasDia, tarifa, horasExtra, ordenar(descansos), pagoCelular, pagoMedio, '']));
       obtenerSueldo(Number(partyId)).then((r) => setHistorial(r.historial ?? [])).catch(() => undefined);
       setMsg({ ok: true, texto: 'Sueldo guardado.' });
       return true;
@@ -131,6 +138,18 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
         <small style={{ fontWeight: 400, color: 'var(--cp-soft)' }}>{modalidad === 'SEMANAL' ? 'horas por semana' : 'horas al mes'}. Vacío = las horas fuera del turno cuentan como extra y las aprueba el administrador. Con un número (por ejemplo 240 al mes, o 48 por semana) todas las horas trabajadas se pagan normal y solo lo que pase de ese número se paga con recargo.</small>
         {errorExtra && <small role="alert" style={{ display: 'block', color: 'var(--cp-rust)', fontWeight: 700 }}>{errorExtra}</small>}
       </label>
+      <fieldset disabled={deshabilitado || guardando || sinUmbral} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+        <legend style={{ fontSize: 12, fontWeight: 700, padding: 0 }}>Días de descanso pagados</legend>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+          {DIAS_DESCANSO.map(([d, nombre]) => (
+            <label key={d} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minHeight: 44, padding: '0 8px', fontSize: 13, fontWeight: 700 }}>
+              <input type="checkbox" checked={descansos.includes(d)} onChange={(e) => setDescansos((a) => ordenar(e.target.checked ? [...a, d] : a.filter((x) => x !== d)))} />
+              {nombre}
+            </label>
+          ))}
+        </div>
+        <small style={{ fontWeight: 400, color: 'var(--cp-soft)' }}>{sinUmbral ? 'Primero indica «Horas extra desde».' : 'Solo para personal en planilla (con «Horas extra desde»). Esos días se pagan aunque no se trabajen, con las horas de su turno.'}</small>
+      </fieldset>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
         <label style={{ flex: '1 1 140px', fontSize: 12, fontWeight: 700 }}>
           Se paga

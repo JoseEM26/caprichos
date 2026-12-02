@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -16,6 +16,8 @@ export class SueldoDto {
   @IsOptional() @Type(() => Number) @IsNumber() @Min(1) @Max(24) horasDia?: number | null;
   /** Modo planilla: horas del período (semana o mes) desde las que hay hora extra; 1 a 744 con un decimal; null = quitar (regla de siempre). */
   @IsOptional() @Type(() => Number) @IsNumber({ maxDecimalPlaces: 1 }) @Min(1) @Max(744) horasExtraDesde?: number | null;
+  /** Modo planilla: días de la semana (0 = domingo a 6) que se pagan aunque no se trabajen; sin repetir; [] = ninguno. */
+  @IsOptional() @IsArray() @ArrayMaxSize(7) @ArrayUnique() @IsInt({ each: true }) @Min(0, { each: true }) @Max(6, { each: true }) descansosPagados?: number[];
   /** TARIFA_HORA: monto fijo por hora. */
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(10_000) tarifaHora?: number | null;
   /** Dato personal de pago: solo ADMIN. */

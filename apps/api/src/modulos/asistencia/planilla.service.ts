@@ -89,6 +89,8 @@ export interface SueldoCalc {
   tarifaHora: number | null;
   /** Modo planilla: horas del período desde las que hay hora extra (null = regla de siempre). */
   horasExtraDesde: number | null;
+  /** Modo planilla: días de la semana (0 = domingo) pagados aunque no se trabajen. */
+  descansosPagados: number[];
 }
 const sueldoDe = (s: any): SueldoCalc => ({
   modalidad: s.modalidad as Modalidad,
@@ -99,6 +101,7 @@ const sueldoDe = (s: any): SueldoCalc => ({
   horasDia: s.horas_dia !== null && s.horas_dia !== undefined ? Number(s.horas_dia) : null,
   tarifaHora: s.tarifa_hora !== null && s.tarifa_hora !== undefined ? Number(s.tarifa_hora) : null,
   horasExtraDesde: s.horas_extra_desde !== null && s.horas_extra_desde !== undefined ? Number(s.horas_extra_desde) : null,
+  descansosPagados: Array.isArray(s.descansos_pagados) ? (s.descansos_pagados as number[]).map(Number) : [],
 });
 /** Fecha de inicio de un sueldo que rige «desde siempre» (el de antes de llevar historial). */
 const DESDE_SIEMPRE = '1900-01-01';
@@ -176,7 +179,7 @@ export class PlanillaService {
 
   async guardarSueldo(
     partyId: number,
-    dto: { modalidad: Modalidad; monto: number; vigenteDesde?: string; metodo?: MetodoValorHora; diasMes?: number | null; horasDia?: number | null; tarifaHora?: number | null; horasExtraDesde?: number | null; pagoCelular?: string | null; pagoMedio?: string | null },
+    dto: { modalidad: Modalidad; monto: number; vigenteDesde?: string; metodo?: MetodoValorHora; diasMes?: number | null; horasDia?: number | null; tarifaHora?: number | null; horasExtraDesde?: number | null; descansosPagados?: number[]; pagoCelular?: string | null; pagoMedio?: string | null },
     usuario: UsuarioAutenticado,
     ip?: string,
     ahora = new Date(),
@@ -203,6 +206,7 @@ export class PlanillaService {
     if (dto.horasDia !== undefined) opc.horas_dia = dto.horasDia;
     if (dto.tarifaHora !== undefined) opc.tarifa_hora = dto.tarifaHora;
     if (dto.horasExtraDesde !== undefined) opc.horas_extra_desde = dto.horasExtraDesde;
+    if (dto.descansosPagados !== undefined) opc.descansos_pagados = [...dto.descansosPagados].sort((a, b) => a - b);
     if (celular !== undefined) opc.pago_celular = celular;
     if (dto.pagoMedio !== undefined) opc.pago_medio = dto.pagoMedio || null;
     const datos = { modalidad: dto.modalidad, monto_semanal: eq.semanal, monto_mensual: eq.mensual, metodo_valor_hora: metodo, ...opc, actualizado_en: new Date(), actualizado_por: usuario.partyId };
@@ -222,10 +226,12 @@ export class PlanillaService {
     const nuevo = { modalidad: dto.modalidad, monto_semanal: eq.semanal, monto_mensual: eq.mensual, metodo_valor_hora: metodo,
       dias_mes: dto.diasMes !== undefined ? dto.diasMes : antes?.dias_mes ?? null, horas_dia: dto.horasDia !== undefined ? dto.horasDia : antes?.horas_dia ?? null,
       tarifa_hora: dto.tarifaHora !== undefined ? dto.tarifaHora : antes?.tarifa_hora ?? null,
-      horas_extra_desde: dto.horasExtraDesde !== undefined ? dto.horasExtraDesde : antes?.horas_extra_desde ?? null };
+      horas_extra_desde: dto.horasExtraDesde !== undefined ? dto.horasExtraDesde : antes?.horas_extra_desde ?? null,
+      descansos_pagados: dto.descansosPagados !== undefined ? [...dto.descansosPagados].sort((a, b) => a - b) : ((antes as any)?.descansos_pagados ?? []) as number[] };
     const num = (x: unknown) => (x === null || x === undefined ? null : Number(x));
     const cambioCifras = !antes || (['modalidad', 'metodo_valor_hora'] as const).some((k) => antes[k] !== nuevo[k])
-      || (['monto_semanal', 'monto_mensual', 'dias_mes', 'horas_dia', 'tarifa_hora', 'horas_extra_desde'] as const).some((k) => num(antes[k]) !== num(nuevo[k]));
+      || (['monto_semanal', 'monto_mensual', 'dias_mes', 'horas_dia', 'tarifa_hora', 'horas_extra_desde'] as const).some((k) => num(antes[k]) !== num(nuevo[k]))
+      || sueldoDe(antes).descansosPagados.join(',') !== nuevo.descansos_pagados.join(',');
     let esUltima = true;
     if (cambioCifras) {
       const pagadoDespues = antes ? await this.prisma.planillaPeriodo.findFirst({ where: { party_id: id, estado: 'PAGADO', hasta: { gte: fechaDb(desde) } } }) : null;
@@ -236,7 +242,7 @@ export class PlanillaService {
       // Persona con sueldo anterior al historial: primero se guarda lo que tenía «desde siempre» (para no perderlo)
       if (antes && filas.length === 0) {
         await this.prisma.sueldoVigencia.create({ data: { party_id: id, vigente_desde: fechaDb(DESDE_SIEMPRE), modalidad: antes.modalidad, monto_semanal: antes.monto_semanal, monto_mensual: antes.monto_mensual,
-          metodo_valor_hora: antes.metodo_valor_hora, dias_mes: antes.dias_mes, horas_dia: antes.horas_dia, tarifa_hora: antes.tarifa_hora, horas_extra_desde: antes.horas_extra_desde, creado_por: antes.actualizado_por } });
+          metodo_valor_hora: antes.metodo_valor_hora, dias_mes: antes.dias_mes, horas_dia: antes.horas_dia, tarifa_hora: antes.tarifa_hora, horas_extra_desde: antes.horas_extra_desde, descansos_pagados: sueldoDe(antes).descansosPagados, creado_por: antes.actualizado_por } });
       }
       esUltima = !filas.length || filas.every((f) => isoDe(f.vigente_desde) <= desde);
       const fila = { ...nuevo, creado_en: new Date(), creado_por: usuario.partyId };
@@ -247,8 +253,8 @@ export class PlanillaService {
     await this.prisma.sueldoPersonal.upsert({ where: { party_id: id }, create: { party_id: id, ...datos }, update: esUltima ? datos : soloPago });
     // El celular es dato personal: la auditoría solo dice si cambió, nunca su valor.
     await this.auditar('CAMBIO', 'GUARDAR_SUELDO', usuario, ip, 'party', id, {
-      antes: antes ? { modalidad: antes.modalidad, semanal: Number(antes.monto_semanal), mensual: Number(antes.monto_mensual), metodo: sueldoDe(antes).metodo, horasExtraDesde: sueldoDe(antes).horasExtraDesde } : null,
-      despues: { modalidad: dto.modalidad, ...eq, metodo, vigenteDesde: cambioCifras ? desde : null, tarifaHora: dto.tarifaHora ?? null, diasMes: dto.diasMes ?? null, horasDia: dto.horasDia ?? null, horasExtraDesde: nuevo.horas_extra_desde === null || nuevo.horas_extra_desde === undefined ? null : Number(nuevo.horas_extra_desde), pagoMedio: dto.pagoMedio ?? null, cambioCelular: celular !== undefined },
+      antes: antes ? { modalidad: antes.modalidad, semanal: Number(antes.monto_semanal), mensual: Number(antes.monto_mensual), metodo: sueldoDe(antes).metodo, horasExtraDesde: sueldoDe(antes).horasExtraDesde, descansosPagados: sueldoDe(antes).descansosPagados } : null,
+      despues: { modalidad: dto.modalidad, ...eq, metodo, vigenteDesde: cambioCifras ? desde : null, tarifaHora: dto.tarifaHora ?? null, diasMes: dto.diasMes ?? null, horasDia: dto.horasDia ?? null, horasExtraDesde: nuevo.horas_extra_desde === null || nuevo.horas_extra_desde === undefined ? null : Number(nuevo.horas_extra_desde), descansosPagados: nuevo.descansos_pagados, pagoMedio: dto.pagoMedio ?? null, cambioCelular: celular !== undefined },
     });
     return { partyId, modalidad: dto.modalidad, ...eq, metodo };
   }
@@ -633,6 +639,7 @@ export class PlanillaService {
     const filaUmbral = vigencias.length > 0 ? [...vigencias].reverse().find((v) => isoDe(v.vigente_desde) <= periodo.hasta) ?? vigencias[0] : null;
     const umbralBase = filaUmbral ? sueldoDe(filaUmbral).horasExtraDesde : sueldo.horasExtraDesde;
     const horasExtraDesde = umbralBase !== null && omitir.rangoLibre ? Math.round(umbralBase * diasRango / diasPeriodoCompleto * 10) / 10 : umbralBase;
+    const descansosPagados = filaUmbral ? sueldoDe(filaUmbral).descansosPagados : sueldo.descansosPagados;
     const multExtra = sueldo.metodo === 'PROGRAMADAS' ? 1 : cfg.multiplicadorExtra ?? MULTIPLICADOR_EXTRA_DEFECTO;
     // Penalidad por tardanza: factor % del valor del tiempo no pagado. Contrato temporal (sin subordinación): sin penalidad
     // (el tiempo tarde igual no se paga, porque solo se pagan las horas trabajadas).
@@ -716,6 +723,7 @@ export class PlanillaService {
       valorHora: vhFijo ?? undefined,
       multiplicadorExtra: multExtra,
       horasExtraDesde,
+      descansosPagados,
       lineasDescuento,
       bonos: [...vigentes.filter((a) => a.tipo === 'BONO').map((a) => Number(a.monto)), ...bonosPersonales, ...(propinas.total !== 0 ? [propinas.total] : [])],
       modalidad: sueldo.modalidad,
@@ -742,7 +750,7 @@ export class PlanillaService {
     ];
     // Detalle día por día (misma fórmula por día que calcularPlanilla; la suma cierra exacto con el neto)
     const movimientos = movimientosPlanilla(
-      { modalidad: sueldo.modalidad, sueldoPeriodo, dias: diasCalc, penalidadTardanzaPct, extrasAprobadas: extrasSet, consumos, descuentos: [], adelantos: [], multiplicadorExtra: multExtra, horasExtraDesde },
+      { modalidad: sueldo.modalidad, sueldoPeriodo, dias: diasCalc, penalidadTardanzaPct, extrasAprobadas: extrasSet, consumos, descuentos: [], adelantos: [], multiplicadorExtra: multExtra, horasExtraDesde, descansosPagados },
       {
         consumos: consumos.map((c) => ({ fecha: c.fecha, monto: c.monto, cobrar: c.cobrar, anterior: c.anterior, pedido: c.pedido })),
         ajustes: vigentes.map((a) => ({ tipo: a.tipo, fecha: isoDe(a.fecha), monto: Number(a.monto), motivo: a.motivo, etiqueta: a.tipo === 'DESCUENTO' ? ETIQUETA_DESCUENTO[(CATEGORIAS_DESCUENTO as readonly string[]).includes(a.categoria) ? a.categoria : 'OTRO'] : undefined })),
@@ -769,6 +777,7 @@ export class PlanillaService {
       metodoValorHora: sueldo.metodo,
       multiplicadorExtra: multExtra,
       horasExtraDesde,
+      descansosPagados,
       resumen: { programadasH: horas(resultado.programadaMin), trabajadasH: horas(resultado.trabajadaMin) },
       // Columnas del Excel (se muestran tal cual, sin recalcular en el front)
       excel: {
@@ -1189,10 +1198,12 @@ export class PlanillaService {
         horasPeriodoMin: r.horasPeriodoMin ?? 0,
         extraSobreUmbralMin: r.extraSobreUmbralMin ?? 0,
         recargoExtra: r.recargoExtra ?? 0,
+        descansosPagadosDias: r.descansosPagadosDias ?? [],
+        descansosPagadosMin: r.descansosPagadosMin ?? 0,
         // ponytail: hoy solo existe «aprobada»; quitar la aprobación deja la extra pendiente. Sin tabla de rechazos → 0.
         extraRechazadaMin: 0,
       },
-      ganado: { bruto: r.ganado, extras: Math.round((r.pagoExtra + (r.recargoExtra ?? 0)) * 100) / 100, recargoExtra: r.recargoExtra ?? 0, bonos: Math.round((r.adicional - (d.propinas?.total ?? 0)) * 100) / 100 },
+      ganado: { bruto: r.ganado, extras: Math.round((r.pagoExtra + (r.recargoExtra ?? 0)) * 100) / 100, recargoExtra: r.recargoExtra ?? 0, descansos: r.pagoDescansos ?? 0, bonos: Math.round((r.adicional - (d.propinas?.total ?? 0)) * 100) / 100 },
       propinas: { total: (d.propinas?.total ?? 0) as number, lineas: (d.propinas?.lineas ?? []) as Array<{ fecha: string; totalLocal: number; horas: number; horasTotales: number; porcentaje: number; monto: number; pendiente: boolean }> },
       descuentos,
       adelantos: ajustes.filter((a) => a.tipo === 'ADELANTO').map((a) => ({ id: a.id as number, fecha: a.fecha as string, monto: a.monto as number, motivo: a.motivo as string })),

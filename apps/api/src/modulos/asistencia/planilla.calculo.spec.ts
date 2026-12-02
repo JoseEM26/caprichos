@@ -460,3 +460,103 @@ describe('horas extra a partir de X horas (modo planilla)', () => {
 function redondear(n: number): number {
   return Math.round(n) / 100;
 }
+
+describe('descansos pagados (modo planilla)', () => {
+  // Noviembre de 2026: domingos 1, 8, 15, 22 y 29. Cada día del período viene en `dias` (también FALTA, DESCANSO y sin turno).
+  const nov = (over: (n: number) => Partial<DiaPlanilla> = () => ({})): DiaPlanilla[] =>
+    Array.from({ length: 30 }, (_, i) => dia({ jornada: `2026-11-${String(i + 1).padStart(2, '0')}`, estado: 'DESCANSO', ...over(i + 1) }));
+  const DOM = [1, 8, 15, 22, 29];
+  const faltaDom = (n: number): Partial<DiaPlanilla> => (DOM.includes(n) ? { estado: 'FALTA', programadaMin: 420 } : {});
+  const ent = (dias: DiaPlanilla[], over: Record<string, unknown> = {}) => ({ ...base, sueldoPeriodo: 0, dias, valorHora: 8.33, multiplicadorExtra: 1.25, horasExtraDesde: 240, descansosPagados: [0], ...over });
+  const f = (n: number) => `2026-11-${String(n).padStart(2, '0')}`;
+
+  it('regresión: sin umbral, con umbral y descansosPagados vacío o ausente = idéntico a hoy y campos en 0/[]', () => {
+    const dias = nov(faltaDom);
+    const hoy = calcularPlanilla(ent(dias, { descansosPagados: undefined }));
+    for (const over of [{ horasExtraDesde: null }, { horasExtraDesde: undefined }, { descansosPagados: [] }]) {
+      const r = calcularPlanilla(ent(dias, over));
+      expect([r.descansosPagadosDias, r.descansosPagadosMin, r.pagoDescansos, r.ganado]).toEqual([[], 0, 0, 0]);
+    }
+    expect([hoy.descansosPagadosDias, hoy.pagoDescansos, hoy.ganado]).toEqual([[], 0, 0]);
+    expect(movimientosPlanilla(ent(dias, { descansosPagados: [] }), { consumos: [], ajustes: [], cuotas: [], recurrentes: [], vacacionesPagadas: [] }, 0, 8.33)).toEqual([
+      ...movimientosPlanilla(ent(dias, { descansosPagados: undefined }), { consumos: [], ajustes: [], cuotas: [], recurrentes: [], vacacionesPagadas: [] }, 0, 8.33),
+    ]);
+  });
+
+  it('caso real Diana (noviembre 2026): 5 domingos con turno 7 h en FALTA → 5 × 7 h × 8.33 = S/ 291.55', () => {
+    const r = calcularPlanilla(ent(nov(faltaDom)));
+    expect(r.descansosPagadosDias).toEqual(DOM.map(f));
+    expect(r.descansosPagadosMin).toBe(5 * 420);
+    expect(r.pagoDescansos).toBe(291.55);
+    expect(r.ganado).toBe(291.55);
+    expect(r.horasPeriodoMin).toBe(0); // no cuentan para el umbral
+    expect(r.penalidadTardanza).toBe(0);
+    expect(r.neto).toBe(291.55);
+  });
+
+  it('un día con turno distinto usa SU turno; un día sin turno usa el promedio de los demás días con turno', () => {
+    const dias = nov((n) => (n === 1 ? { estado: 'FALTA', programadaMin: 360 } : n === 8 ? { estado: 'FALTA', programadaMin: 480 } : n === 3 ? { programadaMin: 300, estado: 'FALTA' } : {}));
+    const r = calcularPlanilla(ent(dias, { valorHora: 10 }));
+    // 1 nov: 6 h; 8 nov: 8 h; resto (15, 22, 29) sin turno: promedio de 360, 480 y 300 = 380 min
+    expect(r.descansosPagadosDias).toEqual(DOM.map(f));
+    expect(r.descansosPagadosMin).toBe(360 + 480 + 3 * 380);
+    expect(r.pagoDescansos).toBe(redondear(((360 + 480 + 3 * 380) / 60) * 10 * 100));
+    // sin ningún día con turno: 0 y no aparece
+    const nada = calcularPlanilla(ent(nov()));
+    expect([nada.descansosPagadosDias, nada.pagoDescansos]).toEqual([[], 0]);
+  });
+
+  it('vacación en un domingo: se omite; los demás domingos se pagan con el promedio', () => {
+    const dias = nov((n) => (n === 8 ? { estado: 'VACACIONES' as const, programadaMin: 420, trabajadaMin: 420 } : n === 1 ? { estado: 'FALTA', programadaMin: 420 } : {}));
+    const r = calcularPlanilla(ent(dias));
+    expect(r.descansosPagadosDias).not.toContain(f(8));
+    expect(r.descansosPagadosDias).toEqual([f(1), f(15), f(22), f(29)]);
+  });
+
+  it('trabajó el domingo: descanso pagado Y sus horas trabajadas como siempre (a valor hora normal)', () => {
+    const dias = nov((n) => (n === 8 ? { estado: 'CUMPLIO', programadaMin: 420, trabajadaMin: 420, extraMin: 60 } : {}));
+    const r = calcularPlanilla(ent(dias, { valorHora: 10 }));
+    expect(r.descansosPagadosDias).toEqual(DOM.map(f));
+    expect(r.pagoDescansos).toBe(redondear((420 / 60) * 10 * 5 * 100));
+    expect(r.horasPeriodoMin).toBe(480); // solo lo trabajado, sin el descanso
+    expect(r.ganado).toBe(redondear(((420 / 60) * 10 * 5 + 70 + 10) * 100)); // descansos + 7 h trabajadas + 1 h fuera del turno
+  });
+
+  it('el descanso no entra en el umbral: H sigue siendo lo trabajado y el recargo solo del exceso real', () => {
+    const dias = nov((n) => (n <= 3 ? { programadaMin: 480, trabajadaMin: 480 } : n === 4 ? { estado: 'FALTA', programadaMin: 480 } : {}));
+    const r = calcularPlanilla(ent(dias, { valorHora: 10, horasExtraDesde: 24, descansosPagados: [0] }));
+    expect(r.horasPeriodoMin).toBe(1440);
+    expect(r.extraSobreUmbralMin).toBe(0);
+    expect(r.pagoDescansos).toBe(redondear((480 / 60) * 10 * 5 * 100)); // 1 nov (trabajó) + 8, 15, 22, 29
+  });
+
+  it('SEMANAL: un descanso por semana; MENSUAL con varios días de la semana', () => {
+    const sem = ['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-07', '2026-11-08'].map((j) => dia({ jornada: j, estado: j === '2026-11-08' ? 'FALTA' : 'CUMPLIO', programadaMin: 420, trabajadaMin: j === '2026-11-08' ? 0 : 420 }));
+    const r = calcularPlanilla(ent(sem, { modalidad: 'SEMANAL', valorHora: 10, horasExtraDesde: 48 }));
+    expect(r.descansosPagadosDias).toEqual(['2026-11-08']);
+    expect(r.pagoDescansos).toBe(70);
+    const dos = calcularPlanilla(ent(nov((n) => ({ programadaMin: 420, estado: 'FALTA' as const })), { valorHora: 10, descansosPagados: [0, 6] }));
+    expect(dos.descansosPagadosDias).toHaveLength(9); // 5 domingos + 4 sábados (7, 14, 21, 28)
+    expect(dos.pagoDescansos).toBe(630);
+  });
+
+  it('línea de detalle «Descanso pagado · dom 8 nov (7 h)» y el neto cierra exacto', () => {
+    const e = ent(nov(faltaDom));
+    const r = calcularPlanilla(e);
+    const mov = movimientosPlanilla(e, { consumos: [], ajustes: [], cuotas: [], recurrentes: [], vacacionesPagadas: [] }, r.neto, r.valorHoraExacto);
+    const l = mov.find((m) => m.concepto === 'Descanso pagado · dom 8 nov (7 h)');
+    expect(l).toMatchObject({ fecha: '2026-11-08', tipo: 'INGRESO', monto: 58.31, detalle: 'Descanso semanal pagado' });
+    expect(mov.filter((m) => m.concepto.startsWith('Descanso pagado'))).toHaveLength(5);
+    expect(redondear(mov.reduce((a, m) => a + m.monto, 0) * 100)).toBe(redondear(r.neto * 100));
+    // si trabajó ese día, la nota lo dice
+    const e2 = ent(nov((n) => (n === 8 ? { programadaMin: 420, trabajadaMin: 420 } : {})));
+    const m2 = movimientosPlanilla(e2, { consumos: [], ajustes: [], cuotas: [], recurrentes: [], vacacionesPagadas: [] }, calcularPlanilla(e2).neto, 8.33);
+    expect(m2.find((m) => m.concepto.startsWith('Descanso pagado · dom 8'))!.detalle).toContain('además trabajó');
+  });
+
+  it('valor hora vigente del día (valorHora por día) se respeta en el descanso', () => {
+    const r = calcularPlanilla(ent(nov((n) => (n === 8 ? { estado: 'FALTA' as const, programadaMin: 420, valorHora: 20 } : {})), { valorHora: 10 }));
+    expect(r.descansosPagadosDias).toEqual(DOM.map(f));
+    expect(r.pagoDescansos).toBe(redondear((420 / 60) * (20 + 10 * 4) * 100)); // 8 nov a 20; los otros 4 con promedio (420) a 10
+  });
+});
