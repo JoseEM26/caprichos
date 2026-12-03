@@ -27,14 +27,19 @@ export function useSalonVivo(intervaloMs: number = SONDEO_MS, acceso?: AccesoTv)
   const [bitacora, setBitacora] = useState<Movimiento[]>([]);
   const [avisos, setAvisos] = useState(false);
   const previo = useRef<SalonVivo | null>(null);
+  const huella = useRef('');
 
   const cargar = useCallback(async (porEvento: boolean | unknown = false) => {
     try {
       const d = llave ? await tvFetch<SalonVivo>('/carta/tv/salon-vivo', llave) : await salonVivoApi.obtener();
+      setError(null);
+      // Sin cambios no se vuelve a pintar ni a recalcular la escena (la TV pide cada pocos segundos)
+      const h = JSON.stringify(d);
+      if (h === huella.current) return;
+      huella.current = h;
       const nuevos = movimientos(previo.current, d, { conLineas: porEvento === true });
       previo.current = d;
       setDatos(d);
-      setError(null);
       if (nuevos.length) setBitacora((b) => [...nuevos.map((texto) => ({ hora: hhmm(), texto })).reverse(), ...b].slice(0, 8));
     } catch (e: any) {
       if (llave && llaveRevocada(e)) revocada.current?.();

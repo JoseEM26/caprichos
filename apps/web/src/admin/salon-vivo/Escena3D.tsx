@@ -8,6 +8,7 @@ export interface PropsEscena3D {
   datos: SalonVivo | null;
   reducir: boolean;
   ligero: boolean;
+  tv?: boolean;
   onMotor: (m: Motor | null) => void;
   alMeseros: (m: ResumenMesero[]) => void;
   onError: (e: Error) => void;
@@ -17,7 +18,7 @@ export interface PropsEscena3D {
 }
 
 /** Lienzo 3D (Three.js a pelo). Se carga con React.lazy solo al abrir el módulo; se rehace si cambia el plano o el modo ligero. */
-export default function Escena3D({ piso, datos, reducir, ligero, onMotor, alMeseros, onError, alTocarMesa, alCalidad }: PropsEscena3D) {
+export default function Escena3D({ piso, datos, reducir, ligero, tv, onMotor, alMeseros, onError, alTocarMesa, alCalidad }: PropsEscena3D) {
   const contRef = useRef<HTMLDivElement>(null);
   const lienzoRef = useRef<HTMLCanvasElement>(null);
   const capaRef = useRef<HTMLDivElement>(null);
@@ -34,7 +35,7 @@ export default function Escena3D({ piso, datos, reducir, ligero, onMotor, alMese
     if (!contRef.current || !lienzoRef.current || !capaRef.current) return;
     let motor: Motor | null = null;
     try {
-      motor = crearMotor({ piso, contenedor: contRef.current, lienzo: lienzoRef.current, capa: capaRef.current, reducir, ligero, alMeseros: (m) => cbs.current.alMeseros(m), alTocarMesa: (id) => cbs.current.alTocarMesa?.(id), alCalidadAjustada: () => cbs.current.alCalidad?.() });
+      motor = crearMotor({ piso, contenedor: contRef.current, lienzo: lienzoRef.current, capa: capaRef.current, reducir, ligero, tv, alMeseros: (m) => cbs.current.alMeseros(m), alTocarMesa: (id) => cbs.current.alTocarMesa?.(id), alCalidadAjustada: () => cbs.current.alCalidad?.() });
     } catch (e) {
       cbs.current.onError(e instanceof Error ? e : new Error('No se pudo crear la escena 3D'));
       return;
@@ -47,7 +48,7 @@ export default function Escena3D({ piso, datos, reducir, ligero, onMotor, alMese
       motorRef.current = null;
       cbs.current.onMotor(null);
     };
-  }, [firma, reducir, ligero]);
+  }, [firma, reducir, ligero, tv]);
 
   useEffect(() => {
     if (!datos || datos === aplicado.current) return;

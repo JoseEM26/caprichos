@@ -124,7 +124,7 @@ export function SalonVivoView({ tv = false, acceso }: { tv?: boolean; acceso?: A
         <section className="sv-escena" aria-label="Salón de Caprichos en 3D">
           {con3d && piso ? (
             <Suspense fallback={<div className="sv-sin3d" role="status">Preparando el salón en 3D…</div>}>
-              <Escena3D piso={piso} datos={datos} reducir={reducir} ligero={ligero} onMotor={setMotor} alMeseros={sinMeseros} onError={alError} alTocarMesa={setMesaId} alCalidad={() => setCalidadBajada(true)} />
+              <Escena3D piso={piso} datos={datos} reducir={reducir} ligero={ligero} tv={tv} onMotor={setMotor} alMeseros={sinMeseros} onError={alError} alTocarMesa={setMesaId} alCalidad={() => setCalidadBajada(true)} />
             </Suspense>
           ) : (
             <div className="sv-sin3d" role="status">

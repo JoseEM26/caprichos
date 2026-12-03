@@ -27,6 +27,8 @@ export interface OpcionesMotor {
   capa: HTMLElement;
   reducir: boolean;
   ligero: boolean;
+  /** Pantalla de TV (navegador modesto): mismo diseño, pero 30 cuadros/s, resolución interna máx. 1280 px y sombras de 1024. */
+  tv?: boolean;
   alMeseros?: (m: ResumenMesero[]) => void;
   /** Tocar (clic o toque) una mesa en el 3D: recibe el id de la mesa del plano. */
   alTocarMesa?: (id: string) => void;
@@ -66,6 +68,7 @@ export const faseDeHora = (h: number): 'dia' | 'tarde' | 'noche' => (h >= 6 && h
 
 export function crearMotor(op: OpcionesMotor): Motor {
   const { contenedor, lienzo, capa, reducir, ligero } = op;
+  const tv = !!op.tv && !ligero;
   const plano: PlanoEscena = planoAEscena(op.piso);
   const { ancho, alto } = plano;
   const k = Math.max(ancho / 20, alto / 12, 0.5);
@@ -91,7 +94,7 @@ export function crearMotor(op: OpcionesMotor): Motor {
   // Las luces de three moderno son físicas: se escalan para igualar la maqueta
   const hemi = new THREE.HemisphereLight(0xffffff, 0x3a4c5a, 0.75 * PI);
   const sol = new THREE.DirectionalLight(0xfff4e6, 0.9 * PI);
-  sol.position.set(6, 14, 8); sol.castShadow = !ligero; sol.shadow.mapSize.set(2048, 2048);
+  sol.position.set(6, 14, 8); sol.castShadow = !ligero; sol.shadow.mapSize.set(tv ? 1024 : 2048, tv ? 1024 : 2048);
   Object.assign(sol.shadow.camera, { left: -ancho * 0.6, right: ancho * 0.6, top: alto * 0.75, bottom: -alto * 0.75 });
   sol.shadow.bias = -0.0005;
   const calida = new THREE.PointLight(0xFFD9A8, 0.6 * 11, 18 * k, 1); calida.position.set(0, 4, 2);
@@ -300,6 +303,8 @@ export function crearMotor(op: OpcionesMotor): Motor {
   function ajustar() {
     const w = contenedor.clientWidth, h = contenedor.clientHeight;
     if (!w || !h) return;
+    // TV: se dibuja a 1280 px de ancho como máximo y el navegador estira el lienzo (menos píxeles, mismo diseño)
+    if (tv && !bajaCalidad) renderer.setPixelRatio(Math.min(1, 1280 / w));
     renderer.setSize(w, h, false);
     camara.aspect = w / h; camara.updateProjectionMatrix();
     // Solo si cambió de verdad (girar el celular), no por la barra del navegador que aparece y se esconde
@@ -328,7 +333,7 @@ export function crearMotor(op: OpcionesMotor): Motor {
   /* ---------- Bucle ---------- */
   const reloj = new THREE.Clock();
   let raf = 0, ultimo = 0, vivo = true;
-  const intervalo = reducir ? 120 : ligero ? 33 : 0;
+  const intervalo = reducir ? 120 : ligero || tv ? 33 : 0;
   // Calidad automática: solo si no se pidió ya el modo ligero ni menos movimiento (ya van livianos)
   const detector = ligero || reducir ? null : crearDetectorFps();
   let ultimoCuadro = 0;
