@@ -63,7 +63,7 @@ export class CajaController {
   @Permiso('caja', 'cobrar')
   async anularCobro(@Param('id') id: string, @Body() dto: AnularCobroDto, @Req() req: any) {
     const ip = (req.ip || req.headers?.['x-forwarded-for']) as string | undefined;
-    return this.cobrosService.anularCobro(id, dto, req.usuario, ip);
+    return this.cobrosService.anularCobro(id, dto, req.usuario, ip, false, false, true);
   }
 
   @Post('cobros/:id/anular-cerrada')

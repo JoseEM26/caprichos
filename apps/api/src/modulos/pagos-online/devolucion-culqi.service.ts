@@ -40,16 +40,23 @@ export class DevolucionCulqiService {
     });
   }
 
-  /** Guarda un reembolso en el JSON del intento (sin repetir ids) y lo pasa a DEVUELTO si ya está todo devuelto. */
-  async anotar(intentoId: bigint, d: Devolucion): Promise<{ totalDevuelto: number; montoTotal: number }> {
-    const actual = await this.prisma.pagoOnlineIntento.findUniqueOrThrow({ where: { id: intentoId } });
-    const lista = (actual.devoluciones as unknown as Devolucion[]) ?? [];
-    const nueva = lista.some((x) => x.id === d.id) ? lista : [...lista, d];
-    await this.prisma.pagoOnlineIntento.update({
-      where: { id: intentoId },
-      data: { devoluciones: nueva as unknown as Prisma.InputJsonValue, estado: actual.devuelto_centimos >= actual.monto_centimos ? 'DEVUELTO' : actual.estado },
-    });
-    return { totalDevuelto: actual.devuelto_centimos, montoTotal: actual.monto_centimos };
+  /**
+   * Guarda un reembolso en el JSON del intento (sin repetir ids) y lo pasa a DEVUELTO si ya está todo devuelto.
+   * Lee y escribe bajo FOR UPDATE de la fila: dos reembolsos a la vez no se pisan. Con `tx` se une a la transacción del llamador.
+   */
+  async anotar(intentoId: bigint, d: Devolucion, tx?: Prisma.TransactionClient): Promise<{ totalDevuelto: number; montoTotal: number }> {
+    const hacer = async (c: Prisma.TransactionClient) => {
+      await c.$queryRaw`SELECT id FROM pago_online_intento WHERE id = ${intentoId} FOR UPDATE`;
+      const actual = await c.pagoOnlineIntento.findUniqueOrThrow({ where: { id: intentoId } });
+      const lista = (actual.devoluciones as unknown as Devolucion[]) ?? [];
+      const nueva = lista.some((x) => x.id === d.id) ? lista : [...lista, d];
+      await c.pagoOnlineIntento.update({
+        where: { id: intentoId },
+        data: { devoluciones: nueva as unknown as Prisma.InputJsonValue, estado: actual.devuelto_centimos >= actual.monto_centimos ? 'DEVUELTO' : actual.estado },
+      });
+      return { totalDevuelto: actual.devuelto_centimos, montoTotal: actual.monto_centimos };
+    };
+    return tx ? hacer(tx) : this.prisma.$transaction(hacer);
   }
 
   /** Reserva el monto contra el total del intento (devuelve false si otra devolución lo tocó a la vez). */

@@ -18,6 +18,8 @@ import {
   mapearCobrosCaja,
   mapearMovimientosCaja,
 } from './caja.calculo';
+import { rangoDiaCaja, sumarDevolucionesDigitales } from '../cierre/cierre.util';
+import { armarCulqiCierre, devueltoCulqiDelDia } from '../cierre/culqi-cierre.util';
 import { AbrirCajaDto } from './dto/abrir-caja.dto';
 import { CrearMovimientoDto } from './dto/movimiento.dto';
 import { AnularMovimientoDto } from './dto/anular-movimiento.dto';
@@ -247,27 +249,11 @@ export class CajaService {
       return estado;
     }
 
-    const totalesEnCentimos: Record<string, number> = {
-      EFECTIVO: 0,
-      YAPE: 0,
-      PLIN: 0,
-      TARJETA: 0,
-      TRANSFERENCIA: 0,
-    };
-    let cobrosEfectivo = 0;
     let vueltosEfectivo = 0;
-
     for (const cobro of caja.cobros) {
       if (cobro.anulado_en) continue;
       for (const pago of cobro.pagos) {
-        const medio = (pago.medio || '').toUpperCase();
-        totalesEnCentimos[medio] = (totalesEnCentimos[medio] || 0) + aCentimos(pago.monto);
-        if (medio === 'EFECTIVO') {
-          cobrosEfectivo += aCentimos(pago.monto);
-          if (pago.vuelto) {
-            vueltosEfectivo += aCentimos(pago.vuelto);
-          }
-        }
+        if ((pago.medio || '').toUpperCase() === 'EFECTIVO' && pago.vuelto) vueltosEfectivo += aCentimos(pago.vuelto);
       }
     }
 
@@ -280,21 +266,53 @@ export class CajaService {
     }
 
     const montos = await calcularMontosCaja(this.prisma, caja);
+    const totalesPorMedio = await this.totalesPorMedioDelDia(caja, montos);
 
     return {
       ...estado,
-      totalesPorMedio: Object.fromEntries(
-        Object.entries(totalesEnCentimos).map(([medio, c]) => [medio, enPesos(c)]),
-      ),
+      totalesPorMedio,
       resumen: {
         apertura: enPesos(aCentimos(caja.apertura)),
-        cobrosEfectivo: enPesos(cobrosEfectivo),
+        // Igual que el Cierre: venta en efectivo + su propina (esa plata está en la caja)
+        cobrosEfectivo: enPesos(aCentimos(montos.ventasEfectivo) + aCentimos(montos.propinasEfectivo)),
         vueltosEfectivo: enPesos(vueltosEfectivo),
         ingresos: enPesos(ingresos),
         egresos: enPesos(egresos),
         liquidadoRepartidores: montos.liquidadoEfectivo,
       },
       efectivoEsperado: montos.esperadoEfectivo,
+    };
+  }
+
+  /**
+   * Totales por medio del resumen: los mismos del Cierre (monto + propina, Culqi aparte, menos devoluciones del día),
+   * a partir de calcularMontosCaja. Los cobros por Culqi salen en YAPE_CULQI / TARJETA_CULQI solo si los hubo.
+   */
+  private async totalesPorMedioDelDia(caja: { id: bigint; fecha: Date }, montos: Awaited<ReturnType<typeof calcularMontosCaja>>) {
+    const { inicio, fin } = rangoDiaCaja(caja.fecha);
+    const filas = (await this.prisma.devolucionPedido?.findMany({
+      where: { creado_en: { gte: inicio, lt: fin } },
+      select: { pedido_id: true, medio: true, monto_devuelto: true, creado_en: true },
+    })) ?? [];
+    const anuladosAqui = new Set(
+      ((await this.prisma.cobro.findMany({ where: { caja_id: caja.id, anulado_en: { not: null } }, select: { pedido_id: true, anulado_en: true } })) as any[])
+        .filter((c) => c.anulado_en != null)
+        .map((c) => String(c.pedido_id)),
+    );
+    const dev = sumarDevolucionesDigitales(filas.filter((f: any) => !anuladosAqui.has(String(f.pedido_id))), inicio, fin);
+    const culqi = armarCulqiCierre(
+      { yape: montos.sistemaYapeCulqi, tarjeta: montos.sistemaTarjetaCulqi },
+      this.prisma.pagoOnlineIntento ? await devueltoCulqiDelDia(this.prisma as any, inicio, fin) : { yape: 0, tarjeta: 0 },
+    );
+    const neto = (bruto: number, devuelto: number) => enPesos(aCentimos(bruto) - aCentimos(devuelto));
+    return {
+      EFECTIVO: enPesos(aCentimos(montos.ventasEfectivo) + aCentimos(montos.propinasEfectivo)),
+      YAPE: neto(montos.sistemaYape, dev.yape),
+      PLIN: neto(montos.sistemaPlin, dev.plin),
+      TARJETA: neto(montos.sistemaTarjeta, dev.tarjeta),
+      TRANSFERENCIA: neto(montos.sistemaTransferencia, dev.transferencia),
+      ...(culqi.cobradoYape > 0 ? { YAPE_CULQI: culqi.yape } : {}),
+      ...(culqi.cobradoTarjeta > 0 ? { TARJETA_CULQI: culqi.tarjeta } : {}),
     };
   }
 
@@ -451,6 +469,18 @@ export class CajaService {
         {
           codigo: 'MOVIMIENTO_YA_ANULADO',
           mensaje: 'El movimiento de caja ya fue anulado',
+        },
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    // Los movimientos que genera el sistema (devoluciones, ajustes de cobro anulado, pagos de crédito del personal) se deshacen
+    // por su propio flujo: anularlos a mano descuadra caja contra devoluciones/créditos.
+    if (/^(Devoluci[oó]n|Anulaci[oó]n de cobro|Pago de cr[eé]dito del personal|Informativo:|Cobro de env[ií]o)/i.test(movPrevio.motivo ?? '')) {
+      throw new HttpException(
+        {
+          codigo: 'MOVIMIENTO_DE_SISTEMA',
+          mensaje: 'Este movimiento lo generó el sistema (devolución, anulación o pago de crédito): se deshace desde su propio flujo, no desde aquí.',
         },
         HttpStatus.CONFLICT,
       );

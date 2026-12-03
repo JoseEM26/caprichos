@@ -2375,7 +2375,8 @@ export class OfertasService {
     }
 
     return {
-      descuentoTotal: Number(descuentoTotal.toFixed(2)),
+      // promo + cupón acumulados nunca pasan del subtotal (no hay descuento mayor al 100 %)
+      descuentoTotal: Number(Math.min(descuentoTotal, Math.max(0, params.subtotal)).toFixed(2)),
       ofertaId: ofertaIdFinal,
       cuponId: cuponIdFinal,
       cuponEmitidoId: cuponEmitidoIdFinal,

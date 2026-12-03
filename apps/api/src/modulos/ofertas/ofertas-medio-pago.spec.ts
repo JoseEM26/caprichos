@@ -172,6 +172,15 @@ describe('«Ahorras S/ X si pagas con Yape» y cupón por medio', () => {
       expect(await service.ahorrosPorMedio({ ...base, cuponCodigo: 'PROMO5' }, otro, ['EFECTIVO'])).toEqual([expect.objectContaining({ medio: 'YAPE', ahorro: 5 })]);
     });
 
+    it('promo + cupón acumulados nunca superan el subtotal (tope 100 %)', async () => {
+      prisma.oferta.findMany.mockResolvedValue([promo()]); // 10 % con Yape = 10
+      prisma.reglaAcumulacion.upsert.mockResolvedValue({ id: 1, cupon_con_descuento: true, promo_con_descuento: false });
+      jest.spyOn(service, 'validarCuponParaCarta').mockResolvedValue({ cupon: { ...cuponVal([]).cupon, tipo: 'MONTO', valor: 95, descuentoCalculado: 95 } } as any);
+      const r = await service.calcularDescuentosParaPedido({ ...base, cuponCodigo: 'GRANDE', medios: ['YAPE'] });
+      expect(r.detalles.length).toBe(2);
+      expect(r.descuentoTotal).toBe(100);
+    });
+
     it('un cupón sin medios vale con cualquiera', async () => {
       jest.spyOn(service, 'validarCuponParaCarta').mockResolvedValue(cuponVal([]) as any);
       expect((await service.calcularDescuentosParaPedido({ ...base, cuponCodigo: 'PROMO5', medios: ['EFECTIVO'] })).descuentoTotal).toBe(5);

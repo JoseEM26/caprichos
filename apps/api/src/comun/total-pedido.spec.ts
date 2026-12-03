@@ -8,6 +8,10 @@ describe('totalPedido / canje de puntos', () => {
     expect(totalPedido({ subtotal: '12.5', envio: null, puntosCanjeados: null })).toBe(12.5);
   });
 
+  it('un descuento mayor al subtotal no se come el envío', () => {
+    expect(totalPedido({ subtotal: 10, descuento: 15, envio: 5 })).toBe(5);
+  });
+
   it('el comprobante de un pedido con canje cuadra sobre lo realmente pagado', () => {
     const pedido = { subtotal: 40, descuento: 5, envio: 4, puntos_canjeados: 10 };
     const total = totalPedido({ ...pedido, puntosCanjeados: pedido.puntos_canjeados });

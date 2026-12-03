@@ -7,7 +7,7 @@ import { PrismaService } from '../../comun/prisma/prisma.service';
 import { EventosGateway } from '../../comun/socket/eventos.gateway';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { UsuarioAutenticado } from '../acceso/acceso.tipos';
-import { ROLES_ALCANCE_AMPLIO, esSoloMozo, rolesDelUsuario } from '../acceso/roles-usuario';
+import { ROLES_ALCANCE_AMPLIO, esSoloMozo, esSoloReparto, rolesDelUsuario } from '../acceso/roles-usuario';
 import { aCentimos, bloquearCaja, cobroVigente, enPesos } from '../caja/caja.calculo';
 import { PagoPlanService, PlanPagoItem, efectivoDelPedido } from '../pedidos/pago-plan.service';
 import { repartirPropina, totalCobrable } from '../propinas/propinas.util';
@@ -26,11 +26,13 @@ export function repartidorBloqueado(p: {
   cobros?: Array<{ anulado_en: Date | null; pagos?: Array<{ origen?: string | null }> }> | null;
   liquidado_en?: Date | null;
   entregado_en?: Date | null;
+  /** Cuándo salió a entregar: un programado creado ayer y en camino hoy cuenta por hoy, no por su creación. */
+  salio_en?: Date | null;
   creado_en?: Date | null;
 }): boolean {
   const vigente = cobroVigente((p.cobros ?? []) as Array<{ anulado_en: Date | null; pagos?: Array<{ origen?: string | null }> }>);
   if ((vigente?.pagos ?? []).some((x) => x.origen === 'CULQI')) return false;
-  const fecha = p.entregado_en ?? p.creado_en;
+  const fecha = p.entregado_en ?? p.salio_en ?? p.creado_en;
   const diaAnterior = fecha != null && diaLima(new Date(fecha)) < obtenerFechaHoraLima().fechaIso;
   return vigente != null || p.liquidado_en != null || diaAnterior;
 }
@@ -120,8 +122,7 @@ export class AjustarPagoService {
       throw new BadRequestException({ codigo: 'PLAN_PAGO_INVALIDO', mensaje: 'Elige la forma de pago' });
     }
 
-    const roles = rolesDelUsuario(usuario);
-    const soloReparto = roles.length > 0 && roles.every((x) => ROLES_SOLO_REPARTO.includes(x));
+    const soloReparto = esSoloReparto(usuario);
     const r = await this.prisma.$transaction(async (tx) => {
       // Con cobro vigente se bloquea su caja: el cambio y el cierre no corren a la vez
       const cobroCaja = await tx.cobro.findFirst({ where: { pedido_id: pedidoId, anulado_en: null }, select: { caja_id: true } });

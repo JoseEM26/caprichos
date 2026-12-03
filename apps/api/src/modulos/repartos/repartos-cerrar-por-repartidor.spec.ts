@@ -56,7 +56,7 @@ describe('Repartos: ADMIN y SUPERVISOR cierran el reparto por el repartidor', ()
   });
 
   it('LISTO con otro repartidor: reasigna al elegido, sale y entrega, todo a nombre del repartidor', async () => {
-    const { service, prisma } = montar(pedidoBase({ estado: 'LISTO', repartidor_party_id: null }));
+    const { service, prisma } = montar(pedidoBase({ estado: 'LISTO', repartidor_party_id: null, motivo_falla: 'NO_CONTESTA' }));
     const reasignar = jest.spyOn(service, 'reasignarPedido').mockResolvedValue({} as any);
     const salir = jest.spyOn(service, 'salir').mockResolvedValue({} as any);
     const entregar = jest.spyOn(service, 'entregar').mockResolvedValue({ estado: 'ENTREGADO' } as any);
@@ -82,7 +82,7 @@ describe('Repartos: ADMIN y SUPERVISOR cierran el reparto por el repartidor', ()
 
 describe('Repartos: resolver «DEVUELTO» de un pedido pagado no anula', () => {
   it('409 PEDIDO_PAGADO y el pedido queda igual', async () => {
-    const { service, prisma } = montar(pedidoBase({ estado: 'LISTO', repartidor_party_id: null }));
+    const { service, prisma } = montar(pedidoBase({ estado: 'LISTO', repartidor_party_id: null, motivo_falla: 'NO_CONTESTA' }));
     prisma.incidenteEntrega = { findFirst: jest.fn(), update: jest.fn() };
     prisma.cobro.findMany = jest.fn().mockResolvedValue([{ credito_personal: false }]);
     await expect(service.resolverFalla('20', { nota: 'Devuelto al local', cierre: 'DEVUELTO' }, admin)).rejects.toMatchObject({ response: { codigo: 'PEDIDO_PAGADO' } });

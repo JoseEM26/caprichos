@@ -9,8 +9,8 @@ import { PagoPlanService, PlanPagoItem, efectivoDelPedido, mediosDigitalesDelPed
 import { VouchersService } from '../vouchers/vouchers.service';
 import { totalCobrable } from '../propinas/propinas.util';
 import { nombresDePartes } from './devolucion-pedido.util';
-import { AjustarPagoService, MENSAJE_COBRO_DE_CAJA, ROLES_SOLO_REPARTO, repartidorBloqueado } from './ajustar-pago.service';
-import { rolesDelUsuario } from '../acceso/roles-usuario';
+import { AjustarPagoService, MENSAJE_COBRO_DE_CAJA, repartidorBloqueado } from './ajustar-pago.service';
+import { esSoloReparto } from '../acceso/roles-usuario';
 
 export const ACCIONES_RESOLVER = ['APROBAR', 'RECHAZAR', 'AUTORIZAR_SIN_VALIDAR'] as const;
 export type AccionResolver = (typeof ACCIONES_RESOLVER)[number];
@@ -109,8 +109,8 @@ export class CambioCobroService {
       throw new ForbiddenException({ codigo: 'PEDIDO_AJENO', mensaje: 'Este pedido no está asignado a ti' });
     }
     // Límite del repartidor ANTES de subir capturas (ajustar lo vuelve a validar dentro de su transacción)
-    if (rolesDelUsuario(usuario).every((r) => ROLES_SOLO_REPARTO.includes(r))) {
-      const conCobros = await this.prisma.pedido.findUnique({ where: { id }, select: { liquidado_en: true, entregado_en: true, creado_en: true, cobros: { where: { anulado_en: null }, select: { anulado_en: true, pagos: { select: { origen: true } } } } } });
+    if (esSoloReparto(usuario)) {
+      const conCobros = await this.prisma.pedido.findUnique({ where: { id }, select: { liquidado_en: true, entregado_en: true, salio_en: true, creado_en: true, cobros: { where: { anulado_en: null }, select: { anulado_en: true, pagos: { select: { origen: true } } } } } });
       if (conCobros && repartidorBloqueado(conCobros)) {
         throw new ConflictException({ codigo: 'COBRO_REGISTRADO_POR_CAJA', mensaje: MENSAJE_COBRO_DE_CAJA });
       }
@@ -179,7 +179,7 @@ export class CambioCobroService {
   /** Solicitud más reciente del pedido (cualquier estado), o null. El repartidor solo ve las de sus pedidos. */
   async vigente(idRaw: string, usuario: UsuarioAutenticado) {
     const id = this.parseId(idRaw);
-    if (rolesDelUsuario(usuario).includes('REPARTIDOR')) {
+    if (esSoloReparto(usuario)) {
       const p = await this.prisma.pedido.findUnique({ where: { id }, select: { repartidor_party_id: true } });
       if (!p || p.repartidor_party_id == null || BigInt(p.repartidor_party_id) !== BigInt(usuario.partyId)) {
         throw new ForbiddenException({ codigo: 'PEDIDO_AJENO', mensaje: 'Este pedido no está asignado a ti' });

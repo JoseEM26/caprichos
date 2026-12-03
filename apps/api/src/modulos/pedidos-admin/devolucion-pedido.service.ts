@@ -10,7 +10,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../comun/prisma/prisma.service';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { UsuarioAutenticado } from '../acceso/acceso.tipos';
-import { esAdminOSupervisor } from '../acceso/roles-usuario';
+import { esAdminOSupervisor, tieneRol } from '../acceso/roles-usuario';
 import { obtenerFechaHoraLima } from '../local/local.util';
 import { ComprobantesService } from '../comprobantes/comprobantes.service';
 import { aCentimos, enPesos, esCentimosValidos, registrarEgresoDevolucionCajaHoy } from '../caja/caja.calculo';
@@ -132,6 +132,20 @@ export class DevolucionPedidoService {
       throw new BadRequestException({
         codigo: 'MOTIVO_REQUERIDO',
         mensaje: 'Explica por qué devuelves otro monto (mínimo 10 letras)',
+      });
+    }
+
+    // El efectivo sale de la caja: no lo entrega un mozo (solo ADMIN, SUPERVISOR o CAJERO)
+    if (dto.medio === 'EFECTIVO' && !['ADMIN', 'SUPERVISOR', 'CAJERO'].some((r) => tieneRol(usuario, r))) {
+      throw new ForbiddenException({ codigo: 'DEVOLUCION_EFECTIVO_SIN_PERMISO', mensaje: 'Solo Caja, un supervisor o el administrador devuelve en efectivo' });
+    }
+    // Se devuelve por el mismo medio con que se pagó; otro medio solo lo autoriza el administrador
+    const cobro = await this.prisma.cobro.findFirst({ where: { pedido_id: p.id, anulado_en: null }, include: { pagos: true } });
+    const mediosPagados = (cobro?.pagos ?? []).map((x) => (x.medio || '').trim().toUpperCase());
+    if (mediosPagados.length > 0 && !mediosPagados.includes(dto.medio) && !tieneRol(usuario, 'ADMIN')) {
+      throw new ConflictException({
+        codigo: 'DEVOLUCION_OTRO_MEDIO',
+        mensaje: `El cliente pagó con ${[...new Set(mediosPagados)].join(' / ')}: la devolución sale por el mismo medio. Para devolver por otro, pide al administrador.`,
       });
     }
 

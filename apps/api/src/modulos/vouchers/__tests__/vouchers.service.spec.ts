@@ -53,6 +53,8 @@ describe('VouchersService', () => {
         findUnique: jest.fn().mockResolvedValue({
           id: 50n,
           codigo: 'PED-50',
+          party_id: 101n,
+          estado: 'COLA',
           total: 35.0,
           pago_preferido: 'YAPE',
           comprobante_tipo: 'BOLETA',
@@ -650,6 +652,13 @@ describe('VouchersService', () => {
       expect(res.semaforo).toBeUndefined();
     });
 
+    it('duplicados: la búsqueda por hash y operación también cubre vouchers sin pedido (pedido_id NULL)', async () => {
+      await service.subirYProcesar(fakeFile, { pedidoId: '50' }, cajeroUsuario, '10.0.0.1');
+      const filtros = prismaMock.voucherPago.findFirst.mock.calls.map((c: any) => c[0].where).filter((w: any) => w.hash_imagen || w.operacion);
+      expect(filtros.length).toBeGreaterThan(0);
+      for (const w of filtros) expect(w.OR).toEqual([{ pedido_id: null }, { pedido_id: { not: 50n } }]);
+    });
+
     it('sobre el límite de lecturas la IA responde SIN_LECTURA y el voucher se guarda igual', async () => {
       vouchersIaMock.analizarVoucher.mockResolvedValueOnce({
         sinLectura: true,
@@ -666,6 +675,35 @@ describe('VouchersService', () => {
     });
 
   describe('Mozo envía el cobro de mesa a Caja (no cobra)', () => {
+    it('si una validación posterior falla, NO se quita el descuento de la promo (se valida todo antes de escribir)', async () => {
+      prismaMock.oferta = { findUnique: jest.fn().mockResolvedValue({ id: 1n, nombre: 'Promo efectivo', medios_pago: ['EFECTIVO'] }) };
+      prismaMock.pedido.findUnique.mockResolvedValue({
+        id: 50n, codigo: 'PED-50', party_id: 101n, estado: 'COLA', total: 35, subtotal: 40, descuento: 5, envio: 0, oferta_id: 1n,
+        descuento_detalle: [{ id: '1', tipo: 'DESCUENTO', montoDescontado: 5 }], comprobante_tipo: 'BOLETA',
+      });
+      await expect(
+        service.enviarACaja('50', 'YAPE', mozoUsuario, undefined, undefined, { confirmaSinDescuento: true, comprobante: { tipo: 'NOTA_VENTA' } }),
+      ).rejects.toMatchObject({ response: { codigo: 'COMPROBANTE_OBLIGATORIO' } });
+      expect(prismaMock.$transaction).not.toHaveBeenCalled();
+      expect(prismaMock.pedido.update).not.toHaveBeenCalled();
+    });
+
+    it('pedido de otro mozo: 403 PEDIDO_AJENO y no guarda nada', async () => {
+      prismaMock.pedido.findUnique.mockResolvedValue({ id: 50n, codigo: 'PED-50', party_id: 999n, estado: 'COLA', total: 35, comprobante_tipo: 'BOLETA' });
+      await expect(service.enviarACaja('50', 'efectivo', mozoUsuario)).rejects.toMatchObject({ response: { codigo: 'PEDIDO_AJENO' } });
+      expect(prismaMock.pedido.update).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['ANULADO', { estado: 'ANULADO' }, 'PEDIDO_ANULADO'],
+      ['POR_PAGAR', { estado: 'POR_PAGAR' }, 'PEDIDO_ESPERA_PAGO_ONLINE'],
+      ['PENDIENTE_ONLINE', { pago_estado: 'PENDIENTE_ONLINE' }, 'PEDIDO_ESPERA_PAGO_ONLINE'],
+    ])('pedido %s: se rechaza', async (_n, over, codigo) => {
+      prismaMock.pedido.findUnique.mockResolvedValue({ id: 50n, codigo: 'PED-50', party_id: 101n, estado: 'COLA', total: 35, comprobante_tipo: 'BOLETA', ...over });
+      await expect(service.enviarACaja('50', 'efectivo', mozoUsuario)).rejects.toMatchObject({ response: { codigo } });
+      expect(prismaMock.pedido.update).not.toHaveBeenCalled();
+    });
+
     it('efectivo: avisa a Caja con PAGO_EFECTIVO_MOZO, enlace al pedido, sin marcarlo pagado', async () => {
       const res = await service.enviarACaja('50', 'efectivo', mozoUsuario, '10.0.0.3');
 
@@ -719,7 +757,7 @@ describe('VouchersService', () => {
     describe('casilla única «ya hablé con el cliente y pagó» (sin captura)', () => {
       const pedidoLocal = (extra: Record<string, unknown> = {}) =>
         prismaMock.pedido.findUnique.mockResolvedValue({
-          id: 50n, codigo: 'PED-50', total: 35.0, pago_preferido: 'YAPE', comprobante_tipo: 'BOLETA', comprobante_doc: null,
+          id: 50n, codigo: 'PED-50', party_id: 101n, estado: 'COLA', total: 35.0, pago_preferido: 'YAPE', comprobante_tipo: 'BOLETA', comprobante_doc: null,
           canal: 'MOZO', modalidad: 'MESA', ...extra,
         });
 
@@ -995,7 +1033,7 @@ describe('Envío a Caja: nota de venta, boleta/factura y efectivo recibido', () 
     prisma = {
       pedido: {
         findUnique: jest.fn().mockResolvedValue({
-          id: 50n, codigo: 'PED-50', total: 35, pago_estado: 'PENDIENTE',
+          id: 50n, codigo: 'PED-50', party_id: 101n, estado: 'COLA', total: 35, pago_estado: 'PENDIENTE',
           comprobante_tipo: 'BOLETA', comprobante_doc: null, comprobante_razon: null,
         }),
         update: jest.fn().mockResolvedValue({}),
@@ -1049,7 +1087,7 @@ describe('Envío a Caja: nota de venta, boleta/factura y efectivo recibido', () 
 
   it('pedido sin boleta ni factura y sin elegir: 400 COMPROBANTE_OBLIGATORIO', async () => {
     prisma.pedido.findUnique.mockResolvedValue({
-      id: 50n, codigo: 'PED-50', total: 35, pago_estado: 'PENDIENTE',
+      id: 50n, codigo: 'PED-50', party_id: 101n, estado: 'COLA', total: 35, pago_estado: 'PENDIENTE',
       comprobante_tipo: 'NOTA_VENTA', comprobante_doc: null, comprobante_razon: null,
     });
     await expect(svc.enviarACaja('50', 'EFECTIVO', mozo)).rejects.toMatchObject({ response: { codigo: 'COMPROBANTE_OBLIGATORIO' } });

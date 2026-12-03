@@ -265,7 +265,7 @@ export class VouchersService {
       const existentePorHash = await this.prisma.voucherPago.findFirst({
         where: {
           hash_imagen: hashImagen,
-          ...(pedidoIdBigInt ? { pedido_id: { not: pedidoIdBigInt } } : {}),
+          ...(pedidoIdBigInt ? { OR: [{ pedido_id: null }, { pedido_id: { not: pedidoIdBigInt } }] } : {}),
         },
       });
       if (existentePorHash) hashDuplicado = true;
@@ -276,7 +276,7 @@ export class VouchersService {
       const existentePorOp = await this.prisma.voucherPago.findFirst({
         where: {
           operacion: opLimpia,
-          ...(pedidoIdBigInt ? { pedido_id: { not: pedidoIdBigInt } } : {}),
+          ...(pedidoIdBigInt ? { OR: [{ pedido_id: null }, { pedido_id: { not: pedidoIdBigInt } }] } : {}),
         },
       });
       if (existentePorOp) operacionDuplicada = true;
@@ -442,7 +442,7 @@ export class VouchersService {
         const existente = await this.prisma.voucherPago.findFirst({
           where: {
             hash_imagen: hashImagen,
-            ...(pedidoIdBigInt ? { pedido_id: { not: pedidoIdBigInt } } : {}),
+            ...(pedidoIdBigInt ? { OR: [{ pedido_id: null }, { pedido_id: { not: pedidoIdBigInt } }] } : {}),
           },
         });
         if (existente) hashDuplicado = true;
@@ -453,7 +453,7 @@ export class VouchersService {
         const existenteOp = await this.prisma.voucherPago.findFirst({
           where: {
             operacion: opLimpia,
-            ...(pedidoIdBigInt ? { pedido_id: { not: pedidoIdBigInt } } : {}),
+            ...(pedidoIdBigInt ? { OR: [{ pedido_id: null }, { pedido_id: { not: pedidoIdBigInt } }] } : {}),
           },
         });
         if (existenteOp) operacionDuplicada = true;
@@ -716,6 +716,8 @@ export class VouchersService {
         total: true,
         monto_credito: true, adelanto_total: true,
         propina: true,
+        party_id: true,
+        estado: true,
         pago_estado: true,
         canal: true,
         modalidad: true,
@@ -739,18 +741,26 @@ export class VouchersService {
     if (pedido.pago_estado === 'PAGADO') {
       throw new ConflictException({ codigo: 'PEDIDO_YA_PAGADO', mensaje: 'El pedido ya está cobrado' });
     }
+    // Igual que guardarPlanMozo: el mozo solo envía sus pedidos; y no se envía a Caja un pedido anulado o que espera pago en línea
+    if (esSoloMozo(usuario) && (pedido.party_id == null || BigInt(pedido.party_id) !== BigInt(usuario.partyId))) {
+      throw new ForbiddenException({ codigo: 'PEDIDO_AJENO', mensaje: 'Solo puedes enviar a Caja tus pedidos' });
+    }
+    if (pedido.estado === 'ANULADO') {
+      throw new ConflictException({ codigo: 'PEDIDO_ANULADO', mensaje: 'El pedido está anulado' });
+    }
+    if (pedido.estado === 'POR_PAGAR' || pedido.pago_estado === 'PENDIENTE_ONLINE') {
+      throw new ConflictException({ codigo: 'PEDIDO_ESPERA_PAGO_ONLINE', mensaje: 'El pedido espera el pago en línea del cliente' });
+    }
 
-    // Promo por medio de pago: con otro medio el descuento se quita y el total sube (el mozo debe haberlo visto)
-    await this.aplicarPromoPorMedio(
-      pedido,
-      conPlan ? (plan as Array<{ medio?: unknown }>).map((f) => String(f?.medio ?? '')) : [medioNormalizado],
-      opciones.confirmaSinDescuento === true,
-      usuario,
-      ip,
-    );
+    // Promo por medio de pago: con otro medio el descuento se quita y el total sube (el mozo debe haberlo visto).
+    // Aquí solo se EVALÚA: la quita se escribe al final, después de pasar todas las validaciones.
+    const mediosPromo = conPlan ? (plan as Array<{ medio?: unknown }>).map((f) => String(f?.medio ?? '')) : [medioNormalizado];
+    const quitaPromo = await this.evaluarPromoPorMedio(pedido, mediosPromo, opciones.confirmaSinDescuento === true);
+    // El pedido tal como quedará tras la quita (total nuevo), para validar plan, efectivo y comprobante sin haber escrito aún
+    const pedidoFinal = quitaPromo ? { ...pedido, total: quitaPromo.totalNuevo } : pedido;
 
     // Pago dividido: el plan debe sumar el total del pedido (lo valida PagoPlanService)
-    const planValidado = conPlan ? this.pagoPlan.validar(plan as PlanPagoItem[], totalCobrable(pedido)) : null;
+    const planValidado = conPlan ? this.pagoPlan.validar(plan as PlanPagoItem[], totalCobrable(pedidoFinal)) : null;
     // «Apagado es apagado» en el mozo: el medio (o todos los del pago dividido) debe estar encendido en MOZO
     await exigirMediosActivos(this.prisma, planValidado ? planValidado.map((f) => f.medio) : [medioNormalizado], 'MOZO', id);
     const desglose = planValidado
@@ -762,10 +772,10 @@ export class VouchersService {
     const montoEfectivo = planValidado
       ? planValidado.filter((f) => f.medio === 'EFECTIVO').reduce((acc, f) => acc + f.monto, 0)
       : medioNormalizado === 'EFECTIVO'
-        ? totalCobrable(pedido)
+        ? totalCobrable(pedidoFinal)
         : 0;
     const recibido = this.recibidoEfectivo(opciones.recibido, montoEfectivo);
-    const comprobante = this.comprobanteDelEnvio(pedido, opciones.comprobante);
+    const comprobante = this.comprobanteDelEnvio(pedidoFinal, opciones.comprobante);
     // Una nota de venta emitida antes del cambio de regla (cobro del mozo) bloquea el cambio hasta que Caja la rechace
     const notaVigente = await this.prisma.comprobante.findFirst({
       where: { pedido_id: id, tipo: 'NOTA_VENTA', anulado_en: null },
@@ -802,6 +812,9 @@ export class VouchersService {
     // La foto es opcional en todos los canales y medios: sin ella el envío igual sale a Caja («Pagado sin captura»)
     // y la captura se puede subir después. La casilla solo deja el registro de quién lo confirmó.
     const sinCaptura = sinFoto.length > 0;
+
+    // Todo validado: recién ahora se quita el descuento de la promo por medio (transacción propia)
+    if (quitaPromo) await this.aplicarQuitaPromo(pedido, quitaPromo, mediosPromo, usuario, ip);
 
     const aviso = sinCaptura
       ? {
@@ -1172,9 +1185,18 @@ export class VouchersService {
     usuario: UsuarioAutenticado,
     ip?: string,
   ): Promise<void> {
+    const quita = await this.evaluarPromoPorMedio(pedido, medios, confirma);
+    if (quita) await this.aplicarQuitaPromo(pedido, quita, medios, usuario, ip);
+  }
+
+  /** Solo lee: devuelve la quita (o null) y lanza 409 si el mozo aún no la confirmó. No escribe nada. */
+  private async evaluarPromoPorMedio(pedido: Parameters<VouchersService['aplicarPromoPorMedio']>[0], medios: string[], confirma: boolean): Promise<QuitaPromoMedio | null> {
     const quita = await evaluarQuitaPromoMedio(this.prisma, pedido, medios);
-    if (!quita) return;
-    if (!confirma) throw errorPromoSeQuita(quita);
+    if (quita && !confirma) throw errorPromoSeQuita(quita);
+    return quita;
+  }
+
+  private async aplicarQuitaPromo(pedido: Parameters<VouchersService['aplicarPromoPorMedio']>[0], quita: QuitaPromoMedio, medios: string[], usuario: UsuarioAutenticado, ip?: string): Promise<void> {
     Object.assign(pedido, await this.prisma.$transaction((tx) => aplicarQuitaPromoMedio(tx, pedido, quita)));
     await this.auditoria.registrar({
       categoria: 'CAMBIO',

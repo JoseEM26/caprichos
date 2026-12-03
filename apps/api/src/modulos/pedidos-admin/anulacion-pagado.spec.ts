@@ -119,6 +119,26 @@ describe('Anular un pedido pagado: qué pasa con el dinero', () => {
     await expect(service.resolver(pedidoBase(), { destinoDinero: 'DEVOLVER', devolucionMonto: 10 } as any, 'motivo largo', admin)).rejects.toMatchObject({ response: { codigo: 'MEDIO_DEVOLUCION_REQUERIDO' } });
   });
 
+  it('el tope de la devolución sale del cobro vigente, no del total del pedido (más su propina)', async () => {
+    const { service } = montar({ cobro: cobroEfectivo('ABIERTA', 30) });
+    await expect(service.resolver(pedidoBase(), { destinoDinero: 'DEVOLVER', devolucionMedio: 'EFECTIVO', devolucionMonto: 35 } as any, 'Cliente no recibió', admin)).rejects.toMatchObject({
+      response: { codigo: 'MONTO_DEVOLUCION_INVALIDO' },
+    });
+    const conPropina = { id: 5n, caja: { estado: 'ABIERTA' }, pagos: [{ medio: 'EFECTIVO', monto: new Prisma.Decimal(30), propina: new Prisma.Decimal(3) }] };
+    const m = montar({ cobro: conPropina });
+    await expect(m.service.resolver(pedidoBase(), { destinoDinero: 'DEVOLVER', devolucionMedio: 'EFECTIVO', devolucionMonto: 33 } as any, 'Cliente no recibió', admin)).resolves.toBe('DEVUELTO');
+  });
+
+  it('caja cerrada, ADMIN devuelve por Yape: no hay ajuste ni egreso de efectivo; por efectivo, sale todo lo devuelto', async () => {
+    const y = montar({ cobro: cobroEfectivo('CERRADA') });
+    await y.service.resolver(pedidoBase(), { destinoDinero: 'DEVOLVER', devolucionMedio: 'YAPE', devolucionMonto: 40, devolucionCodigo: 'OP1' } as any, 'Cliente no recibió', admin);
+    expect(y.egreso).not.toHaveBeenCalled();
+    expect(y.cobros.anularCobroCajaCerrada).toHaveBeenCalledWith(5n, expect.anything(), admin, undefined, true);
+    const e = montar({ cobro: cobroEfectivo('CERRADA') });
+    await e.service.resolver(pedidoBase(), { destinoDinero: 'DEVOLVER', devolucionMedio: 'EFECTIVO', devolucionMonto: 35 } as any, 'Cliente no recibió', admin);
+    expect(e.egreso).toHaveBeenCalledWith(expect.anything(), 35, expect.any(String));
+  });
+
   it('cobro de caja cerrada: solo el ADMIN (por anularCobroCajaCerrada); Caja recibe 409 y no se registra nada', async () => {
     const { service, prisma, cobros } = montar({ cobro: cobroEfectivo('CERRADA') });
     await expect(service.resolver(pedidoBase(), { destinoDinero: 'DEVOLVER', devolucionMedio: 'EFECTIVO', devolucionMonto: 40 } as any, 'Cliente no recibió', cajero)).rejects.toBeInstanceOf(ConflictException);

@@ -26,6 +26,8 @@ function montar(opts: { cobro?: any } = {}) {
   const prisma: any = {
     cobro: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(opts.cobro ?? null) },
     caja: { findUnique: jest.fn().mockResolvedValue({ estado: 'ABIERTA' }) },
+    $queryRaw: jest.fn().mockResolvedValue([]),
+    $transaction: jest.fn(async (fn: any) => fn(prisma)),
     notificacion: { create: jest.fn(async (a: any) => notificaciones.push(a.data)) },
     pagoOnlineIntento: {
       findFirst: jest.fn(async () => (['APROBADO', 'DEVUELTO'].includes(intento.estado) ? intento : null)),
@@ -48,7 +50,6 @@ function montar(opts: { cobro?: any } = {}) {
       }),
       update: jest.fn(async ({ data }: any) => Object.assign(filas[0], data)),
     },
-    $transaction: jest.fn(async (fn: any) => fn(prisma)),
   };
   const pasarela: any = { devolver: jest.fn().mockResolvedValue({ devolucionId: 'ref_abcdef123456' }), consultarCargo: jest.fn().mockResolvedValue(null) };
   const nucleo = new DevolucionCulqiService(prisma, pasarela);

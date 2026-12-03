@@ -133,3 +133,15 @@ export async function areasPermitidasDeUsuario(
   const areas = (cuenta?.areasCocina ?? []).map((a) => a.area_id);
   return areas.length > 0 ? [...new Set(areas)] : null;
 }
+
+/**
+ * Personal de reparto restringido: tiene REPARTIDOR o APOYO_DELIVERY (principal o extra) y ningún rol de alcance amplio.
+ * Solo ve y opera sus pedidos; un ADMIN/CAJERO/SUPERVISOR combinado manda sobre la restricción.
+ */
+export function esSoloReparto(usuario: { rol: string; roles?: string[] } | undefined): boolean {
+  const roles = rolesDelUsuario(usuario);
+  return (
+    roles.some((r) => r === 'REPARTIDOR' || r === 'APOYO_DELIVERY') &&
+    !roles.some((r) => (ROLES_ALCANCE_AMPLIO as readonly string[]).includes(r))
+  );
+}

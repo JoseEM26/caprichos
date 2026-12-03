@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../comun/prisma/prisma.service';
+import { SIN_ABANDONADOS_EN_LINEA } from '../../../comun/pago-online-pendiente';
 import { HORAS_TURNO, TURNOS, enTurno, horaLima, resolverFiltros, type FiltrosAnalisis } from '../comun/filtros';
 
 /** Tope de pedidos leídos por consulta (si se pasa, se avisa y se leen los más recientes). */
@@ -238,6 +239,9 @@ export class VentasService {
       where: {
         creado_en: { gte: rango.inicio, lt: rango.fin },
         estado: { notIn: ['ANULADO', 'RECHAZADO'] },
+        // Mismo criterio que el Cierre: sin pagos en línea sin pagar ni consumo del personal
+        es_personal: false,
+        ...SIN_ABANDONADOS_EN_LINEA,
         ...(rango.modalidad ? { modalidad: rango.modalidad } : {}),
         ...(rango.canal ? { canal: rango.canal } : {}),
       },

@@ -5,7 +5,7 @@
  */
 export function totalPedido(p: { subtotal: unknown; descuento?: unknown; envio?: unknown; puntosCanjeados?: unknown }): number {
   const n = (v: unknown) => Number(v ?? 0) || 0;
-  return Number(Math.max(0, n(p.subtotal) - n(p.descuento) - n(p.puntosCanjeados) + n(p.envio)).toFixed(2));
+  return Number((Math.max(0, n(p.subtotal) - n(p.descuento) - n(p.puntosCanjeados)) + n(p.envio)).toFixed(2));
 }
 
 /** Descuento total para el comprobante electrónico: descuentos + puntos canjeados (el total del pedido ya es neto). */

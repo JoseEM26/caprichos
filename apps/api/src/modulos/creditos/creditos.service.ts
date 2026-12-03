@@ -8,7 +8,7 @@ import {
 import { PrismaService } from '../../comun/prisma/prisma.service';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { UsuarioAutenticado } from '../acceso/acceso.tipos';
-import { cobroVigente } from '../caja/caja.calculo';
+import { bloquearCaja, cobroVigente, MEDIOS_COBRO } from '../caja/caja.calculo';
 import { FiltrarCreditosDto } from './dto/filtrar-creditos.dto';
 import { StockService } from '../stock/stock.service';
 import { ImpresionService } from '../impresion/impresion.service';
@@ -597,6 +597,7 @@ export class CreditosService {
     }
     const medio = String(dto.medio ?? '').trim().toUpperCase();
     if (!medio) throw new BadRequestException({ codigo: 'MEDIO_REQUERIDO', mensaje: 'Elige con qué paga el trabajador' });
+    if (!MEDIOS_COBRO.includes(medio)) throw new BadRequestException({ codigo: 'MEDIO_NO_VALIDO', mensaje: 'Medio de pago no válido' });
     const consumos = await this.prisma.consumoPersonal.findMany({ where: { id: { in: ids } }, include: { pedido: true } });
     if (consumos.length !== ids.length) {
       throw new NotFoundException({ codigo: 'CONSUMO_NO_ENCONTRADO', mensaje: 'Alguno de los consumos no existe' });
@@ -617,20 +618,26 @@ export class CreditosService {
 
     const movimientoId = await this.prisma.$transaction(async (tx) => {
       let movId: bigint | null = null;
-      if (medio === 'EFECTIVO' && total > 0) {
-        const caja = await tx.caja.findFirst({ where: { estado: 'ABIERTA' } });
-        if (!caja) {
+      if (total > 0) {
+        const abierta = await tx.caja.findFirst({ where: { estado: 'ABIERTA' } });
+        // Con la caja bloqueada: un cierre simultáneo no deja el ingreso en una caja ya cerrada
+        const caja = abierta ? await bloquearCaja(tx, abierta.id) : null;
+        const lista = caja?.estado === 'ABIERTA' ? caja : null;
+        if (medio === 'EFECTIVO' && !lista) {
           throw new ConflictException({ codigo: 'CAJA_CERRADA', mensaje: 'Abre la caja para recibir el pago en efectivo' });
         }
-        const mov = await tx.movimientoCaja.create({
-          data: {
-            caja_id: caja.id,
-            tipo: 'INGRESO',
-            monto: total,
-            motivo: `Pago de crédito del personal · ${nombre} · ${codigos.join(', ')}`.slice(0, 250),
-          },
-        });
-        movId = mov.id;
+        if (lista) {
+          // Efectivo: ingreso que suma al esperado. Digital: INFORMATIVO (deja rastro en el cierre sin mover el efectivo)
+          const mov = await tx.movimientoCaja.create({
+            data: {
+              caja_id: lista.id,
+              tipo: medio === 'EFECTIVO' ? 'INGRESO' : 'INFORMATIVO',
+              monto: total,
+              motivo: `${medio === 'EFECTIVO' ? '' : `Informativo: ${medio} · `}Pago de crédito del personal · ${nombre} · ${codigos.join(', ')}`.slice(0, 250),
+            },
+          });
+          movId = mov.id;
+        }
       }
       const r = await tx.consumoPersonal.updateMany({
         where: { id: { in: ids }, pagado_en: null },
@@ -697,10 +704,10 @@ export class CreditosService {
           mensaje: 'Ese consumo lo cobró una planilla pagada; para devolverlo a pendiente reabre ese período en Asistencia › Planilla',
         });
       }
-      if (c.movimiento_caja_id != null) {
+      if (c.movimiento_caja_id != null || c.pago_modo === 'CAJA') {
         throw new ConflictException({
           codigo: 'COBRO_EN_CAJA',
-          mensaje: 'Ese cobro entró a la caja en efectivo; no se desmarca desde aquí (corrígelo con un movimiento de caja)',
+          mensaje: 'Ese cobro se pagó en Caja (efectivo o digital); no se desmarca desde aquí (corrígelo con un movimiento de caja)',
         });
       }
       await this.prisma.consumoPersonal.update({

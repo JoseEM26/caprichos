@@ -234,6 +234,28 @@ describe('EditarPedidoService.editar', () => {
     expect(tx.comandaArea.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ estado: 'EN_COCINA' }) }));
   });
 
+  it('conserva el descuento del personal: se recalcula con las líneas nuevas y queda en el detalle', async () => {
+    const { servicio, tx } = montar(
+      pedidoBase({ descuento: 5, total: 15, descuento_detalle: [{ tipo: 'PERSONAL', nombre: 'Descuento del personal 25%', descuentoTipo: 'PORCENTAJE', descuentoValor: 25, montoDescontado: 5 }] }),
+      { nuevas: [lineaNueva()], subtotalNuevo: 10 },
+    );
+    const r = await servicio.editar('100', { version: 3, lineas: [{ lineaId: '1', productoId: '5', cantidad: 2 } as any, { productoId: '6', cantidad: 1 } as any] }, usuario);
+    const datos = tx.pedido.update.mock.calls[0][0].data;
+    expect(Number(datos.descuento)).toBe(7.5);
+    expect(r.total).toBe(22.5);
+    expect(datos.descuento_detalle).toEqual([expect.objectContaining({ tipo: 'PERSONAL', montoDescontado: 7.5 })]);
+  });
+
+  it('409 ADELANTO_MAYOR_AL_TOTAL si el nuevo total no supera el adelanto ya cobrado', async () => {
+    const { servicio, tx } = montar(
+      pedidoBase({ lineas: [fila(), fila({ id: BigInt(2), producto_id: BigInt(7), nombre: 'Pan', cantidad: 1, subtotal: 5, precio_unit: 5 })], subtotal: 25, total: 25, adelanto_total: 20 }),
+    );
+    await expect(
+      servicio.editar('100', { version: 3, lineas: [{ lineaId: '1', productoId: '5', cantidad: 2 } as any] }, usuario),
+    ).rejects.toMatchObject({ response: { codigo: 'ADELANTO_MAYOR_AL_TOTAL' } });
+    expect(tx.pedido.update).not.toHaveBeenCalled();
+  });
+
   it('ajusta el plan de pago al nuevo total', async () => {
     const { servicio, tx } = montar(
       pedidoBase({ planPago: [{ medio: 'YAPE', monto: 10 }, { medio: 'EFECTIVO', monto: 10 }], paga_con: 10 }),

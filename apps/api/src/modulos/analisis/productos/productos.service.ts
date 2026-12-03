@@ -46,6 +46,8 @@ export interface DatosProductos {
   anterior: Array<{ producto_id: bigint; unidades: bigint | number }>;
   dias: FilaDia[];
   opciones: FilaOpcion[];
+  /** Líneas de cuenta sin producto del catálogo (combos de oferta y cargo libre): Ventas sí las cuenta. */
+  otros?: { unidades: bigint | number | null; venta: unknown };
 }
 
 /** Arma toda la respuesta a partir de los agregados. Con `esAdmin` false ningún monto ni margen sale (solo conteos). */
@@ -167,6 +169,7 @@ export function armarProductos(d: DatosProductos, esAdmin: boolean) {
       sinVentas: filas.filter((f) => f.unidades === 0).length,
       unidades: totalU,
       monto: $(totalC),
+      otros: { unidades: num(d.otros?.unidades), monto: $(centimos(d.otros?.venta)) },
       categorias: [...new Set(filas.map((f) => f.categoria))].sort((a, b) => a.localeCompare(b, 'es')),
       filas,
     },
@@ -187,7 +190,7 @@ export class ProductosAnalisisService {
 
   /** Condiciones de pedido comunes (mismas de Ventas): sin anulados ni rechazados, más modalidad, canal y turno. */
   private condiciones(r: RangoAnalisis, inicio: Date, fin: Date) {
-    const c = [Prisma.sql`p.creado_en >= ${inicio} AND p.creado_en < ${fin}`, Prisma.sql`p.estado NOT IN ('ANULADO', 'RECHAZADO')`];
+    const c = [Prisma.sql`p.creado_en >= ${inicio} AND p.creado_en < ${fin}`, Prisma.sql`p.estado NOT IN ('ANULADO', 'RECHAZADO') AND p.estado <> 'POR_PAGAR' AND p.es_personal = false`];
     if (r.modalidad) c.push(Prisma.sql`p.modalidad = ${r.modalidad}`);
     if (r.canal) c.push(Prisma.sql`p.canal = ${r.canal}`);
     if (r.turno) {
@@ -204,7 +207,7 @@ export class ProductosAnalisisService {
     // línea de cuenta: sin partes de combo, sin cortesías, producto del catálogo (igual que Ventas)
     const L = Prisma.sql`l.linea_combo_id IS NULL AND l.es_cortesia = false AND l.producto_id IS NOT NULL`;
     const venta = Prisma.sql`COALESCE(l.subtotal, l.precio_unit * l.cantidad)`;
-    const [catalogo, lineas, pedidosPorProducto, anterior, dias, opciones] = await Promise.all([
+    const [catalogo, lineas, pedidosPorProducto, anterior, dias, opciones, otros] = await Promise.all([
       this.prisma.producto.findMany({
         select: {
           id: true,
@@ -223,8 +226,10 @@ export class ProductosAnalisisService {
       this.prisma.$queryRaw(Prisma.sql`SELECT l.producto_id, SUM(l.cantidad) AS unidades FROM pedido p JOIN pedido_linea l ON l.pedido_id = p.id WHERE ${wAnt} AND ${L} GROUP BY l.producto_id`),
       this.prisma.$queryRaw(Prisma.sql`SELECT to_char((p.creado_en AT TIME ZONE 'UTC') - INTERVAL '5 hours', 'YYYY-MM-DD') AS fecha, COUNT(*) AS pedidos, SUM(p.total) AS monto FROM pedido p WHERE ${w} GROUP BY 1 ORDER BY 1`),
       this.prisma.$queryRaw(Prisma.sql`SELECT l.producto_id, o.grupo_nombre AS grupo, o.opcion_nombre AS opcion, SUM(l.cantidad) AS veces FROM pedido p JOIN pedido_linea l ON l.pedido_id = p.id JOIN pedido_linea_opcion o ON o.pedido_linea_id = l.id WHERE ${w} AND ${L} GROUP BY l.producto_id, o.grupo_nombre, o.opcion_nombre`),
+      // Combos de oferta y cargos libres (sin producto): fila aparte para que el total cuadre con Ventas
+      this.prisma.$queryRaw(Prisma.sql`SELECT SUM(l.cantidad) AS unidades, SUM(${venta}) AS venta FROM pedido p JOIN pedido_linea l ON l.pedido_id = p.id WHERE ${w} AND l.linea_combo_id IS NULL AND l.es_cortesia = false AND l.producto_id IS NULL`),
     ]);
-    const datos = armarProductos({ catalogo, lineas, pedidosPorProducto, anterior, dias, opciones } as unknown as DatosProductos, esAdmin);
+    const datos = armarProductos({ catalogo, lineas, pedidosPorProducto, anterior, dias, opciones, otros: (otros as any[])?.[0] } as unknown as DatosProductos, esAdmin);
     return {
       generadoEn: ahora.toISOString(),
       rango: { desde: r.desde, hasta: r.hasta, dias: r.dias },

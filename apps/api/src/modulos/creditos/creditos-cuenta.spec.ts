@@ -26,7 +26,8 @@ describe('Cuenta semanal y mensual del personal (hora de Lima)', () => {
 
   beforeEach(() => {
     tx = {
-      caja: { findFirst: jest.fn().mockResolvedValue({ id: 3n }) },
+      $queryRaw: jest.fn(),
+      caja: { findFirst: jest.fn().mockResolvedValue({ id: 3n }), findUnique: jest.fn().mockResolvedValue({ id: 3n, estado: 'ABIERTA' }) },
       movimientoCaja: { create: jest.fn().mockResolvedValue({ id: 77n }) },
       consumoPersonal: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
     };
@@ -87,11 +88,24 @@ describe('Cuenta semanal y mensual del personal (hora de Lima)', () => {
     expect(impresion.reimprimirEtiqueta).toHaveBeenCalledTimes(2);
   });
 
-  it('saldar con medio digital no mueve el efectivo de la caja', async () => {
+  it('saldar con medio digital no suma efectivo: deja un movimiento INFORMATIVO en la caja', async () => {
     prisma.consumoPersonal.findMany.mockResolvedValue([consumo(1, '2026-12-02', 10)]);
     tx.consumoPersonal.updateMany.mockResolvedValue({ count: 1 });
     await service.saldar({ consumoIds: ['1'], medio: 'YAPE' }, admin);
-    expect(tx.movimientoCaja.create).not.toHaveBeenCalled();
+    expect(tx.movimientoCaja.create.mock.calls[0][0].data).toMatchObject({ tipo: 'INFORMATIVO', monto: 10 });
+  });
+
+  it('saldar con un medio fuera de la lista: 400 y no toca nada', async () => {
+    prisma.consumoPersonal.findMany.mockResolvedValue([consumo(1, '2026-12-02', 10)]);
+    await expect(service.saldar({ consumoIds: ['1'], medio: 'BITCOIN' }, admin)).rejects.toMatchObject({ response: { codigo: 'MEDIO_NO_VALIDO' } });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('saldar en efectivo bloquea la caja antes del ingreso', async () => {
+    prisma.consumoPersonal.findMany.mockResolvedValue([consumo(1, '2026-12-02', 10)]);
+    tx.consumoPersonal.updateMany.mockResolvedValue({ count: 1 });
+    await service.saldar({ consumoIds: ['1'], medio: 'EFECTIVO' }, admin);
+    expect(tx.$queryRaw).toHaveBeenCalled();
   });
 
   it('saldar un consumo ya pagado responde 409 y no toca nada (sin doble cobro)', async () => {

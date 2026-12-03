@@ -75,6 +75,11 @@ describe('Créditos: check «Cobrado», marcar a mano y quién cobró', () => {
     expect(prisma.consumoPersonal.update).not.toHaveBeenCalled();
   });
 
+  it('desmarcar un consumo pagado en Caja con medio digital (sin movimiento): 409 COBRO_EN_CAJA', async () => {
+    prisma.consumoPersonal.findUnique.mockResolvedValue(consumo(3, { pagado_en: new Date(), pago_modo: 'CAJA', pago_medio: 'YAPE' }));
+    await expect(service.marcarCobrado({ consumoId: 3, cobrado: false }, admin)).rejects.toMatchObject({ response: { codigo: 'COBRO_EN_CAJA' } });
+  });
+
   it('saldar, planilla y marcar-cobrado son solo de quien tiene creditos/saldar (ADMIN); ver sigue en creditos/ver', () => {
     const permiso = (m: string) => Reflect.getMetadata(CLAVE_PERMISO, (CreditosController.prototype as any)[m]);
     for (const m of ['saldar', 'planilla', 'marcarCobrado']) expect(permiso(m)).toEqual({ modulo: 'creditos', accion: 'saldar' });

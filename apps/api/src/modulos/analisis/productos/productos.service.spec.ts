@@ -110,6 +110,12 @@ function datos(extra: Partial<DatosProductos> = {}): DatosProductos {
 }
 
 describe('armarProductos', () => {
+  it('expone los combos y cargos libres como fila aparte para que cuadre con Ventas', () => {
+    const r = armarProductos(datos({ otros: { unidades: 2n, venta: '35.50' } }), true).productos;
+    expect(r.otros).toEqual({ unidades: 2, monto: 35.5 });
+    expect(armarProductos(datos(), true).productos.otros).toEqual({ unidades: 0, monto: 0 });
+  });
+
   it('lista TODO el catálogo (con 0 ventas), porcentaje, tendencia y marcas', () => {
     const r = armarProductos(datos(), true).productos;
     expect(r.total).toBe(5);
@@ -205,7 +211,9 @@ describe('ProductosAnalisisService', () => {
     expect(r.productos.total).toBe(5);
     expect(r.productos.sinVentas).toBe(5);
     expect(r.margen!.ponderado.margen).toBeNull();
-    expect(sqls).toHaveLength(5);
+    expect(sqls).toHaveLength(6);
+    expect(sqls[0]).toContain('p.es_personal = false');
+    expect(sqls[5]).toContain('l.producto_id IS NULL'); // combos y cargo libre: fila aparte
     expect(sqls[0]).toContain("NOT IN ('ANULADO', 'RECHAZADO')");
     expect(sqls[0]).toContain('l.es_cortesia = false');
     expect(sqls[0]).toContain('l.linea_combo_id IS NULL');

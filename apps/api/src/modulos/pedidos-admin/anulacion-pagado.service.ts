@@ -75,7 +75,16 @@ export class AnulacionPagadoService {
     if (!MEDIOS.includes(medio)) {
       throw new BadRequestException({ codigo: 'MEDIO_DEVOLUCION_REQUERIDO', mensaje: 'Elige el medio con el que se devuelve el dinero' });
     }
-    const pagadoC = aCentimos(pedido.total);
+    const cobro = await this.prisma.cobro.findFirst({
+      where: { pedido_id: pedido.id, anulado_en: null },
+      include: { caja: { select: { estado: true } }, pagos: true },
+    });
+    // Tope = lo realmente cobrado en el cobro vigente (monto + propina); con crédito del personal solo entró el envío; sin cobro, el total del pedido
+    const pagadoC = cobro
+      ? cobro.credito_personal
+        ? aCentimos(pedido.envio ?? 0)
+        : cobro.pagos.reduce((t, x) => t + aCentimos(x.monto) + aCentimos(x.propina), 0)
+      : aCentimos(pedido.total);
     const devueltoC = aCentimos(dto.devolucionMonto ?? 0);
     if (devueltoC <= 0 || devueltoC > pagadoC) {
       throw new BadRequestException({
@@ -88,10 +97,6 @@ export class AnulacionPagadoService {
       throw new BadRequestException({ codigo: 'CODIGO_OPERACION_REQUERIDO', mensaje: 'Escribe el código de operación de la devolución' });
     }
 
-    const cobro = await this.prisma.cobro.findFirst({
-      where: { pedido_id: pedido.id, anulado_en: null },
-      include: { caja: { select: { estado: true } }, pagos: true },
-    });
     const cajaCerrada = !!cobro && cobro.caja.estado !== 'ABIERTA';
     if (cajaCerrada && !tieneRol(usuario, 'ADMIN')) {
       throw new ConflictException({
@@ -111,7 +116,8 @@ export class AnulacionPagadoService {
     const efectivoCobroC = (cobro?.pagos ?? [])
       .filter((p) => (p.medio || '').trim().toUpperCase() === 'EFECTIVO')
       .reduce((t, p) => t + aCentimos(p.monto) + aCentimos(p.propina), 0);
-    const egresoC = medio === 'EFECTIVO' ? Math.max(0, devueltoC - efectivoCobroC) : 0;
+    // Caja cerrada: el efectivo de ese cobro ya no está en el arqueo de hoy, así que todo lo que se entrega sale de hoy
+    const egresoC = medio === 'EFECTIVO' ? Math.max(0, devueltoC - (cajaCerrada ? 0 : efectivoCobroC)) : 0;
     if (egresoC > 0 || cajaCerrada) await this.exigirCajaHoyAbierta();
 
     // 1) Devolución y egreso en una transacción; 2) anular el cobro; si 2 falla se deshace 1 (no queda devolución sin cobro anulado)
@@ -148,7 +154,7 @@ export class AnulacionPagadoService {
       try {
         const dtoCobro = { motivo: `Pedido anulado: ${motivo}` };
         const r: any = cajaCerrada
-          ? await this.cobros.anularCobroCajaCerrada(cobro.id, dtoCobro, usuario, ip)
+          ? await this.cobros.anularCobroCajaCerrada(cobro.id, dtoCobro, usuario, ip, true)
           : await this.cobros.anularCobro(cobro.id, dtoCobro, usuario, ip);
         bajaEstado = r?.comprobante_baja?.estado ?? null;
       } catch (e) {

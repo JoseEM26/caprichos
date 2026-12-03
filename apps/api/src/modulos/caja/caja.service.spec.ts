@@ -341,6 +341,29 @@ describe('CajaService', () => {
       ]);
     });
 
+    it('el resumen del ADMIN suma la propina y resta devoluciones digitales y de Culqi, como el Cierre', async () => {
+      prismaMock.caja.findUnique.mockResolvedValue({
+        id: 1n, fecha: new Date('2026-10-21T00:00:00.000Z'), apertura: new Prisma.Decimal(0), estado: 'ABIERTA',
+        abierta_por: 2n, cerrada_por: null, cerrada_en: null, cobros: [], movimientos: [],
+      });
+      prismaMock.cobro.findMany.mockResolvedValue([
+        { id: 1n, pedido_id: 1n, anulado_en: null, pagos: [
+          { medio: 'EFECTIVO', monto: new Prisma.Decimal(100), propina: new Prisma.Decimal(5) },
+          { medio: 'YAPE', monto: new Prisma.Decimal(50), propina: new Prisma.Decimal(2) },
+          { medio: 'YAPE', origen: 'CULQI', monto: new Prisma.Decimal(40), propina: new Prisma.Decimal(0) },
+        ] },
+      ]);
+      prismaMock.devolucionPedido = { findMany: jest.fn().mockResolvedValue([{ pedido_id: 9n, medio: 'YAPE', monto_devuelto: new Prisma.Decimal(10), creado_en: new Date('2026-10-21T15:00:00Z') }]) };
+      prismaMock.pagoOnlineIntento = { findMany: jest.fn().mockResolvedValue([{ medio: 'YAPE', devoluciones: [{ medio: 'CULQI', monto_centimos: 1500, en: '2026-10-21T16:00:00Z' }] }]) };
+
+      const res = await service.obtenerCajaActual({ rol: 'ADMIN' });
+
+      expect(res.totalesPorMedio!.EFECTIVO).toBe(105);
+      expect(res.resumen!.cobrosEfectivo).toBe(105);
+      expect(res.totalesPorMedio!.YAPE).toBe(42); // 52 - 10 devuelto
+      expect(res.totalesPorMedio!.YAPE_CULQI).toBe(25); // 40 - 15 devuelto por Culqi
+    });
+
     it('al cajero solo le muestra si la caja está abierta, sin totales ni efectivo esperado (DT-61)', async () => {
       prismaMock.caja.findUnique.mockResolvedValue({
         id: 1n,
@@ -411,6 +434,16 @@ describe('CajaService', () => {
           status: HttpStatus.CONFLICT,
         }),
       );
+    });
+
+    it('no anula un movimiento de sistema (devolución, anulación de cobro, pago de crédito)', async () => {
+      for (const motivo of ['Devolución CP-7', 'Anulación de cobro de caja cerrada (pedido CP-1)', 'Pago de crédito del personal · Ana · CP-3']) {
+        prismaMock.movimientoCaja.findUnique.mockResolvedValue({ id: 5n, caja_id: 1n, anulado_en: null, motivo });
+        await expect(service.anularMovimiento(5, { motivo: 'Error en monto' } as any, cajeroUsuario)).rejects.toMatchObject({
+          response: { codigo: 'MOVIMIENTO_DE_SISTEMA' },
+        });
+      }
+      expect(prismaMock.movimientoCaja.update).not.toHaveBeenCalled();
     });
 
     it('debe anular un movimiento con motivo sin borrarlo', async () => {

@@ -70,15 +70,17 @@ export class PagosAnalisisService {
 
   async resumen(filtros: FiltrosAnalisis, esAdmin: boolean, ahora: Date = new Date()) {
     const rango = resolverFiltros(filtros, ahora);
-    const base = Prisma.sql`pe.creado_en >= ${rango.inicio} AND pe.creado_en < ${rango.fin} AND pe.estado NOT IN ('ANULADO','RECHAZADO')${rango.modalidad ? Prisma.sql` AND pe.modalidad = ${rango.modalidad}` : Prisma.empty}`;
+    const base = Prisma.sql`pe.creado_en >= ${rango.inicio} AND pe.creado_en < ${rango.fin} AND pe.estado NOT IN ('ANULADO','RECHAZADO') AND pe.estado <> 'POR_PAGAR' AND pe.es_personal = false${rango.modalidad ? Prisma.sql` AND pe.modalidad = ${rango.modalidad}` : Prisma.empty}`;
     const clave = Prisma.sql`CASE WHEN cp.origen = 'CULQI' AND upper(cp.medio) IN ('YAPE','TARJETA') THEN upper(cp.medio) || '_CULQI' ELSE COALESCE(NULLIF(upper(trim(cp.medio)),''),'OTRO') END`;
     // Pedidos devueltos por la pasarela salen aparte, no cuentan como venta cobrada
     const noDevuelto = Prisma.sql`NOT EXISTS (SELECT 1 FROM pago_online_intento i WHERE i.pedido_id = pe.id AND i.estado = 'DEVUELTO')`;
+    // Devolución parcial hecha por Culqi: se resta del monto como en el Cierre (lo devuelto «por fuera» no baja lo cobrado por Culqi)
+    const devParcial = Prisma.sql`COALESCE((SELECT sum((d->>'monto_centimos')::numeric) / 100.0 FROM pago_online_intento i, jsonb_array_elements(i.devoluciones) d WHERE i.pedido_id = pe.id AND upper(COALESCE(d->>'medio','CULQI')) = 'CULQI'), 0)`;
     const porPedido = Prisma.sql`
       SELECT pe.id, pe.canal, to_char(pe.creado_en AT TIME ZONE 'America/Lima', 'YYYY-MM-DD') AS dia,
              COALESCE(pe.party_id::text, NULLIF(pe.cliente_telefono, ''), 'p' || pe.id) AS cliente,
              CASE WHEN count(DISTINCT ${clave}) > 1 THEN 'DIVIDIDO' ELSE min(${clave}) END AS medio,
-             bool_or(cp.origen = 'CULQI') AS culqi, sum(cp.monto) AS monto
+             bool_or(cp.origen = 'CULQI') AS culqi, sum(cp.monto) - ${devParcial} AS monto
       FROM pedido pe JOIN cobro c ON c.pedido_id = pe.id AND c.anulado_en IS NULL JOIN cobro_pago cp ON cp.cobro_id = c.id
       WHERE ${base} AND ${noDevuelto}
       GROUP BY pe.id`;

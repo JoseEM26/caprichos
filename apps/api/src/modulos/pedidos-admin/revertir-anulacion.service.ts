@@ -4,6 +4,7 @@ import { EventosGateway } from '../../comun/socket/eventos.gateway';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { UsuarioAutenticado } from '../acceso/acceso.tipos';
 import { esAdminOSupervisor } from '../acceso/roles-usuario';
+import { bloquearCaja } from '../caja/caja.calculo';
 import { PuntosService } from '../clientes/puntos.service';
 import { StockService } from '../stock/stock.service';
 import { CODIGO_PAGO_ONLINE_NUNCA_PAGADO, MENSAJE_PAGO_ONLINE_NUNCA_PAGADO, WHERE_ABANDONADO_EN_LINEA } from '../../comun/pago-online-pendiente';
@@ -111,6 +112,14 @@ export class RevertirAnulacionService {
         data: { estado: previo, anulado_en: null, anulado_por: null, motivo_anulacion: null, anulacion_aprobada_por: null },
       });
       if (r.count === 0) throw new ConflictException({ codigo: 'TRANSICION_INVALIDA', mensaje: 'El pedido ya no está anulado' });
+      if (reactivar && cobro) {
+        // Con la caja bloqueada: si un cierre se coló desde la lectura de arriba, el cobro no se reactiva en caja cerrada
+        const caja = await bloquearCaja(tx, cobro.caja_id);
+        if (caja?.estado !== 'ABIERTA') {
+          reactivar = false;
+          aviso = 'La caja del cobro ya cerró: registra el cobro de nuevo.';
+        }
+      }
       if (reactivar && cobro) {
         await tx.cobro.update({ where: { id: cobro.id }, data: { anulado_en: null, anulado_por: null, motivo_anulacion: null } });
         await tx.pedido.update({ where: { id }, data: { pago_estado: 'PAGADO' } });

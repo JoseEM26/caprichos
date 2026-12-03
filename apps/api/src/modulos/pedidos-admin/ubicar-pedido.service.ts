@@ -89,8 +89,8 @@ export class UbicarPedidoService {
     });
     const total = totalPedido({ subtotal, descuento: pedido.descuento, envio, puntosCanjeados: pedido.puntos_canjeados });
 
-    // Con el pago ya cobrado el total no puede moverse: hay que anular y rehacer
-    if (pedido.pago_estado === 'PAGADO' && total !== Number(pedido.total)) {
+    // Con el pago ya cobrado (o coordinado con el cliente) el total no puede moverse: hay que anular y rehacer
+    if ((pedido.pago_estado === 'PAGADO' || pedido.pago_estado === 'COORDINADO') && total !== Number(pedido.total)) {
       throw new ConflictException({
         codigo: 'PEDIDO_PAGADO',
         mensaje: 'El pedido ya está pagado y el envío de esa zona cambiaría el total',
@@ -115,7 +115,25 @@ export class UbicarPedidoService {
           ...(dto.referencia?.trim() ? { entrega_referencia: dto.referencia.trim() } : {}),
         },
       });
-      if (promo) {
+      // El pago declarado sigue al nuevo total: la diferencia del envío va al renglón EFECTIVO o, si no hay, al último
+      const delta = Math.round((total - Number(pedido.total)) * 100) / 100;
+      if (delta !== 0) {
+        const plan: any[] = (await tx.pedidoPagoPlan?.findMany?.({ where: { pedido_id: pedido.id }, orderBy: { orden: 'asc' } })) ?? [];
+        if (plan.length > 0) {
+          const destino = plan.find((f) => f.medio === 'EFECTIVO') ?? plan[plan.length - 1];
+          const nuevo = Math.max(0, Math.round((Number(destino.monto) + delta) * 100) / 100);
+          if (nuevo > 0) await tx.pedidoPagoPlan.update({ where: { id: destino.id }, data: { monto: new Prisma.Decimal(nuevo) } });
+          else await tx.pedidoPagoPlan.delete({ where: { id: destino.id } });
+          const efectivo = plan.reduce((a, f) => a + (f.medio === 'EFECTIVO' ? (f.id === destino.id ? nuevo : Number(f.monto)) : 0), 0);
+          if (pedido.paga_con != null && (efectivo <= 0 || Number(pedido.paga_con) < efectivo)) {
+            await tx.pedido.update({ where: { id: pedido.id }, data: { paga_con: null } });
+          }
+        } else if (pedido.paga_con != null && pedido.pago_metodo === 'EFECTIVO' && Number(pedido.paga_con) < total + Number(pedido.propina ?? 0)) {
+          await tx.pedido.update({ where: { id: pedido.id }, data: { paga_con: null } });
+        }
+      }
+      // La promo de envío se cuenta una sola vez: re-ubicar un pedido que ya tenía envío no vuelve a sumar su uso
+      if (promo && pedido.envio == null) {
         await tx.oferta.update({ where: { id: BigInt(promo.id) }, data: { usos_actuales: { increment: 1 } } });
       }
       return pedidoActualizado;

@@ -28,6 +28,8 @@ function montar(extra: { cobro?: any; devolucion?: any; baja?: number; canje?: a
     },
     devolucionPedido: { findUnique: jest.fn().mockResolvedValue(extra.devolucion ?? null) },
     comprobante: { count: jest.fn().mockResolvedValue(extra.baja ?? 0) },
+    $queryRaw: jest.fn(),
+    caja: { findUnique: jest.fn().mockResolvedValue({ id: 3n, estado: 'ABIERTA' }) },
     $transaction: jest.fn(async (fn: any) => fn(prisma)),
   };
   const auditoria: any = { registrar: jest.fn().mockResolvedValue(undefined) };
@@ -36,7 +38,7 @@ function montar(extra: { cobro?: any; devolucion?: any; baja?: number; canje?: a
   const eventos: any = { emitirAdmin: jest.fn() };
   return { prisma, auditoria, stock, puntos, eventos, service: new RevertirAnulacionService(prisma, auditoria, stock, puntos, eventos) };
 }
-const cobroAnulado = (caja = 'ABIERTA') => ({ id: 5n, caja: { estado: caja } });
+const cobroAnulado = (caja = 'ABIERTA') => ({ id: 5n, caja_id: 3n, caja: { estado: caja } });
 
 describe('RevertirAnulacionService', () => {
   it('pago en línea que venció sin pagar: 400 PAGO_ONLINE_NUNCA_PAGADO y no toca el pedido', async () => {
@@ -87,6 +89,17 @@ describe('RevertirAnulacionService', () => {
       antes: expect.objectContaining({ estado: 'ANULADO' }), despues: expect.objectContaining({ estado: 'PREPARANDO', cobroReactivado: true }),
     }));
     expect(eventos.emitirAdmin).toHaveBeenCalledWith('pedido:estado', { id: 10, codigo: 'CP-W010', estado: 'PREPARANDO' });
+  });
+
+  it('si la caja se cierra entre la lectura y la transacción, el cobro no se reactiva y se bloquea la caja', async () => {
+    const { service, prisma, puntos } = montar({ cobro: cobroAnulado() });
+    prisma.caja.findUnique.mockResolvedValue({ id: 3n, estado: 'CERRADA' });
+    const r = await service.revertir('10', 'Se anuló por error', admin);
+    expect(prisma.$queryRaw).toHaveBeenCalled();
+    expect(r.cobroReactivado).toBe(false);
+    expect(r.avisoCobro).toContain('ya cerró');
+    expect(prisma.cobro.update).not.toHaveBeenCalled();
+    expect(puntos.acumularPorPedido).not.toHaveBeenCalled();
   });
 
   it.each([

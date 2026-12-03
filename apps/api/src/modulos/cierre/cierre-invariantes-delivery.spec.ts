@@ -286,6 +286,19 @@ describe('Cierre vs verdad física · delivery, liquidación y devoluciones', ()
     });
   });
 
+  describe('3b) delivery dividido con propina', () => {
+    it('la parte digital asentada por la liquidación lleva su propina aparte (monto + propina = renglón del plan)', async () => {
+      const s = montar(100);
+      const p = s.pedido({ pago_metodo: 'MIXTO', propina: 5 }, [['YAPE', 30], ['EFECTIVO', 25]]);
+      s.captura(p);
+      await s.liquidar(25);
+      const pago = s.db.t.cobroPago[0];
+      expect(pago.medio).toBe('YAPE');
+      expect(pago.propina).toBeCloseTo(2.73, 2);
+      expect(pago.monto + pago.propina).toBeCloseTo(30, 2);
+    });
+  });
+
   describe('4) ese pedido dividido, cambiado a efectivo', () => {
     it('ANTES de liquidar: el repartidor cobra los 50 en efectivo; Yape 0 y cajón +50', async () => {
       const s = montar(100);

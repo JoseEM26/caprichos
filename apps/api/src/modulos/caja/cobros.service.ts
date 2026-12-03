@@ -719,6 +719,10 @@ export class CobrosService {
     ip?: string,
     /** Solo lo pone anularCobroCajaCerrada (ADMIN): el cobro es de una caja cerrada y el efectivo se ajusta en la de hoy. */
     cajaCerrada = false,
+    /** Solo la devolución al anular: ella misma registra el efectivo que sale (por el medio real de la devolución). */
+    sinAjusteEfectivo = false,
+    /** Solo el botón «Anular cobro» de Caja: un cobro de Culqi no se anula a mano (se devuelve por Culqi). Las devoluciones internas lo anulan sin esta restricción. */
+    bloquearCulqi = false,
   ) {
     const motivo = dto?.motivo?.trim() || '';
     if (motivo.length < (cajaCerrada ? 10 : 5)) {
@@ -789,6 +793,17 @@ export class CobrosService {
         );
       }
 
+      // Cobro hecho por Culqi (pasarela): el dinero entró por la pasarela, se devuelve con «Devolver por Culqi» (solo ADMIN)
+      if (bloquearCulqi && actual.pagos?.some((p: any) => p.origen === 'CULQI')) {
+        throw new HttpException(
+          {
+            codigo: 'COBRO_CULQI_NO_ANULABLE',
+            mensaje: 'Este cobro se pagó en línea por Culqi: no se anula aquí. El ADMIN debe usar «Devolver por Culqi».',
+          },
+          HttpStatus.CONFLICT,
+        );
+      }
+
       if (cajaCerrada && actual.caja.estado === 'ABIERTA') {
         throw new HttpException(
           { codigo: 'CAJA_ABIERTA', mensaje: 'La caja de este cobro sigue abierta: usa la anulación normal.' },
@@ -831,6 +846,10 @@ export class CobrosService {
         where: { id: actual.pedido_id },
         data: {
           pago_estado: 'PENDIENTE',
+          cobro_mozo_en: null,
+          cobro_mozo_medio: null,
+          cobro_mozo_party_id: null,
+          cobro_mozo_recibido: null,
         },
       });
 
@@ -841,7 +860,7 @@ export class CobrosService {
           .filter((p) => (p.medio || '').trim().toUpperCase() === 'EFECTIVO')
           .reduce((t, p) => t + aCentimos(p.monto) + aCentimos(p.propina), 0),
       );
-      if (cajaCerrada && efectivo > 0) {
+      if (cajaCerrada && !sinAjusteEfectivo && efectivo > 0) {
         ajuste = await tx.movimientoCaja.create({
           data: {
             caja_id: cajaHoyId!,
@@ -969,14 +988,14 @@ export class CobrosService {
    * Anula el cobro de una caja ya CERRADA. Solo ADMIN (se autoriza solo, queda auditado), motivo de 10+ caracteres.
    * La caja cerrada y su cierre no se tocan; el efectivo del cobro sale como egreso de ajuste en la caja abierta de hoy.
    */
-  async anularCobroCajaCerrada(id: bigint | string | number, dto: AnularCobroDto, usuario: any, ip?: string) {
+  async anularCobroCajaCerrada(id: bigint | string | number, dto: AnularCobroDto, usuario: any, ip?: string, sinAjusteEfectivo = false) {
     if (!tieneRol(usuario ?? { rol: '' }, 'ADMIN')) {
       throw new HttpException(
         { codigo: 'SOLO_ADMIN', mensaje: 'Pide al administrador que lo anule: la caja de este cobro ya está cerrada.' },
         HttpStatus.FORBIDDEN,
       );
     }
-    return this.anularCobro(id, dto, usuario, ip, true);
+    return this.anularCobro(id, dto, usuario, ip, true, sinAjusteEfectivo);
   }
 
   /**
@@ -1075,6 +1094,11 @@ export class CobrosService {
         },
         HttpStatus.CONFLICT,
       );
+    }
+
+    // Pago en línea sin pagar: solo la pasarela lo registra al aprobarse
+    if (esPendienteDePagoOnline(pedido)) {
+      throw new BadRequestException({ codigo: CODIGO_PAGO_ONLINE_PENDIENTE, mensaje: MENSAJE_PAGO_ONLINE_PENDIENTE });
     }
 
     // Coordinar (aprobar) el pago digital exige caja abierta

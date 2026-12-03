@@ -29,6 +29,8 @@ function armar(opts: { activo?: boolean; pasarela?: PasarelaPago; pedido?: Parti
     Object.entries(w).every(([k, v]: [string, any]) => {
       if (k === 'OR') return v.some((x: any) => cumple(i, x));
       if (v && typeof v === 'object' && 'in' in v) return v.in.includes(i[k]);
+      if (v && typeof v === 'object' && 'lte' in v) return i[k] != null && i[k] <= v.lte;
+      if (v && typeof v === 'object' && 'not' in v) return i[k] !== v.not;
       return i[k] === v;
     });
   const prisma: any = {
@@ -40,7 +42,7 @@ function armar(opts: { activo?: boolean; pasarela?: PasarelaPago; pedido?: Parti
       update: jest.fn(async ({ data }: any) => Object.assign(pedido, data)),
     },
     pedidoEstadoHistorial: { create: jest.fn().mockResolvedValue({}) },
-    $transaction: jest.fn(async (fn: any) => fn({ caja: { findUnique: jest.fn().mockResolvedValue({ id: 1n, estado: 'ABIERTA' }) }, $queryRaw: jest.fn().mockResolvedValue([{ id: 1n, estado: 'ABIERTA' }]), movimientoCaja: { create: jest.fn().mockResolvedValue({ id: 55n }) } })),
+    $transaction: jest.fn(async (fn: any) => fn({ pagoOnlineIntento: prisma.pagoOnlineIntento, caja: { findUnique: jest.fn().mockResolvedValue({ id: 1n, estado: 'ABIERTA' }) }, $queryRaw: jest.fn().mockResolvedValue([{ id: 1n, estado: 'ABIERTA' }]), movimientoCaja: { create: jest.fn().mockResolvedValue({ id: 55n }) } })),
     userAccount: { findFirst: jest.fn().mockResolvedValue({ party_id: 99n }) },
     cobro: { findFirst: jest.fn().mockResolvedValue({ id: 31n, caja: { estado: 'ABIERTA' } }) },
     notificacion: { create: jest.fn().mockResolvedValue({}) },
@@ -62,7 +64,7 @@ function armar(opts: { activo?: boolean; pasarela?: PasarelaPago; pedido?: Parti
           devuelto_centimos: intentos.reduce((t, x) => t + (x.devuelto_centimos ?? 0), 0),
         },
       })),
-      findMany: jest.fn(async () => intentos.map((i) => ({ ...i, pedido: { codigo: pedido.codigo, estado: pedido.estado } }))),
+      findMany: jest.fn(async ({ where }: any = {}) => intentos.filter((i) => !where?.actualizado_en || cumple(i, where)).map((i) => ({ ...i, pedido: { codigo: pedido.codigo, estado: pedido.estado } }))),
       findFirst: jest.fn(async ({ where }: any) => intentos.find((x) => cumple(x, where)) ?? null),
       create: jest.fn(async ({ data }: any) => {
         if (intentos.some((x) => x.pedido_id === data.pedido_id && ['CREADO', 'PROCESANDO', 'PENDIENTE', 'APROBADO'].includes(x.estado))) throw { code: 'P2002' };
@@ -284,6 +286,21 @@ describe('PagosOnlineService', () => {
       expect(intentos[0]).toMatchObject({ estado: 'APROBADO', culqi_cargo_id: 'chr_x1' });
     });
 
+    it('evento atascado en RECIBIDO por minutos se reprocesa; uno reciente sigue siendo duplicado', async () => {
+      const { s, acceso, cobros, intentos, pasarela, eventos } = armar();
+      const { intentoId } = await s.crearIntento('7', acceso);
+      sembrar(pasarela, intentoId, 'chr_r1');
+      intentos[0].estado = 'PENDIENTE';
+      const ev = evento('evt_r1', 'charge.creation.succeeded', { id: 'chr_r1', amount: 5250, metadata: { intento: intentoId } });
+      eventos.push({ evento_id: 'evt_r1', tipo: ev.type, estado: 'RECIBIDO', recibido_en: new Date() });
+      expect(await s.recibirWebhook(ev)).toEqual({ recibido: true, duplicado: true });
+      expect(cobros.cobrar).not.toHaveBeenCalled();
+      eventos[0].recibido_en = new Date(Date.now() - 6 * 60_000);
+      expect(await s.recibirWebhook(ev)).toEqual({ recibido: true });
+      expect(cobros.cobrar).toHaveBeenCalledTimes(1);
+      expect(eventos[0].estado).toBe('PROCESADO');
+    });
+
     it('el cuerpo no aprueba: si Culqi no conoce el cargo o dice otro monto, no se cobra', async () => {
       const { s, acceso, intentos, eventos, cobros, pasarela } = armar();
       const { intentoId } = await s.crearIntento('7', acceso);
@@ -381,10 +398,10 @@ describe('PagosOnlineService', () => {
       const espia = jest.spyOn(pasarela, 'devolver');
       const r1 = await s.devolver(id, { monto: 20, medio: 'EFECTIVO', motivo: 'devuelto en el local', confirmar: true }, admin);
       expect(r1.medio).toBe('EFECTIVO');
-      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1); // egreso+anotar en una sola transacción
       await s.devolver(id, { monto: 12.5, medio: 'YAPE', motivo: 'devuelto por Yape', confirmar: true }, admin);
       expect(espia).not.toHaveBeenCalled();
-      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.$transaction).toHaveBeenCalledTimes(2); // Yape: solo la transacción de anotar
       await expect(s.devolver(id, { monto: 30, medio: 'PLIN', motivo: 'de más ya no cabe', confirmar: true }, admin)).rejects.toMatchObject({ response: { codigo: 'MONTO_EXCEDE' } });
       expect(intentos[0].devoluciones.map((d: any) => d.medio)).toEqual(['EFECTIVO', 'YAPE']);
       expect(intentos[0].devuelto_centimos).toBe(3250);
@@ -512,6 +529,71 @@ describe('adaptadores', () => {
     expect(m({ code: 'contact_issuer' })).toMatch(/banco/);
     expect(m({ code: 'invalid_card' })).toMatch(/tarjeta/);
     expect(m({})).toMatch(/No pudimos procesar/);
+  });
+});
+
+describe('PagosOnlineService: conciliación periódica de cargos dudosos', () => {
+  const hace = (min: number) => new Date(Date.now() - min * 60_000);
+  async function dudoso(estado = 'PENDIENTE') {
+    const a = armar();
+    const { intentoId } = await a.s.crearIntento('7', a.acceso);
+    Object.assign(a.intentos[0], { estado, culqi_cargo_id: 'chr_d1', actualizado_en: hace(11), creado_en: hace(11), medio: 'TARJETA' });
+    return { ...a, intentoId };
+  }
+
+  it('PENDIENTE de más de 10 min: consulta a Culqi, aprueba y cobra el pedido', async () => {
+    const { s, pasarela, intentos, cobros, intentoId } = await dudoso();
+    (pasarela as any).sembrarCargo({ cargoId: 'chr_d1', estado: 'APROBADO', montoCentimos: 5250, moneda: 'PEN', metadata: { intento: intentoId }, devueltoCentimos: 0 });
+    await s.conciliarDudosos();
+    expect(intentos[0].estado).toBe('APROBADO');
+    expect(cobros.cobrar).toHaveBeenCalledTimes(1);
+  });
+
+  it('sin cobro en Culqi y pasada la espera: queda FALLIDO (para que el vencimiento anule el pedido); antes de la espera no se toca', async () => {
+    const { s, pasarela, intentos, cobros, intentoId } = await dudoso();
+    (pasarela as any).sembrarCargo({ cargoId: 'chr_d1', estado: 'PENDIENTE', montoCentimos: 5250, moneda: 'PEN', metadata: { intento: intentoId }, devueltoCentimos: 0 });
+    await s.conciliarDudosos(new Date(), 10, 30);
+    expect(intentos[0].estado).toBe('PENDIENTE');
+    await s.conciliarDudosos(new Date(), 10, 5);
+    expect(intentos[0].estado).toBe('FALLIDO');
+    expect(cobros.cobrar).not.toHaveBeenCalled();
+  });
+
+  it('un intento reciente (menos de 10 min) no se consulta', async () => {
+    const { s, intentos, pasarela } = await dudoso();
+    intentos[0].actualizado_en = hace(2);
+    const spy = jest.spyOn(pasarela, 'consultarCargo');
+    await s.conciliarDudosos();
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('cobro EN_CURSO atascado por más de 10 min se retoma; uno reciente no', async () => {
+    const { s, intentos, cobros } = await dudoso('APROBADO');
+    Object.assign(intentos[0], { cobro_error: 'EN_CURSO', actualizado_en: hace(2) });
+    await s.cobrarPedido(intentos[0].id);
+    expect(cobros.cobrar).not.toHaveBeenCalled();
+    intentos[0].actualizado_en = hace(11);
+    await s.conciliarDudosos();
+    expect(cobros.cobrar).toHaveBeenCalledTimes(1);
+    expect(intentos[0].cobrado_en).toBeTruthy();
+  });
+});
+
+describe('DevolucionCulqiService.anotar', () => {
+  it('lee y escribe bajo FOR UPDATE dentro de una transacción (no pierde reembolsos simultáneos)', async () => {
+    const orden: string[] = [];
+    const tx: any = {
+      $queryRaw: jest.fn(async () => { orden.push('bloqueo'); return []; }),
+      pagoOnlineIntento: {
+        findUniqueOrThrow: jest.fn(async () => { orden.push('lee'); return { devoluciones: [], devuelto_centimos: 100, monto_centimos: 500, estado: 'APROBADO' }; }),
+        update: jest.fn(async () => { orden.push('escribe'); }),
+      },
+    };
+    const prisma: any = { $transaction: jest.fn(async (fn: any) => fn(tx)) };
+    const { DevolucionCulqiService } = await import('./devolucion-culqi.service');
+    await new DevolucionCulqiService(prisma, {} as any).anotar(1n, { id: 'r1', monto_centimos: 100, en: 'x', motivo: 'm', origen: 'SISTEMA' });
+    expect(prisma.$transaction).toHaveBeenCalled();
+    expect(orden).toEqual(['bloqueo', 'lee', 'escribe']);
   });
 });
 

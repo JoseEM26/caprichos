@@ -109,6 +109,9 @@ describe('CajaController', () => {
       dto,
       mockUsuario,
       '127.0.0.1',
+      false,
+      false,
+      true,
     );
   });
 

@@ -13,6 +13,7 @@ import { envioGratisPorOfertasDelPedido } from '../ofertas/regalo-compra';
 import { ImpresionService } from '../impresion/impresion.service';
 import { DireccionesClienteService } from '../clientes/direcciones-cliente.service';
 import { PartyPuntosService } from '../clientes/party-puntos.service';
+import { calcularDescuentoPersonal } from '../creditos/descuento-personal';
 import { tieneTelefonoReal } from '../chatbot/utilidades/enmascarar.util';
 import { RequisitoOpcion, lineasDeRequisitosOpcion, requisitosDeOpciones } from '../stock/opcion-requiere';
 import { LineaVentaProducto, ajustarVentaProductos } from '../stock/producto-controlado';
@@ -401,12 +402,51 @@ export class EditarPedidoService {
       clientePartyId: pedido.cliente_party_id,
       clienteConSesion: pedido.canal === 'CARTA' && !!pedido.party_id,
     });
-    const descuento = desglose.descuentoTotal;
+    // Descuento del personal: si el pedido ya lo traía, se recalcula con las líneas nuevas (antes se perdía al editar)
+    const detallesPrevios: any[] = Array.isArray(pedido.descuento_detalle) ? pedido.descuento_detalle : [];
+    const previoPersonal = detallesPrevios.find((d) => d?.tipo === 'PERSONAL');
+    const pctPersonal = Number(previoPersonal?.descuentoValor ?? 0);
+    const descuentoPersonal = previoPersonal && pctPersonal > 0
+      ? calcularDescuentoPersonal(
+          [
+            ...[...mantenidas.values()].map((f) => ({
+              productoId: f.producto_id,
+              nombre: String(f.nombre ?? ''),
+              subtotal: Number(f.subtotal ?? Number(f.precio_unit) * f.cantidad),
+              noSumaBeneficios: !!productos.get(String(f.producto_id))?.no_suma_beneficios,
+              enPromocion: f.oferta_id != null,
+            })),
+            ...lineasNuevas.filter((l) => !l.cortesia).map((l) => ({
+              productoId: l.productoId,
+              nombre: String(l.nombre ?? ''),
+              subtotal: l.subtotal,
+              noSumaBeneficios: l.noSumaBeneficios,
+              enPromocion: Boolean(l.ofertaId) || Boolean(l.contenedora) || (l.partesCombo?.length ?? 0) > 0,
+            })),
+          ],
+          desglose.detalles as any,
+          pctPersonal,
+        )
+      : 0;
+    const descuento = redondear(Math.min(desglose.descuentoTotal + descuentoPersonal, subtotal));
+    const detallesDescuento: any[] = [
+      ...(desglose.detalles as any[]),
+      ...(descuentoPersonal > 0
+        ? [{ tipo: 'PERSONAL', nombre: `Descuento del personal ${pctPersonal}%`, descuentoTipo: 'PORCENTAJE', descuentoValor: pctPersonal, montoDescontado: descuentoPersonal }]
+        : []),
+    ];
 
     // 4. Modalidad, entrega y envío
     const entregaNueva = await this.resolverEntrega(pedido, dto, subtotal);
     const subtotalConCargos = redondear(subtotal + cargosLibres);
     const total = redondear(Math.max(0, subtotalConCargos - descuento + (entregaNueva.envio ?? 0)));
+    // Un pedido programado con adelanto no puede quedar por debajo de lo ya cobrado (saldo negativo)
+    if (Number(pedido.adelanto_total ?? 0) > 0 && total <= Number(pedido.adelanto_total)) {
+      throw new ConflictException({
+        codigo: 'ADELANTO_MAYOR_AL_TOTAL',
+        mensaje: `El nuevo total (S/ ${total.toFixed(2)}) no supera el adelanto ya cobrado (S/ ${Number(pedido.adelanto_total).toFixed(2)}). Devuelve el adelanto antes de editar.`,
+      });
+    }
 
     // 5. Datos del cliente
     let telefono: string | null = tieneTelefonoReal(pedido.cliente_telefono) ? pedido.cliente_telefono : null;
@@ -492,7 +532,7 @@ export class EditarPedidoService {
           envio: entregaNueva.envio !== null ? new Prisma.Decimal(entregaNueva.envio) : null,
           total: new Prisma.Decimal(total),
           oferta_id: ofertaId,
-          descuento_detalle: desglose.detalles.length > 0 ? (desglose.detalles as any) : Prisma.DbNull,
+          descuento_detalle: detallesDescuento.length > 0 ? detallesDescuento : Prisma.DbNull,
           version: { increment: 1 },
         },
       });

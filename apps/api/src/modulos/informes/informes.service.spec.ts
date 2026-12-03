@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { InformesService } from './informes.service';
+import { SIN_ABANDONADOS_EN_LINEA } from '../../comun/pago-online-pendiente';
 import { PrismaService } from '../../comun/prisma/prisma.service';
 
 const ADMIN = { rol: 'ADMIN' };
@@ -355,6 +356,74 @@ describe('InformesService', () => {
       const rep = await service.obtenerDetalle('pago', {});
       expect(rep.cols).toContain('Medio de pago');
       expect(rep.rows.length).toBe(5);
+    });
+  });
+
+  describe('informes de caja y ventas alineados con el Cierre', () => {
+    const cierre = (caja_id: bigint, resultado: string, esperado: number) => ({
+      caja_id, resultado, nota: null,
+      caja: { fecha: new Date('2026-11-10T00:00:00Z'), apertura: 50, cerrada_por: 7n },
+      medios: [{ medio: 'EFECTIVO', sistema: esperado }],
+    });
+    beforeEach(() => {
+      prisma.party = { findMany: jest.fn().mockResolvedValue([{ id: 7n, persona: { nombres: 'Ana', apellidos: 'Luna' } }]) };
+    });
+
+    it('arqueo: lista solo NO_CUADRA, con el cajero que cerró y el esperado de efectivo; aplica el período', async () => {
+      prisma.cierreCaja.findMany.mockResolvedValue([cierre(1n, 'NO_CUADRA', 180)]);
+      const rep = await service.obtenerDetalle('arqueo', { desde: '2026-11-01', hasta: '2026-11-30' });
+      const args = prisma.cierreCaja.findMany.mock.calls[0][0];
+      expect(args.where.resultado).toBe('NO_CUADRA');
+      expect(args.where.caja.fecha.gte.toISOString()).toBe('2026-11-01T00:00:00.000Z');
+      expect(rep.rows[0]).toEqual(['10/11/2026', 'Ana Luna', 's/ 180.00', 'NO_CUADRA', 'Sin nota de descargo']);
+    });
+
+    it('cierres: el estado general se calcula, no es siempre Conforme', async () => {
+      prisma.cierreCaja.findMany.mockResolvedValue([cierre(1n, 'CUADRA', 100), cierre(2n, 'NO_CUADRA', 100)]);
+      const rep = await service.obtenerDetalle('cierres', {});
+      expect(rep.kpis[1].v).toBe('1 con diferencia');
+      expect(rep.rows[0][2]).toBe('Ana Luna');
+    });
+
+    it('medios: agrupa por día de Lima, suma la propina y filtra por período', async () => {
+      prisma.cobroPago.findMany.mockResolvedValue([
+        { medio: 'EFECTIVO', monto: 10, propina: 2, cobro: { en: new Date('2026-11-11T03:00:00Z') } }, // 10/11 22:00 Lima
+        { medio: 'YAPE', monto: 5, propina: 0, cobro: { en: new Date('2026-11-10T20:00:00Z') } },
+      ]);
+      const rep = await service.obtenerDetalle('medios', { desde: '2026-11-10', hasta: '2026-11-10' });
+      expect(prisma.cobroPago.findMany.mock.calls[0][0].where.cobro.en.gte).toBeInstanceOf(Date);
+      expect(rep.rows).toEqual([['2026-11-10', 's/ 12.00', 's/ 5.00', 's/ 0.00', 's/ 0.00', 's/ 0.00', 's/ 17.00']]);
+    });
+
+    it('pago: no cuenta cobros de pedidos anulados o rechazados', async () => {
+      await service.obtenerDetalle('pago', {});
+      expect(prisma.cobroPago.findMany.mock.calls[0][0].where.cobro.pedido.estado).toEqual({ notIn: ['RECHAZADO', 'ANULADO'] });
+    });
+
+    it('ventas: el filtro de pedidos excluye personal y pagos en línea abandonados (criterio del Cierre)', async () => {
+      await service.obtenerDetalle('resumen', {});
+      const where = prisma.pedido.groupBy.mock.calls[0][0].where;
+      expect(where.es_personal).toBe(false);
+      expect(where.AND).toEqual([SIN_ABANDONADOS_EN_LINEA]);
+    });
+
+    it('creditos: separa pendiente de pagado y respeta el período', async () => {
+      prisma.consumoPersonal.findMany.mockResolvedValue([
+        { monto: 20, pagado_en: null, party_id: 3n, party: { persona: { nombres: 'Luis', apellidos: '' } } },
+        { monto: 30, pagado_en: new Date(), party_id: 3n, party: { persona: { nombres: 'Luis', apellidos: '' } } },
+      ]);
+      const rep = await service.obtenerDetalle('creditos', { desde: '2026-11-01', hasta: '2026-11-30' });
+      expect(prisma.consumoPersonal.findMany.mock.calls[0][0].where.fecha.lte).toBeInstanceOf(Date);
+      expect(rep.cols).toEqual(['Trabajador', 'Consumos', 'Pendiente', 'Pagado', 'Total']);
+      expect(rep.rows[0]).toEqual(['Luis', '2', 's/ 20.00', 's/ 30.00', 's/ 50.00']);
+    });
+
+    it('repartidor: solo delivery real, sin anulados ni rechazados', async () => {
+      await service.obtenerDetalle('repartidor', {});
+      const where = prisma.pedido.findMany.mock.calls.at(-1)![0].where;
+      expect(where.estado).toEqual({ notIn: ['RECHAZADO', 'ANULADO'] });
+      expect(where.AND).toContainEqual({ modalidad: 'DELIVERY' });
+      expect(where.OR).toBeUndefined();
     });
   });
 

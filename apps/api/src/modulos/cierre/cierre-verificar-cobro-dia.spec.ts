@@ -482,10 +482,22 @@ describe('Día completo de delivery con VERIFICAR COBRO', () => {
       const { s, D } = await dia();
       await s.liquidar(EFECTIVO_REAL);
       D.estado = 'LISTO';
-      await s.anulacion.resolver(D, { destinoDinero: 'DEVOLVER', devolucionMedio: 'TARJETA', devolucionMonto: 50, devolucionCodigo: 'OP1' } as any, 'Cliente no recibió', admin);
+      await s.anulacion.resolver(D, { destinoDinero: 'DEVOLVER', devolucionMedio: 'TARJETA', devolucionMonto: 30, devolucionCodigo: 'OP1' } as any, 'Cliente no recibió', admin);
       const m = await s.montos();
       expect(cobrosVigentes(s, D)).toHaveLength(0);
       expect(m.porVerificar?.tarjeta).toBe(20); // solo E; D ya no cuenta
+    });
+
+    it('SONDA: anular con devolución por el mismo medio el mismo día NO resta dos veces del esperado digital', async () => {
+      const { s, D } = await dia();
+      await s.liquidar(EFECTIVO_REAL);
+      await resolver(s, D, { accion: 'CONFIRMAR', nota: 'Lote 9' });
+      const antes = await s.montos();
+      D.estado = 'LISTO';
+      await s.anulacion.resolver(D, { destinoDinero: 'DEVOLVER', devolucionMedio: 'TARJETA', devolucionMonto: 30, devolucionCodigo: 'OP2' } as any, 'Cliente no recibió', admin);
+      const despues = await s.montos();
+      // el cobro de 30 sale de la tarjeta; la devolución ya está en el cobro anulado, no debe volver a restarse
+      expect(despues.sistemaTarjeta).toBe(antes.sistemaTarjeta - 30);
     });
 
     // La anulación de un pedido con alerta PENDIENTE no la cierra: sigue en la bandeja de Caja (VerificarCobroService.pendientes no filtra por estado
@@ -494,7 +506,7 @@ describe('Día completo de delivery con VERIFICAR COBRO', () => {
       const { s, D } = await dia();
       await s.liquidar(EFECTIVO_REAL);
       D.estado = 'LISTO';
-      await s.anulacion.resolver(D, { destinoDinero: 'DEVOLVER', devolucionMedio: 'TARJETA', devolucionMonto: 50, devolucionCodigo: 'OP1' } as any, 'Cliente no recibió', admin);
+      await s.anulacion.resolver(D, { destinoDinero: 'DEVOLVER', devolucionMedio: 'TARJETA', devolucionMonto: 30, devolucionCodigo: 'OP1' } as any, 'Cliente no recibió', admin);
       D.estado = 'ANULADO';
       expect((await s.verificar.pendientes()).some((x: any) => x.pedidoId === String(D.id))).toBe(false);
     });

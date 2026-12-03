@@ -1637,6 +1637,18 @@ describe('PedidosService', () => {
       expect(prismaMock.pedido.create).not.toHaveBeenCalled();
     });
 
+    it('doble envío simultáneo: P2002 en clave_idempotencia devuelve el pedido ya creado (no 500)', async () => {
+      const ya = { id: 78n, codigo: 'CP-W078', estado: 'COLA', subtotal: 28, envio: 5, total: 33 };
+      prismaMock.pedido.findUnique.mockResolvedValueOnce(null).mockResolvedValue(ya);
+      const original = prismaMock.$transaction.getMockImplementation();
+      prismaMock.$transaction.mockImplementationOnce(async () => {
+        throw Object.assign(new Error('Unique'), { code: 'P2002', meta: { target: ['clave_idempotencia'] } });
+      });
+      const res = await service.crear(pedidoBaseDto, 'idemp-carrera');
+      expect(res.id).toBe('78');
+      if (original) prismaMock.$transaction.mockImplementation(original);
+    });
+
     it('tipo de comprobante desconocido (p. ej. nota de venta) -> 400 COMPROBANTE_INVALIDO y no crea el pedido', async () => {
       await expect(
         service.crear({ ...pedidoBaseDto, comprobante: { tipo: 'NOTA_VENTA' } as any }, 'idemp-sin-comp'),
@@ -1951,6 +1963,15 @@ describe('PedidosService', () => {
         await expect(service.crear(dtoCombo(), 'idemp-combo-409')).rejects.toMatchObject({
           response: { codigo: 'COMBO_PARTE_NO_DISPONIBLE' },
           status: 409,
+        });
+        expect(prismaMock.pedido.create).not.toHaveBeenCalled();
+      });
+
+      it('400 COMBO_PRODUCTO_NO_COINCIDE si el ofertaId es de un combo cuyo anfitrión no es el producto pedido (precio de otro producto)', async () => {
+        ofertasServiceMock.obtenerOfertaPorId.mockResolvedValueOnce({ tipo: 'COMBO', nombre: 'Dúo', alcanceProductoId: '99999', disponible: true });
+        await expect(service.crear(dtoCombo(), 'idemp-combo-otro-prod')).rejects.toMatchObject({
+          response: { codigo: 'COMBO_PRODUCTO_NO_COINCIDE' },
+          status: 400,
         });
         expect(prismaMock.pedido.create).not.toHaveBeenCalled();
       });

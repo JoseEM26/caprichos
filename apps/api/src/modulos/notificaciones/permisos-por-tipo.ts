@@ -23,6 +23,7 @@ export const PERMISOS_POR_TIPO: Record<string, string[]> = {
   CAMBIO_COBRO_SOLICITADO: ['pedidos/validar_cambio_cobro'],
   CAMBIO_COBRO_APLICADO: ['caja/ver'],
   VERIFICAR_COBRO: ['caja/ver'],
+  ANULADO_ENTREGADO_SIN_LIQUIDAR: ['caja/ver'],
   CAMBIO_COBRO_RESUELTO: ['caja/ver'], // además va por party_destino al repartidor
   REPROG_COBRAR_RECARGO: ['caja/ver'],
   COMPROBANTE_PENDIENTE: ['comprobantes/ver'],

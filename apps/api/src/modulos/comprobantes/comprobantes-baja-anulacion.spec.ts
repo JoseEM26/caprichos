@@ -55,6 +55,22 @@ describe('darDeBajaPorAnulacion', () => {
     expect(baja).toHaveBeenCalledWith(7n, 'Error de monto');
   });
 
+  it('la cola de bajas deja fuera las facturas pasadas del plazo (no bloquean a las demás)', async () => {
+    const { servicio, prisma } = montar([fila({ baja_estado: 'PENDIENTE_BAJA', baja_en: new Date(), anulado_en: new Date() })]);
+    const espia = jest.spyOn(prisma.comprobante, 'findMany');
+    await servicio.reintentarBajasPendientes();
+    const where = (espia.mock.calls[0] as any)[0].where;
+    expect(where.NOT).toMatchObject({ tipo: 'FACTURA', creado_en: { lt: expect.any(Date) } });
+    expect((where.NOT.creado_en.lt as Date).getTime()).toBeLessThan(Date.now() - 6 * 86400000);
+  });
+
+  it('reintentar el envío de un comprobante anulado: 409 COMPROBANTE_ANULADO y no envía', async () => {
+    const { servicio } = montar([fila({ facturacion_estado: 'PENDIENTE_ENVIO', anulado_en: new Date() })]);
+    await expect(servicio.reintentarElectronico(7n, {}, { partyId: 2n, rol: 'CAJERO' } as any)).rejects.toMatchObject({
+      response: { codigo: 'COMPROBANTE_ANULADO' },
+    });
+  });
+
   it('boleta que nunca salió a SUNAT: se anula aquí, sin comunicación de baja', async () => {
     const { servicio, db } = montar([fila({ facturacion_estado: 'PENDIENTE_ENVIO', facturacion_intentos: 0 })]);
     const baja = jest.spyOn(servicio, 'anularElectronico');

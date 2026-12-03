@@ -9,12 +9,12 @@ import { UsuarioAutenticado } from '../acceso/acceso.tipos';
 const admin: UsuarioAutenticado = { partyId: 1n, rol: 'ADMIN', debeCambiar: false };
 
 /** Pedido delivery retirado (LISTO, motivo NO_CONTESTA) con el cliente que dijo SÍ. */
-function crear(opts: { pagoEstado?: string; recargo?: number | null; envio?: number; estado?: string }) {
+function crear(opts: { pagoEstado?: string; recargo?: number | null; envio?: number; estado?: string; motivoFalla?: string | null }) {
   const pedido = {
     id: 77n,
     codigo: 'CP-7700',
     estado: opts.estado ?? 'LISTO',
-    motivo_falla: 'NO_CONTESTA',
+    motivo_falla: opts.motivoFalla === undefined ? 'NO_CONTESTA' : opts.motivoFalla,
     repartidor_party_id: null,
     pago_estado: opts.pagoEstado ?? 'PENDIENTE',
     pago_metodo: 'EFECTIVO',
@@ -43,6 +43,10 @@ function crear(opts: { pagoEstado?: string; recargo?: number | null; envio?: num
     incidenteEntrega: {
       count: jest.fn().mockResolvedValue(0),
       findFirst: jest.fn().mockResolvedValue({ id: 9n, recargo: opts.recargo === undefined ? new Prisma.Decimal(7) : opts.recargo }),
+      update: jest.fn().mockResolvedValue({}),
+    },
+    pedidoPagoPlan: {
+      findMany: jest.fn().mockResolvedValue([{ id: 1n, medio: 'YAPE', monto: new Prisma.Decimal(10), orden: 0 }, { id: 2n, medio: 'EFECTIVO', monto: new Prisma.Decimal(20), orden: 1 }]),
       update: jest.fn().mockResolvedValue({}),
     },
     pedidoEstadoHistorial: { create: jest.fn().mockResolvedValue({}) },
@@ -104,5 +108,21 @@ describe('Reenvío tras confirmación del cliente (reprogramarPedido)', () => {
     const { servicio, prisma } = crear({ recargo: 7, pagoEstado: 'PENDIENTE' });
     await servicio.reprogramarPedido('77', admin);
     expect(prisma.notificacion.create).not.toHaveBeenCalled();
+  });
+
+  it('el recargo también sube el renglón EFECTIVO del plan de pago (Caja cobra lo mismo que dice el total)', async () => {
+    const { servicio, prisma } = crear({ recargo: 7 });
+    await servicio.reprogramarPedido('77', admin);
+    expect(prisma.pedidoPagoPlan.update).toHaveBeenCalledTimes(1);
+    expect(prisma.pedidoPagoPlan.update).toHaveBeenCalledWith({ where: { id: 2n }, data: { monto: new Prisma.Decimal(27) } });
+  });
+
+  it('resolverFalla exige que el pedido esté en falla y limita el recargo', async () => {
+    const sinFalla = crear({ motivoFalla: null });
+    await expect(sinFalla.servicio.resolverFalla('77', { nota: 'x', cierre: 'REPROGRAMADO', recargo: 7 }, admin)).rejects.toMatchObject({ response: { codigo: 'SIN_FALLA' } });
+    expect(sinFalla.prisma.pedido.update).not.toHaveBeenCalled();
+    const exceso = crear({});
+    await expect(exceso.servicio.resolverFalla('77', { nota: 'x', cierre: 'REPROGRAMADO', recargo: 5000 }, admin)).rejects.toMatchObject({ response: { codigo: 'RECARGO_EXCESIVO' } });
+    expect(exceso.prisma.pedido.update).not.toHaveBeenCalled();
   });
 });

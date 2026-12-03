@@ -53,4 +53,13 @@ describe('PagosAnalisisService', () => {
     expect(consultas.filter((s) => s.includes("NOT IN ('ANULADO','RECHAZADO')"))).toHaveLength(3);
     expect(r.porMedio[0]).toMatchObject({ medio: 'YAPE_CULQI', pedidos: 2, monto: 50 });
   });
+
+  it('excluye consumo del personal y pagos en línea sin pagar, y resta la devolución parcial de Culqi', async () => {
+    const consultas: string[] = [];
+    const prisma = { $queryRaw: jest.fn(async (q: { sql: string }) => (consultas.push(q.sql), [])) };
+    await new PagosAnalisisService(prisma as never).resumen({ desde: '2026-11-10', hasta: '2026-11-11' }, true, new Date('2026-11-11T20:00:00Z'));
+    const base = consultas.filter((q) => q.includes('FROM pedido pe'));
+    expect(base.every((q) => q.includes('pe.es_personal = false') && q.includes("pe.estado <> 'POR_PAGAR'"))).toBe(true);
+    expect(consultas.find((q) => q.includes('GROUPING SETS'))).toContain('jsonb_array_elements(i.devoluciones)');
+  });
 });

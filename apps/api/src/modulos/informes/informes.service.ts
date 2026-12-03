@@ -4,6 +4,7 @@ import { PrismaService } from '../../comun/prisma/prisma.service';
 import { inicioDiaLimaIso, finDiaLimaIso, horaLimaEntera, pedidoVivoDeHoy } from '../../comun/fechas-lima';
 import { COORDENADAS_LOCAL_DEFAULT, DATOS_LOCAL_DEFAULT } from '../local/local.service';
 import { cobroVigente } from '../caja/caja.calculo';
+import { SIN_ABANDONADOS_EN_LINEA } from '../../comun/pago-online-pendiente';
 import { FiltroInformeDto, FiltroMapaDto } from './dto/filtro-informe.dto';
 import { FiltroIndicadoresDto, rangoIndicadores } from './dto/filtro-indicadores.dto';
 import {
@@ -110,7 +111,8 @@ export class InformesService {
    */
   private armarWherePedidos(filtro: FiltroInformeDto) {
     const { desde, hasta, canal, pago, modalidad } = filtro;
-    const where: any = {};
+    // Mismo criterio que el Cierre y el escritorio operativo: sin pagos en línea abandonados ni consumo del personal
+    const where: any = { es_personal: false, AND: [SIN_ABANDONADOS_EN_LINEA] };
     if (desde || hasta) {
       where.creado_en = {};
       if (desde) where.creado_en.gte = inicioDiaLimaIso(desde);
@@ -126,6 +128,33 @@ export class InformesService {
       where.pago_metodo = pago.toUpperCase();
     }
     return where;
+  }
+
+  /** Filtro de fechas (YYYY-MM-DD) sobre una columna DATE (caja.fecha, consumo.fecha). */
+  private rangoFechaDia(filtro: FiltroInformeDto) {
+    const f: any = {};
+    if (filtro.desde) f.gte = new Date(`${filtro.desde}T00:00:00.000Z`);
+    if (filtro.hasta) f.lte = new Date(`${filtro.hasta}T00:00:00.000Z`);
+    return Object.keys(f).length ? { fecha: f } : {};
+  }
+
+  /** Nombre de quien cerró cada caja (party) y esperado de efectivo guardado en el cierre. */
+  private async cierresConDatos(filtro: FiltroInformeDto, resultado?: string) {
+    const cierres = await this.prisma.cierreCaja.findMany({
+      where: { ...(resultado ? { resultado } : {}), caja: this.rangoFechaDia(filtro) },
+      include: { caja: true, medios: true },
+    });
+    const ids = [...new Set(cierres.map((c) => c.caja?.cerrada_por).filter((x) => x != null))] as bigint[];
+    const partes = ids.length
+      ? await this.prisma.party.findMany({ where: { id: { in: ids } }, include: { persona: true } })
+      : [];
+    const nombre = new Map(partes.map((p) => [String(p.id), `${p.persona?.nombres ?? ''} ${p.persona?.apellidos ?? ''}`.trim() || `Usuario #${p.id}`]));
+    return cierres.map((c) => ({
+      c,
+      cajero: c.caja?.cerrada_por != null ? nombre.get(String(c.caja.cerrada_por)) ?? `Usuario #${c.caja.cerrada_por}` : '-',
+      fecha: c.caja?.fecha ? new Date(c.caja.fecha).toLocaleDateString('es-PE', { timeZone: 'UTC' }) : '-',
+      esperado: c.medios?.find((m) => m.medio === 'EFECTIVO')?.sistema,
+    }));
   }
 
   /**
@@ -741,7 +770,7 @@ export class InformesService {
 
       case 'pago': {
         const cobroPagos = await this.prisma.cobroPago.findMany({
-          where: { cobro: { anulado_en: null, pedido: where } },
+          where: { cobro: { anulado_en: null, pedido: { ...where, estado: { notIn: ['RECHAZADO', 'ANULADO'] } } } },
         });
         const pMap: Record<string, { count: number; monto: number }> = {};
         let totP = 0;
@@ -806,17 +835,16 @@ export class InformesService {
       }
 
       case 'cierres': {
-        const cierres = await this.prisma.cierreCaja.findMany({
-          include: { caja: true },
-        });
-        const rows = cierres.map((c) => [
+        const filas = await this.cierresConDatos(filtro);
+        const rows = filas.map(({ c, cajero, fecha }) => [
           `CIE-${c.caja_id}`,
-          c.caja?.fecha ? new Date(c.caja.fecha).toLocaleDateString('es-PE') : '-',
-          'Cajero',
+          fecha,
+          cajero,
           this.soles(Number(c.caja?.apertura || 0)),
-          c.resultado || 'OK',
+          c.resultado || '-',
           c.nota || 'Sin observaciones',
         ]);
+        const conDif = filas.filter((f) => f.c.resultado === 'NO_CUADRA').length;
         return {
           id: d.id,
           nombre: d.n,
@@ -825,8 +853,8 @@ export class InformesService {
           periodoTexto,
           filtrosActivosTexto,
           kpis: [
-            { n: 'Cierres', v: String(cierres.length) },
-            { n: 'Estado general', v: cierres.length > 0 ? 'Conforme' : 'Sin cierres' },
+            { n: 'Cierres', v: String(filas.length) },
+            { n: 'Estado general', v: filas.length === 0 ? 'Sin cierres' : conDif === 0 ? 'Conforme' : `${conDif} con diferencia` },
           ],
           cols: ['Cierre', 'Fecha', 'Cajero', 'Apertura', 'Resultado', 'Nota'],
           rows,
@@ -834,26 +862,32 @@ export class InformesService {
       }
 
       case 'medios': {
+        const rangoCobro: any = {};
+        if (filtro.desde) rangoCobro.gte = inicioDiaLimaIso(filtro.desde);
+        if (filtro.hasta) rangoCobro.lte = finDiaLimaIso(filtro.hasta);
         const cobroPagos = await this.prisma.cobroPago.findMany({
-          where: { cobro: { anulado_en: null } },
+          where: { cobro: { anulado_en: null, ...(Object.keys(rangoCobro).length ? { en: rangoCobro } : {}) } },
           include: { cobro: true },
         });
         const fMap: Record<string, Record<string, number>> = {};
         for (const cp of cobroPagos) {
-          const f = new Date(cp.cobro.en).toLocaleDateString('es-PE');
+          const f = diaLima(new Date(cp.cobro.en));
           fMap[f] = fMap[f] || {};
           const medio = cp.medio?.toUpperCase() || 'EFECTIVO';
-          fMap[f][medio] = (fMap[f][medio] || 0) + Number(cp.monto || 0);
+          // Como el Cierre: lo que entró por el medio es venta + propina
+          fMap[f][medio] = (fMap[f][medio] || 0) + Number(cp.monto || 0) + Number(cp.propina || 0);
         }
-        const rows = Object.entries(fMap).map(([f, mData]) => {
-          const ef = mData['EFECTIVO'] || 0;
-          const yap = mData['YAPE'] || 0;
-          const pli = mData['PLIN'] || 0;
-          const tr = mData['TRANSFERENCIA'] || 0;
-          const tar = mData['TARJETA'] || 0;
-          const tot = ef + yap + pli + tr + tar;
-          return [f, this.soles(ef), this.soles(yap), this.soles(pli), this.soles(tr), this.soles(tar), this.soles(tot)];
-        });
+        const rows = Object.entries(fMap)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([f, mData]) => {
+            const ef = mData['EFECTIVO'] || 0;
+            const yap = mData['YAPE'] || 0;
+            const pli = mData['PLIN'] || 0;
+            const tr = mData['TRANSFERENCIA'] || 0;
+            const tar = mData['TARJETA'] || 0;
+            const tot = ef + yap + pli + tr + tar;
+            return [f, this.soles(ef), this.soles(yap), this.soles(pli), this.soles(tr), this.soles(tar), this.soles(tot)];
+          });
         return {
           id: d.id,
           nombre: d.n,
@@ -871,14 +905,11 @@ export class InformesService {
       }
 
       case 'arqueo': {
-        const diferencias = await this.prisma.cierreCaja.findMany({
-          where: { resultado: { not: 'OK' } },
-          include: { caja: true },
-        });
-        const rows = diferencias.map((c) => [
-          c.caja?.fecha ? new Date(c.caja.fecha).toLocaleDateString('es-PE') : '-',
-          'Cajero',
-          this.soles(Number(c.caja?.apertura || 0)),
+        const diferencias = await this.cierresConDatos(filtro, 'NO_CUADRA');
+        const rows = diferencias.map(({ c, cajero, fecha, esperado }) => [
+          fecha,
+          cajero,
+          esperado == null ? '-' : this.soles(Number(esperado)),
           c.resultado,
           c.nota || 'Sin nota de descargo',
         ]);
@@ -890,7 +921,7 @@ export class InformesService {
           periodoTexto,
           filtrosActivosTexto,
           kpis: [{ n: 'Cierres con diferencia', v: String(diferencias.length) }],
-          cols: ['Fecha', 'Cajero', 'Esperado', 'Resultado', 'Observación'],
+          cols: ['Fecha', 'Cajero', 'Esperado (efectivo)', 'Resultado', 'Observación'],
           rows,
         };
       }
@@ -1127,7 +1158,7 @@ export class InformesService {
             party: {
               include: {
                 persona: true,
-                pedidos: true,
+                pedidos: { where: { estado: { notIn: ['RECHAZADO', 'ANULADO'] }, es_personal: false } },
                 roles: { include: { customer_detail: true } },
               },
             },
@@ -1138,7 +1169,7 @@ export class InformesService {
             const persona = c.party?.persona;
             const nombre = persona ? `${persona.nombres} ${persona.apellidos || ''}`.trim() : `Cliente #${c.party_id}`;
             const pedidosCount = c.party?.pedidos?.length || 0;
-            const puntos = Number(c.party?.roles?.[0]?.customer_detail?.puntos || 0);
+            const puntos = Number(c.party?.roles?.find((r) => r.rol === 'CLIENTE')?.customer_detail?.puntos || 0);
             return [nombre, 'Cliente frecuente', String(pedidosCount), String(puntos)];
           })
           .sort((a, b) => Number(b[2]) - Number(a[2]));
@@ -1209,24 +1240,29 @@ export class InformesService {
 
       case 'creditos': {
         const consumos = await this.prisma.consumoPersonal.findMany({
+          where: this.rangoFechaDia(filtro),
           include: { party: { include: { persona: true } } },
           orderBy: { fecha: 'desc' },
         });
-        const trabMap: Record<string, { total: number; count: number }> = {};
+        // Igual que Créditos: lo pagado (pagado_en) se separa de lo pendiente
+        const trabMap: Record<string, { total: number; pendiente: number; count: number }> = {};
         for (const c of consumos) {
           const persona = c.party?.persona;
           const nombre = persona ? `${persona.nombres} ${persona.apellidos || ''}`.trim() : `Trabajador #${c.party_id}`;
-          trabMap[nombre] = trabMap[nombre] || { total: 0, count: 0 };
+          trabMap[nombre] = trabMap[nombre] || { total: 0, pendiente: 0, count: 0 };
           trabMap[nombre].total += Number(c.monto || 0);
+          if (!c.pagado_en) trabMap[nombre].pendiente += Number(c.monto || 0);
           trabMap[nombre].count += 1;
         }
         const rows = Object.entries(trabMap).map(([t, data]) => [
           t,
           String(data.count),
-          this.soles(data.total),
+          this.soles(data.pendiente),
+          this.soles(data.total - data.pendiente),
           this.soles(data.total),
         ]);
         const totConsumo = consumos.reduce((acc, c) => acc + Number(c.monto || 0), 0);
+        const totPendiente = consumos.filter((c) => !c.pagado_en).reduce((acc, c) => acc + Number(c.monto || 0), 0);
         return {
           id: d.id,
           nombre: d.n,
@@ -1236,11 +1272,12 @@ export class InformesService {
           filtrosActivosTexto,
           kpis: [
             { n: 'Trabajadores con consumo', v: String(rows.length) },
-            { n: 'Total acumulado', v: this.soles(totConsumo) },
+            { n: 'Total del período', v: this.soles(totConsumo) },
+            { n: 'Pendiente de pago', v: this.soles(totPendiente) },
           ],
-          cols: ['Trabajador', 'Consumos', 'Mes actual', 'Total'],
+          cols: ['Trabajador', 'Consumos', 'Pendiente', 'Pagado', 'Total'],
           rows,
-          nota: 'El descuento del pago se hace fuera del sistema.',
+          nota: 'Pendiente = consumos que aún no se pagan. El descuento del pago se hace fuera del sistema.',
         };
       }
 
@@ -1248,7 +1285,8 @@ export class InformesService {
         const pedidos = await this.prisma.pedido.findMany({
           where: {
             ...where,
-            OR: [{ canal: 'CARTA' }, { modalidad: 'DELIVERY' }],
+            estado: { notIn: ['RECHAZADO', 'ANULADO'] },
+            AND: [...(where.AND ?? []), { modalidad: 'DELIVERY' }],
           },
           include: { cobros: true },
         });

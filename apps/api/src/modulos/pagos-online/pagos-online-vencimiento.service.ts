@@ -6,6 +6,7 @@ import { RedisService } from '../../comun/redis/redis.service';
 import { adquirirCandado } from '../../comun/redis/candado.util';
 import { usuarioSistema } from './usuario-sistema';
 import { PedidosEstadoService } from '../pedidos-admin/pedidos-estado.service';
+import { PagosOnlineService } from './pagos-online.service';
 
 export const ESPERA_PAGO_DEFECTO_MIN = 15;
 const INTERVALO_MS = 60_000;
@@ -24,6 +25,7 @@ export class PagosOnlineVencimientoService implements OnModuleInit, OnModuleDest
     private readonly redis: RedisService,
     private readonly pedidos: PedidosEstadoService,
     @Optional() private readonly outbox?: OutboxWhatsappService,
+    @Optional() private readonly pagos?: PagosOnlineService,
   ) {}
 
   onModuleInit() {
@@ -41,7 +43,20 @@ export class PagosOnlineVencimientoService implements OnModuleInit, OnModuleDest
   async ciclo(ahora = new Date()): Promise<number> {
     const candado = await adquirirCandado(this.redis.obtenerCliente(), 'lock:pagos-online:vencimiento', INTERVALO_MS - 5000);
     if (!candado.adquirido) return 0;
+    // Primero se concilian los cargos dudosos (timeout/5xx): así un pago real no se anula y uno no cobrado queda FALLIDO y vence
+    await this.conciliarDudosos(ahora);
     return this.anularVencidos(ahora);
+  }
+
+  /** Concilia con Culqi los intentos PENDIENTE/PROCESANDO de más de 10 min (el candado del ciclo evita solapes). */
+  async conciliarDudosos(ahora: Date): Promise<number> {
+    if (!this.pagos) return 0;
+    try {
+      return await this.pagos.conciliarDudosos(ahora, 10, await this.minutosEspera());
+    } catch (e: any) {
+      this.logger.error(`Conciliación de pagos dudosos: ${e?.message}`);
+      return 0;
+    }
   }
 
   async minutosEspera(): Promise<number> {

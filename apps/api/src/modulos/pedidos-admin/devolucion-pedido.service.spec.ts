@@ -31,7 +31,7 @@ describe('DevolucionPedidoService', () => {
 
   const construir = (
     sobrescribe: Partial<typeof pedidoBase> = {},
-    opciones: { cajaAbierta?: boolean; baja?: () => Promise<any>; cuentaCancelado?: number; createFalla?: unknown } = {},
+    opciones: { cajaAbierta?: boolean; baja?: () => Promise<any>; cuentaCancelado?: number; createFalla?: unknown; cobro?: any } = {},
   ) => {
     const cajaAbierta = opciones.cajaAbierta ?? true;
     const cajaFila = cajaAbierta ? { id: 1n, estado: 'ABIERTA' } : null;
@@ -52,6 +52,7 @@ describe('DevolucionPedidoService', () => {
         count: jest.fn().mockResolvedValue(opciones.cuentaCancelado ?? 1),
       },
       caja: { findUnique: jest.fn().mockResolvedValue(cajaFila) },
+      cobro: { findFirst: jest.fn().mockResolvedValue(opciones.cobro ?? null) },
       comprobante: { findUnique: jest.fn().mockResolvedValue({ baja_estado: null }) },
       party: { findMany: jest.fn().mockResolvedValue([]) },
       $transaction: jest.fn(async (fn: any) => fn(tx)),
@@ -79,6 +80,23 @@ describe('DevolucionPedidoService', () => {
     it('rechaza un pedido que no fue cancelado por no recibir', async () => {
       const { servicio } = construir({}, { cuentaCancelado: 0 });
       expect(await codigoDe(servicio.sugerencia('7'))).toBe('PEDIDO_NO_DEVOLVIBLE');
+    });
+  });
+
+  describe('registrar: medio y rol', () => {
+    const cobroYape = { pagos: [{ medio: 'YAPE', monto: 50 }] };
+    it('un no-ADMIN no devuelve por otro medio que el pagado (DEVOLUCION_OTRO_MEDIO)', async () => {
+      const { servicio } = construir({}, { cobro: cobroYape });
+      expect(await codigoDe(servicio.registrar('7', { montoDevuelto: 45, medio: 'EFECTIVO' }, usuario, 1n))).toBe('DEVOLUCION_OTRO_MEDIO');
+    });
+    it('el ADMIN sí puede devolver por otro medio', async () => {
+      const { servicio } = construir({}, { cobro: cobroYape });
+      const r = await servicio.registrar('7', { montoDevuelto: 45, medio: 'EFECTIVO' }, { partyId: '1', rol: 'ADMIN' } as any, 1n);
+      expect(r).toBeDefined();
+    });
+    it('un mozo no devuelve en efectivo', async () => {
+      const { servicio } = construir({}, {});
+      expect(await codigoDe(servicio.registrar('7', { montoDevuelto: 45, medio: 'EFECTIVO' }, { partyId: '4', rol: 'MOZO' } as any, 4n))).toBe('DEVOLUCION_EFECTIVO_SIN_PERMISO');
     });
   });
 

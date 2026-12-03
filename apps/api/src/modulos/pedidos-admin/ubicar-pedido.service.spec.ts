@@ -30,6 +30,7 @@ describe('UbicarPedidoService', () => {
       pedido: { findUnique: jest.fn().mockResolvedValue(pedido()), update: jest.fn().mockResolvedValue({ id: 7n, codigo: 'CP-W007' }) },
       parametro: { findUnique: jest.fn().mockResolvedValue({ valor: 70 }) },
       oferta: { findMany: jest.fn().mockResolvedValue([]), update: jest.fn() },
+      pedidoPagoPlan: { findMany: jest.fn().mockResolvedValue([]), update: jest.fn(), delete: jest.fn() },
       $transaction: jest.fn(async (fn: any) => fn(prisma)),
     };
     zonas = { detectar: jest.fn().mockResolvedValue({ zonaId: 3n, codigo: 'Z3', tarifa: 6 }) };
@@ -85,6 +86,32 @@ describe('UbicarPedidoService', () => {
     await expect(service.ubicar('7', { lat: 1, lng: 1 }, usuario)).rejects.toBeInstanceOf(ConflictException);
     prisma.pedido.findUnique.mockResolvedValue(pedido({ pago_estado: 'PAGADO' }));
     await expect(service.ubicar('7', { lat: 1, lng: 1 }, usuario)).rejects.toMatchObject({ response: { codigo: 'PEDIDO_PAGADO' } });
+  });
+
+  it('el envío real sube el renglón EFECTIVO del plan y baja paga_con si ya no alcanza', async () => {
+    prisma.pedido.findUnique.mockResolvedValue(pedido({ paga_con: 30, propina: 0 }));
+    prisma.pedidoPagoPlan.findMany.mockResolvedValue([{ id: 1n, medio: 'YAPE', monto: 10 }, { id: 2n, medio: 'EFECTIVO', monto: 30 }]);
+    await service.ubicar('7', { lat: -12.05, lng: -76.97 }, usuario);
+    expect(prisma.pedidoPagoPlan.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 2n } }));
+    expect(Number(prisma.pedidoPagoPlan.update.mock.calls[0][0].data.monto)).toBe(36);
+    expect(prisma.pedido.update).toHaveBeenCalledWith({ where: { id: 7n }, data: { paga_con: null } });
+  });
+
+  it('un pedido COORDINADO no cambia de total al ubicarlo', async () => {
+    prisma.pedido.findUnique.mockResolvedValue(pedido({ pago_estado: 'COORDINADO' }));
+    await expect(service.ubicar('7', { lat: 1, lng: 1 }, usuario)).rejects.toMatchObject({ response: { codigo: 'PEDIDO_PAGADO' } });
+  });
+
+  it('re-ubicar un pedido que ya tenía envío no vuelve a contar el uso de la promo de envío', async () => {
+    const envioGratis = require('../ofertas/envio-gratis-promo');
+    const espia = jest.spyOn(envioGratis, 'calcularEnvioDelivery').mockResolvedValue({ envio: 0, promo: { id: '9' } });
+    prisma.pedido.findUnique.mockResolvedValue(pedido({ envio: 0, total: 40 }));
+    await service.ubicar('7', { lat: -12.05, lng: -76.97 }, usuario);
+    expect(prisma.oferta.update).not.toHaveBeenCalled();
+    prisma.pedido.findUnique.mockResolvedValue(pedido({ envio: null }));
+    await service.ubicar('7', { lat: -12.05, lng: -76.97 }, usuario);
+    expect(prisma.oferta.update).toHaveBeenCalledTimes(1);
+    espia.mockRestore();
   });
 
   it('pedido inexistente', async () => {

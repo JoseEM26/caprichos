@@ -38,6 +38,14 @@ describe('adelantos de pedidos programados y caja del día', () => {
     expect(m.sistemaTarjeta).toBe(12.5);
   });
 
+  it('el adelanto por Yape, Plin o transferencia suma a su medio y no a tarjeta', async () => {
+    const m = await calcularMontosCaja(cliente([], [{ medio: 'YAPE', monto: 10 }, { medio: 'PLIN', monto: 20 }, { medio: 'TRANSFERENCIA', monto: 30 }]), caja(1n));
+    expect(m.sistemaYape).toBe(10);
+    expect(m.sistemaPlin).toBe(20);
+    expect(m.sistemaTransferencia).toBe(30);
+    expect(m.sistemaTarjeta).toBe(0);
+  });
+
   it('sin adelantos todo queda igual y el pedido sin adelanto cobra el total', async () => {
     const m = await calcularMontosCaja(cliente([], []), caja(1n));
     expect(m.esperadoEfectivo).toBe(100);

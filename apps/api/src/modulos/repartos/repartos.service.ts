@@ -15,7 +15,7 @@ import { PrismaService } from '../../comun/prisma/prisma.service';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { EventosGateway } from '../../comun/socket/eventos.gateway';
 import { UsuarioAutenticado } from '../acceso/acceso.tipos';
-import { esAdminOSupervisor } from '../acceso/roles-usuario';
+import { esAdminOSupervisor, esSoloReparto } from '../acceso/roles-usuario';
 import {
   COORDENADAS_LOCAL_DEFAULT,
   Coordenadas,
@@ -38,6 +38,9 @@ import {
   sumarARuta,
 } from './rutas-reparto';
 import { FiltrarRutasDto } from './dto/filtrar-rutas.dto';
+
+/** Tope del recargo al resolver una falla (S/): evita un monto tipeado de más en total/envío. */
+const RECARGO_FALLA_MAXIMO = 500;
 
 /** Campos mínimos de las líneas: cuenta de productos y a qué área de cocina va cada una. */
 const LINEAS_AREAS = {
@@ -342,7 +345,7 @@ export class RepartosService {
     // Regla de privacidad: el teléfono completo del cliente SOLO se muestra después de tomar el pedido.
     // Si el usuario es REPARTIDOR y el pedido aún no está tomado por él, el teléfono se oculta (null).
     let clienteTelefono: string | null = p.cliente_telefono ?? null;
-    const esRepartidor = usuarioActual?.rol === 'REPARTIDOR';
+    const esRepartidor = esSoloReparto(usuarioActual);
     const esMio =
       p.repartidor_party_id != null &&
       usuarioActual?.partyId != null &&
@@ -689,7 +692,7 @@ export class RepartosService {
    * Sin montos: solo código, cliente, estado final y hora.
    */
   async listarRutas(filtros: FiltrarRutasDto, usuario: UsuarioAutenticado, soloPropias = false) {
-    const esRepartidor = usuario.rol === 'REPARTIDOR' || soloPropias;
+    const esRepartidor = esSoloReparto(usuario) || soloPropias;
     const where: Prisma.RutaRepartoWhereInput = {};
     if (esRepartidor) {
       // Aislamiento: el repartidor solo ve las suyas, ignore el filtro que mande
@@ -770,7 +773,7 @@ export class RepartosService {
       modalidad: 'DELIVERY',
     };
 
-    if (usuario && usuario.rol === 'REPARTIDOR') {
+    if (usuario && esSoloReparto(usuario)) {
       const miPartyId = BigInt(usuario.partyId);
       where.repartidor_party_id = miPartyId;
     } else if (filtros.repartidor) {
@@ -1014,7 +1017,7 @@ export class RepartosService {
    * Conteo por lado (Norte, Sur, Este, Oeste respecto del local) y por zona.
    */
   async obtenerResumen(usuario?: UsuarioAutenticado) {
-    if (usuario && usuario.rol === 'REPARTIDOR') {
+    if (esSoloReparto(usuario)) {
       return {
         lados: { Norte: 0, Sur: 0, Este: 0, Oeste: 0 },
         zonas: {},
@@ -1054,7 +1057,7 @@ export class RepartosService {
    * Los anulados y los que tienen falla quedan fuera (van a incidentes).
    */
   async contadoresDelivery(usuario: UsuarioAutenticado) {
-    if (usuario.rol === 'REPARTIDOR') {
+    if (esSoloReparto(usuario)) {
       throw new ForbiddenException({
         codigo: 'SOLO_CAJA_ADMIN',
         mensaje: 'Los contadores de delivery no son para repartidores',
@@ -1085,7 +1088,7 @@ export class RepartosService {
    * y los pedidos sin tomar, más el resumen de libres y ocupados. Reutiliza listarTodos.
    */
   async obtenerPanelRepartidores(usuario: UsuarioAutenticado) {
-    if (usuario.rol === 'REPARTIDOR') {
+    if (esSoloReparto(usuario)) {
       throw new ForbiddenException({
         codigo: 'SOLO_CAJA_ADMIN',
         mensaje: 'El panel de repartidores no es para repartidores',
@@ -1180,7 +1183,7 @@ export class RepartosService {
    * de días anteriores, cada uno con su sección, para saber qué lleva y entrega cada quien.
    */
   async listarSeguimiento(usuario: UsuarioAutenticado) {
-    if (usuario.rol === 'REPARTIDOR') {
+    if (esSoloReparto(usuario)) {
       throw new ForbiddenException({
         codigo: 'SOLO_CAJA_ADMIN',
         mensaje: 'El seguimiento de repartos no es para repartidores',
@@ -1392,7 +1395,7 @@ export class RepartosService {
       });
     }
 
-    if (usuario && usuario.rol === 'REPARTIDOR') {
+    if (esSoloReparto(usuario)) {
       const partyId = BigInt(usuario.partyId);
       if (pedido.repartidor_party_id == null || BigInt(pedido.repartidor_party_id) !== partyId) {
         throw new ForbiddenException({
@@ -1492,7 +1495,7 @@ export class RepartosService {
       });
     }
 
-    if (usuario && usuario.rol === 'REPARTIDOR') {
+    if (esSoloReparto(usuario)) {
       const partyId = BigInt(usuario.partyId);
       if (pedido.repartidor_party_id == null || BigInt(pedido.repartidor_party_id) !== partyId) {
         throw new ForbiddenException({
@@ -1607,7 +1610,7 @@ export class RepartosService {
       });
     }
 
-    if (usuario && usuario.rol === 'REPARTIDOR') {
+    if (esSoloReparto(usuario)) {
       const partyId = BigInt(usuario.partyId);
       if (pedido.repartidor_party_id == null || BigInt(pedido.repartidor_party_id) !== partyId) {
         throw new ForbiddenException({
@@ -1735,7 +1738,7 @@ export class RepartosService {
       });
     }
 
-    if (usuario && usuario.rol === 'REPARTIDOR') {
+    if (usuario && esSoloReparto(usuario)) {
       const partyId = BigInt(usuario.partyId);
       if (pedido.repartidor_party_id == null || BigInt(pedido.repartidor_party_id) !== partyId) {
         throw new ForbiddenException({
@@ -1784,7 +1787,7 @@ export class RepartosService {
       });
     }
 
-    if (usuario && usuario.rol === 'REPARTIDOR') {
+    if (esSoloReparto(usuario)) {
       const partyId = BigInt(usuario.partyId);
       if (pedido.repartidor_party_id == null || BigInt(pedido.repartidor_party_id) !== partyId) {
         throw new ForbiddenException({
@@ -1792,6 +1795,14 @@ export class RepartosService {
           mensaje: 'Este pedido no está asignado a tu usuario',
         });
       }
+    }
+
+    // Solo se reporta falla de un pedido que el repartidor lleva: ENTREGADO/ANULADO no se reabre (borraría la deuda de efectivo)
+    if (pedido.anulado_en != null || !['EN_CAMINO', 'LISTO'].includes(String(pedido.estado))) {
+      throw new ConflictException({
+        codigo: 'ESTADO_INVALIDO',
+        mensaje: 'Solo se reporta falla de un pedido en camino (o listo con repartidor)',
+      });
     }
 
     // Regla DT-70: al menos 2 llamadas registradas si es NO_CONTESTA
@@ -2047,7 +2058,7 @@ export class RepartosService {
       });
     }
 
-    if (usuario && usuario.rol === 'REPARTIDOR') {
+    if (esSoloReparto(usuario)) {
       const partyId = BigInt(usuario.partyId);
       if (pedido.repartidor_party_id == null || BigInt(pedido.repartidor_party_id) !== partyId) {
         throw new ForbiddenException({
@@ -2055,6 +2066,17 @@ export class RepartosService {
           mensaje: 'Este pedido no está asignado a tu usuario',
         });
       }
+    }
+
+    // Solo se resuelve una falla abierta: sin motivo_falla el pedido no está en falla (no se le suma recargo ni se reabre)
+    if (pedido.motivo_falla == null) {
+      throw new ConflictException({ codigo: 'SIN_FALLA', mensaje: 'Este pedido no tiene una falla de entrega por resolver' });
+    }
+    if (dto.recargo != null && dto.recargo > RECARGO_FALLA_MAXIMO) {
+      throw new BadRequestException({
+        codigo: 'RECARGO_EXCESIVO',
+        mensaje: `El recargo no puede pasar de S/ ${RECARGO_FALLA_MAXIMO}`,
+      });
     }
 
     const ahora = new Date();
@@ -2093,6 +2115,15 @@ export class RepartosService {
     };
 
     if (dto.recargo != null && dto.recargo > 0) {
+      // El plan de pago sigue al total: el recargo va al renglón EFECTIVO (o al único/último medio) para que Caja cobre lo mismo que dice el total
+      const plan = await db.pedidoPagoPlan.findMany({ where: { pedido_id: pedidoId }, orderBy: { orden: 'asc' } });
+      if (plan.length > 0) {
+        const renglon = plan.find((r) => r.medio === 'EFECTIVO') ?? plan[plan.length - 1];
+        await db.pedidoPagoPlan.update({
+          where: { id: renglon.id },
+          data: { monto: new Prisma.Decimal(Math.round((Number(renglon.monto) + Number(dto.recargo)) * 100) / 100) },
+        });
+      }
       const nuevoTotal = Number(pedido.total) + Number(dto.recargo);
       dataActualizacion.total = new Prisma.Decimal(nuevoTotal);
       if (pedido.envio != null) {
@@ -2538,7 +2569,7 @@ export class RepartosService {
       });
     }
 
-    if (usuario && usuario.rol === 'REPARTIDOR') {
+    if (esSoloReparto(usuario)) {
       const partyId = BigInt(usuario.partyId);
       if (pedido.repartidor_party_id == null || BigInt(pedido.repartidor_party_id) !== partyId) {
         throw new ForbiddenException({
@@ -2560,6 +2591,10 @@ export class RepartosService {
         codigo: 'YA_ENTREGADO',
         mensaje: 'No se puede liberar un pedido que ya fue entregado',
       });
+    }
+    // Solo LISTO/EN_CAMINO vivos: un anulado (o uno en COLA/PREPARANDO) no vuelve a LISTO
+    if (pedido.anulado_en != null || !['LISTO', 'EN_CAMINO'].includes(String(pedido.estado))) {
+      throw new ConflictException({ codigo: 'ESTADO_INVALIDO', mensaje: 'Solo se libera un pedido listo o en camino' });
     }
 
     const ahora = new Date();
@@ -2622,7 +2657,7 @@ export class RepartosService {
    */
   async cerrarRuta(repartidorId: string | undefined, usuario: UsuarioAutenticado, ip?: string) {
     let partyId: bigint;
-    if (usuario.rol === 'REPARTIDOR') {
+    if (esSoloReparto(usuario)) {
       partyId = BigInt(usuario.partyId);
     } else {
       this.exigirCajaOAdmin(usuario);
@@ -2773,7 +2808,7 @@ export class RepartosService {
       });
     }
 
-    if (usuario && usuario.rol === 'REPARTIDOR') {
+    if (esSoloReparto(usuario)) {
       const partyId = BigInt(usuario.partyId);
       if (pedido.repartidor_party_id == null || BigInt(pedido.repartidor_party_id) !== partyId) {
         throw new ForbiddenException({
@@ -2788,6 +2823,9 @@ export class RepartosService {
         codigo: 'YA_ENTREGADO',
         mensaje: 'No se puede reasignar un pedido que ya fue entregado',
       });
+    }
+    if (pedido.anulado_en != null || !['LISTO', 'EN_CAMINO'].includes(String(pedido.estado))) {
+      throw new ConflictException({ codigo: 'ESTADO_INVALIDO', mensaje: 'Solo se reasigna un pedido listo o en camino' });
     }
     exigirDeliveryUbicado(pedido);
 
@@ -3313,7 +3351,7 @@ export class RepartosService {
     const maxOpciones = Math.min(5, Math.max(1, Math.round(Number(filaMax?.valor)) || 3));
 
     let cupo = config.maxPedidos;
-    if (usuario?.rol === 'REPARTIDOR') {
+    if (usuario && esSoloReparto(usuario)) {
       const activos = await this.prisma.pedido.count({
         where: { repartidor_party_id: BigInt(usuario.partyId), estado: { in: ['LISTO', 'EN_CAMINO'] } },
       });
@@ -3382,7 +3420,7 @@ export class RepartosService {
     }
 
     let destino = actor;
-    if (usuario.rol === 'REPARTIDOR') {
+    if (esSoloReparto(usuario)) {
       if (dto.repartidorPartyId && dto.repartidorPartyId !== String(actor)) {
         throw new ForbiddenException({ codigo: 'NO_ASIGNADO', mensaje: 'Solo puedes tomar rutas para ti' });
       }

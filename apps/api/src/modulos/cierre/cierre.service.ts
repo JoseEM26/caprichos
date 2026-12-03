@@ -4,11 +4,13 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
 import { pedidoDebeEstarCobrado, MOTIVO_SIN_COBRO_MIN } from '../pedidos';
 import { tieneRol } from '../acceso/roles-usuario';
+import { repartirPropina } from '../propinas/propinas.util';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../comun/prisma/prisma.service';
 import { RedisService } from '../../comun/redis/redis.service';
@@ -138,6 +140,8 @@ function exigirAdmin(usuario: UsuarioAutenticado | undefined, mensaje: string) {
 
 @Injectable()
 export class CierreService {
+  private readonly logger = new Logger(CierreService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly redisService: RedisService,
@@ -220,10 +224,18 @@ export class CierreService {
   ): Promise<MontosCierre> {
     const montos = await calcularMontosCaja(cliente, caja);
     const { inicio, fin } = rangoDiaCaja(caja.fecha);
-    const filas = await cliente.devolucionPedido.findMany({
+    const filasTodas = await cliente.devolucionPedido.findMany({
       where: { creado_en: { gte: inicio, lt: fin } },
-      select: { medio: true, monto_devuelto: true, creado_en: true },
+      select: { pedido_id: true, medio: true, monto_devuelto: true, creado_en: true },
     });
+    // Un cobro de ESTA caja que se anuló ya salió de lo cobrado (calcularMontosCaja solo lee los vigentes): restar además su devolución
+    // lo contaría dos veces. La devolución de un cobro de otra caja (ya cerrada) sí resta hoy: ese dinero entró antes y sale hoy.
+    const anuladosAqui = new Set(
+      (await cliente.cobro.findMany({ where: { caja_id: caja.id, anulado_en: { not: null } }, select: { pedido_id: true, anulado_en: true } }))
+        .filter((c: any) => c.anulado_en != null)
+        .map((c: any) => String(c.pedido_id)),
+    );
+    const filas = filasTodas.filter((f: any) => !anuladosAqui.has(String(f.pedido_id)));
     const devueltos = sumarDevolucionesDigitales(filas, inicio, fin);
     // Saldos cobrados y devoluciones de cambio de ubicación resueltos hoy (digital; el efectivo ya es movimiento de caja)
     const ajustes = await cliente.pedidoCambioUbicacion.findMany({
@@ -1337,6 +1349,14 @@ export class CierreService {
           digitales = (ped.verificaciones ?? []).map((v) => ({ medio: v.medio, monto: v.monto })) as typeof digitales;
         }
         if (digitales.length === 0) continue;
+        // El plan ya incluye la propina del pedido (reparto proporcional entre TODOS sus medios, como en el cobro de Caja):
+        // la parte digital asienta su propina aparte, no como venta
+        const planCompleto = (ped.planPago ?? []).length > 0 ? ped.planPago : digitales;
+        const propinasPlan = repartirPropina(planCompleto.map((f) => ({ monto: Number(f.monto) })), Number(ped.propina ?? 0));
+        const propinaDe = (f: { medio: string }) => {
+          const i = planCompleto.findIndex((x) => x === f || x.medio === f.medio);
+          return i >= 0 ? propinasPlan[i] : 0;
+        };
         await tx.cobro.create({
           data: {
             pedido_id: ped.id,
@@ -1345,7 +1365,10 @@ export class CierreService {
             credito_personal: false,
             cobrado_por: BigInt(usuario.partyId),
             pagos: {
-              create: digitales.map((f) => ({ medio: String(f.medio).toUpperCase(), monto: enPesos(aCentimos(f.monto)), propina: 0 })),
+              create: digitales.map((f) => {
+                const propina = propinaDe(f);
+                return { medio: String(f.medio).toUpperCase(), monto: enPesos(aCentimos(f.monto) - aCentimos(propina)), propina };
+              }),
             },
           },
         });
@@ -1361,14 +1384,23 @@ export class CierreService {
     // el contra entrega se cobra aquí y no pasa por Caja → cobrar: suma los puntos del cliente
     // (idempotente; si falla no deshace la liquidación)
     for (const id of pedidosIds) {
-      await cerrarValidarPagoDePedido(this.prisma, id, 'el repartidor cobró el pedido', this.eventosGateway);
+      // La liquidación ya quedó guardada: ningún posproceso puede devolver 500 (el reintento lo vería como «sin efectivo pendiente»)
+      try {
+        await cerrarValidarPagoDePedido(this.prisma, id, 'el repartidor cobró el pedido', this.eventosGateway);
+      } catch (e: any) {
+        this.logger.error(`Liquidación: no se cerró la validación de pago del pedido ${id}: ${e?.message ?? e}`);
+      }
       try {
         await this.puntosService?.acumularPorPedido(id);
       } catch {
         // sin puntos no se detiene la liquidación
       }
       // el pedido no pasó por el cobro de Caja: sus insumos por receta se descuentan aquí (idempotente)
-      await this.cobrosService.descontarInsumosSinCobro(id);
+      try {
+        await this.cobrosService.descontarInsumosSinCobro(id);
+      } catch (e: any) {
+        this.logger.error(`Liquidación: no se descontaron los insumos del pedido ${id}: ${e?.message ?? e}`);
+      }
     }
 
     const diferencia = enPesos(entregado - esperado);

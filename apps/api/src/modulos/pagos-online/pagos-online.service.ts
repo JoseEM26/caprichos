@@ -32,6 +32,9 @@ const ESTADOS_VIVOS = ['CREADO', 'PROCESANDO', 'PENDIENTE', 'APROBADO'];
 const MSG_PENDIENTE = 'Estamos confirmando tu pago. Te avisaremos en unos minutos.';
 const MSG_COBRO_PENDIENTE = 'Recibimos tu pago. Un asesor confirmará tu pedido en unos minutos.';
 const TAMANO_PAGINA = 20;
+/** Minutos tras los que un evento RECIBIDO o un cobro EN_CURSO se consideran caídos y se retoman */
+export const MIN_EVENTO_ATASCADO = 5;
+export const MIN_COBRO_EN_CURSO_ATASCADO = 10;
 
 export const MEDIOS_DEVOLUCION = ['CULQI', 'EFECTIVO', 'YAPE', 'PLIN', 'TRANSFERENCIA'];
 
@@ -367,8 +370,10 @@ export class PagosOnlineService {
    * y el pedido queda aprobado para cocina sin voucher ni revisión. Idempotente: un solo proceso lo toma.
    */
   async cobrarPedido(intentoId: bigint, comision?: ComisionCobro | null): Promise<void> {
+    // Un EN_CURSO de hace minutos es un proceso que cayó a mitad del cobro: se retoma (cobrar rechaza si ya había cobro)
+    const atascadoAntes = new Date(Date.now() - MIN_COBRO_EN_CURSO_ATASCADO * 60_000);
     const toma = await this.prisma.pagoOnlineIntento.updateMany({
-      where: { id: intentoId, estado: { in: ['APROBADO'] }, cobrado_en: null, cobro_error: null },
+      where: { id: intentoId, estado: { in: ['APROBADO'] }, cobrado_en: null, OR: [{ cobro_error: null }, { cobro_error: 'EN_CURSO', actualizado_en: { lte: atascadoAntes } }] },
       data: { cobro_error: 'EN_CURSO' },
     });
     if (toma.count === 0) return;
@@ -514,7 +519,9 @@ export class PagosOnlineService {
       if (e?.code !== 'P2002') throw e;
       const previo = await this.prisma.pagoOnlineEvento.findUnique({ where: { evento_id: eventoId } });
       // Ya procesado: se confirma sin repetir. Con error previo, se reintenta.
-      if (previo && previo.estado !== 'ERROR') return { recibido: true, duplicado: true };
+      // Un RECIBIDO que lleva minutos sin cerrarse es un proceso que cayó a medias: se reprocesa (conciliar es idempotente)
+      const atascado = previo?.estado === 'RECIBIDO' && !!previo.recibido_en && Date.now() - new Date(previo.recibido_en).getTime() > MIN_EVENTO_ATASCADO * 60_000;
+      if (previo && previo.estado !== 'ERROR' && !atascado) return { recibido: true, duplicado: true };
     }
     try {
       const estado = await this.conciliar(tipo, evento?.data);
@@ -588,6 +595,43 @@ export class PagosOnlineService {
       return 'PROCESADO';
     }
     return 'IGNORADO';
+  }
+
+  /**
+   * Tarea periódica: concilia lo que quedó a medias. (a) Intentos PROCESANDO/PENDIENTE de más de `minDudoso` minutos con cargo
+   * conocido: se consulta a Culqi y se aplica lo mismo que haría el webhook; si pasó la espera del pedido y no está cobrado,
+   * queda FALLIDO para que el vencimiento normal anule el pedido. (b) Cobros APROBADO atascados en EN_CURSO: se retoman.
+   * ponytail: un intento sin id de cargo (timeout antes de que Culqi respondiera) no se puede consultar; solo el webhook lo resuelve.
+   */
+  async conciliarDudosos(ahora = new Date(), minDudoso = 10, minEspera = 15): Promise<number> {
+    let n = 0;
+    const corte = new Date(ahora.getTime() - minDudoso * 60_000);
+    const dudosos = await this.prisma.pagoOnlineIntento.findMany({
+      where: { estado: { in: ['PROCESANDO', 'PENDIENTE'] }, actualizado_en: { lte: corte }, culqi_cargo_id: { not: null } },
+      take: 50,
+    });
+    for (const i of dudosos) {
+      try {
+        await this.conciliar('charge.creation.succeeded', { id: i.culqi_cargo_id, metadata: { intento: i.clave } });
+        const ahoraI = await this.prisma.pagoOnlineIntento.findUnique({ where: { id: i.id } });
+        if (ahoraI && ['PROCESANDO', 'PENDIENTE'].includes(ahoraI.estado) && ahoraI.creado_en.getTime() <= ahora.getTime() - minEspera * 60_000) {
+          await this.prisma.pagoOnlineIntento.updateMany({ where: { id: i.id, estado: { in: ['PROCESANDO', 'PENDIENTE'] } }, data: { estado: 'FALLIDO', mensaje: 'Culqi no confirmó el cobro a tiempo' } });
+        }
+        n += 1;
+      } catch (e: any) {
+        this.logger.warn(`Conciliación del intento ${i.id} pendiente: ${e?.message}`);
+      }
+    }
+    const atascados = await this.prisma.pagoOnlineIntento.findMany({
+      where: { estado: 'APROBADO', cobrado_en: null, cobro_error: 'EN_CURSO', actualizado_en: { lte: new Date(ahora.getTime() - MIN_COBRO_EN_CURSO_ATASCADO * 60_000) } },
+      select: { id: true },
+      take: 50,
+    });
+    for (const i of atascados) {
+      await this.cobrarPedido(i.id).catch((e: any) => this.logger.warn(`Cobro atascado ${i.id} no retomado: ${e?.message}`));
+      n += 1;
+    }
+    return n;
   }
 
   // ---------------------------------------------------------------- admin
@@ -694,15 +738,21 @@ export class PagosOnlineService {
         if (!(await this.nucleo.reservar(intento.id, intento.devuelto_centimos, monto))) throw error(409, 'DEVOLUCION_EN_CURSO', 'Hay otra devolución en curso. Intenta de nuevo.');
         try {
           devolucionId = `${medio.toLowerCase()}_${intento.id}_${Date.now()}`;
+          const fila = { id: devolucionId, monto_centimos: monto, en: new Date().toISOString(), motivo, origen: 'SISTEMA' as const, medio };
           if (medio === 'EFECTIVO') {
-            const mov = await this.prisma.$transaction((tx) => registrarEgresoDevolucionCajaHoy(tx, enPesos(monto), `Devolución pago en línea ${intento.pedido.codigo}`));
-            movimientoCajaId = mov.id.toString();
+            // Egreso y anotación en UNA transacción: si anotar falla, el egreso se revierte (no queda huérfano)
+            totalDevuelto = (await this.prisma.$transaction(async (tx) => {
+              const mov = await registrarEgresoDevolucionCajaHoy(tx, enPesos(monto), `Devolución pago en línea ${intento.pedido.codigo}`);
+              movimientoCajaId = mov.id.toString();
+              return this.nucleo.anotar(intento.id, { ...fila, movimiento_caja_id: movimientoCajaId }, tx);
+            })).totalDevuelto;
+          } else {
+            totalDevuelto = (await this.nucleo.anotar(intento.id, fila)).totalDevuelto;
           }
         } catch (e) {
           await this.nucleo.liberar(intento.id, monto);
           throw e;
         }
-        totalDevuelto = (await this.nucleo.anotar(intento.id, { id: devolucionId, monto_centimos: monto, en: new Date().toISOString(), motivo, origen: 'SISTEMA', medio, ...(movimientoCajaId ? { movimiento_caja_id: movimientoCajaId } : {}) })).totalDevuelto;
       }
     } catch (e: any) {
       if (e?.getStatus?.() === 409 && e?.response?.codigo === 'DEVOLUCION_EN_CURSO') throw e;

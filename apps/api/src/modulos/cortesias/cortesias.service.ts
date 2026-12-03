@@ -201,53 +201,67 @@ export class CortesiasService {
     const pedidoId = this.id(pedidoIdRaw, 'ID_INVALIDO');
     const lineaId = this.id(lineaIdRaw, 'ID_INVALIDO');
 
-    const pedido = await this.prisma.pedido.findUnique({
-      where: { id: pedidoId },
-      include: {
-        lineas: true,
-        cobros: { where: { anulado_en: null }, select: { id: true } },
-        comprobante: { where: { anulado_en: null }, select: { id: true } },
-      },
-    });
-    if (!pedido) throw new NotFoundException({ codigo: 'PEDIDO_NO_ENCONTRADO', mensaje: 'Pedido no encontrado' });
-    if (ESTADOS_NO_VIGENTES.includes(pedido.estado)) {
-      throw new ConflictException({ codigo: 'PEDIDO_NO_VIGENTE', mensaje: 'El pedido está anulado o rechazado' });
-    }
-    if (pedido.pago_estado === 'PAGADO' || pedido.cobros.length > 0) {
-      throw new ConflictException({
-        codigo: 'PEDIDO_YA_COBRADO',
-        mensaje: 'El pedido ya está cobrado: registra la cortesía por separado',
-      });
-    }
-    if (pedido.comprobante.length > 0) {
-      throw new ConflictException({ codigo: 'COMPROBANTE_EMITIDO', mensaje: 'El pedido ya tiene comprobante' });
-    }
-    if (Number(pedido.descuento) !== 0) {
-      throw new ConflictException({
-        codigo: 'PEDIDO_CON_DESCUENTO',
-        mensaje: 'El pedido tiene descuento: registra la cortesía por separado',
-      });
-    }
-
-    const linea = pedido.lineas.find((l) => l.id === lineaId);
-    if (!linea) throw new NotFoundException({ codigo: 'LINEA_NO_ENCONTRADA', mensaje: 'La línea no está en este pedido' });
-    if (linea.es_cortesia) {
-      throw new ConflictException({ codigo: 'YA_ES_CORTESIA', mensaje: 'Esta línea ya es cortesía' });
-    }
-    if (linea.linea_combo_id !== null || linea.oferta_id !== null || linea.producto_id === null) {
-      throw new ConflictException({
-        codigo: 'LINEA_EN_OFERTA',
-        mensaje: 'Las líneas de combo o de promoción no se pueden marcar como cortesía',
-      });
-    }
-
-    const valorLista = Number(linea.subtotal ?? Number(linea.precio_unit) * linea.cantidad);
-    const subtotalNuevo = Number((Number(pedido.subtotal) - valorLista).toFixed(2));
-    const totalNuevo = totalPedido({ subtotal: subtotalNuevo, descuento: pedido.descuento, envio: pedido.envio, puntosCanjeados: pedido.puntos_canjeados });
-    const delta = Number((totalNuevo - Number(pedido.total)).toFixed(2));
-    const porId = usuario.partyId;
-
     const resultado = await this.prisma.$transaction(async (tx) => {
+      // Pedido leído y validado bajo bloqueo: un cobro o anulación simultáneos no se cuelan entre la lectura y la escritura
+      if (typeof tx.$queryRaw === 'function') await tx.$queryRaw`SELECT id FROM pedido WHERE id = ${pedidoId} FOR UPDATE`;
+      const pedido = await tx.pedido.findUnique({
+        where: { id: pedidoId },
+        include: {
+          lineas: true,
+          cobros: { where: { anulado_en: null }, select: { id: true } },
+          comprobante: { where: { anulado_en: null }, select: { id: true } },
+        },
+      });
+      if (!pedido) throw new NotFoundException({ codigo: 'PEDIDO_NO_ENCONTRADO', mensaje: 'Pedido no encontrado' });
+      if (ESTADOS_NO_VIGENTES.includes(pedido.estado)) {
+        throw new ConflictException({ codigo: 'PEDIDO_NO_VIGENTE', mensaje: 'El pedido está anulado o rechazado' });
+      }
+      if (pedido.pago_estado === 'PAGADO' || pedido.cobros.length > 0) {
+        throw new ConflictException({
+          codigo: 'PEDIDO_YA_COBRADO',
+          mensaje: 'El pedido ya está cobrado: registra la cortesía por separado',
+        });
+      }
+      if (pedido.comprobante.length > 0) {
+        throw new ConflictException({ codigo: 'COMPROBANTE_EMITIDO', mensaje: 'El pedido ya tiene comprobante' });
+      }
+      if (Number(pedido.descuento) !== 0) {
+        throw new ConflictException({
+          codigo: 'PEDIDO_CON_DESCUENTO',
+          mensaje: 'El pedido tiene descuento: registra la cortesía por separado',
+        });
+      }
+
+      // Casos incoherentes: dinero ya comprometido por otro camino (crédito, adelanto, cobro del mozo o pago en línea en curso)
+      if (pedido.pago_estado === 'PENDIENTE_ONLINE' || pedido.estado === 'POR_PAGAR') {
+        throw new ConflictException({ codigo: 'PEDIDO_ESPERA_PAGO_ONLINE', mensaje: 'El pedido espera el pago en línea del cliente: no admite cortesía' });
+      }
+      if (Number(pedido.monto_credito) > 0 || Number(pedido.adelanto_total) > 0 || pedido.cobro_mozo_en) {
+        throw new ConflictException({ codigo: 'PEDIDO_CON_PAGO_PREVIO', mensaje: 'El pedido ya tiene crédito, adelanto o cobro del mozo: registra la cortesía por separado' });
+      }
+
+      const linea = pedido.lineas.find((l) => l.id === lineaId);
+      if (!linea) throw new NotFoundException({ codigo: 'LINEA_NO_ENCONTRADA', mensaje: 'La línea no está en este pedido' });
+      if (linea.es_cortesia) {
+        throw new ConflictException({ codigo: 'YA_ES_CORTESIA', mensaje: 'Esta línea ya es cortesía' });
+      }
+      if (linea.linea_combo_id !== null || linea.oferta_id !== null || linea.producto_id === null) {
+        throw new ConflictException({
+          codigo: 'LINEA_EN_OFERTA',
+          mensaje: 'Las líneas de combo o de promoción no se pueden marcar como cortesía',
+        });
+      }
+
+      const valorLista = Number(linea.subtotal ?? Number(linea.precio_unit) * linea.cantidad);
+      const subtotalNuevo = Number((Number(pedido.subtotal) - valorLista).toFixed(2));
+      const totalNuevo = totalPedido({ subtotal: subtotalNuevo, descuento: pedido.descuento, envio: pedido.envio, puntosCanjeados: pedido.puntos_canjeados });
+      const delta = Number((totalNuevo - Number(pedido.total)).toFixed(2));
+      const porId = usuario.partyId;
+      if (totalNuevo <= 0 && Number(pedido.propina ?? 0) > 0) {
+        // Quedaría PAGADO sin cobro y la propina se perdería
+        throw new ConflictException({ codigo: 'CORTESIA_CON_PROPINA', mensaje: 'El pedido tiene propina: no se puede dejar todo en cortesía. Registra la cortesía por separado' });
+      }
+
       await tx.pedidoLinea.update({
         where: { id: linea.id },
         data: { es_cortesia: true, precio_unit: 0, subtotal: 0 },
@@ -289,7 +303,7 @@ export class CortesiasService {
       return { cortesiaId: cortesia.id.toString(), subtotal: subtotalNuevo, total: totalNuevo, valorLista };
     });
     // Todo cortesía y sin envío: el pedido nace pagado sin cobro, así que sus insumos se descuentan aquí (idempotente)
-    if (totalNuevo <= 0) await this.stock?.descontarPorPedidoSeguro(pedido.id, porId);
+    if (resultado.total <= 0) await this.stock?.descontarPorPedidoSeguro(pedidoId, usuario.partyId);
     return resultado;
   }
 

@@ -181,6 +181,35 @@ describe('CortesiasService.darEnLinea', () => {
     });
   });
 
+  it('lee y valida el pedido DENTRO de la transacción, bajo FOR UPDATE', async () => {
+    const orden: string[] = [];
+    const prisma = crearPrisma({ pedido: { findUnique: jest.fn(async () => { orden.push('lee'); return pedidoBase(); }), update: jest.fn() } });
+    prisma.$queryRaw = jest.fn(async () => { orden.push('bloqueo'); return []; });
+    const svc = new CortesiasService(prisma, auditoria as any);
+    await svc.darEnLinea('1', '100', { motivo: 'ERROR_COCINA' }, usuario);
+    expect(orden).toEqual(['bloqueo', 'lee']);
+  });
+
+  it.each([
+    ['monto_credito', { monto_credito: 5 }, 'PEDIDO_CON_PAGO_PREVIO'],
+    ['adelanto_total', { adelanto_total: 5 }, 'PEDIDO_CON_PAGO_PREVIO'],
+    ['cobro_mozo_en', { cobro_mozo_en: new Date() }, 'PEDIDO_CON_PAGO_PREVIO'],
+    ['PENDIENTE_ONLINE', { pago_estado: 'PENDIENTE_ONLINE' }, 'PEDIDO_ESPERA_PAGO_ONLINE'],
+  ])('pedido con %s: se rechaza', async (_n, over, codigo) => {
+    const prisma = crearPrisma({ pedido: { findUnique: jest.fn(async () => pedidoBase(over)), update: jest.fn() } });
+    const svc = new CortesiasService(prisma, auditoria as any);
+    await expect(svc.darEnLinea('1', '100', { motivo: 'ERROR_COCINA' }, usuario)).rejects.toMatchObject({ response: { codigo } });
+    expect(prisma.pedidoLinea.update).not.toHaveBeenCalled();
+  });
+
+  it('total que queda en 0 con propina: se rechaza (no queda PAGADO sin cobro ni se pierde la propina)', async () => {
+    const base = pedidoBase({ subtotal: 20, total: 20, propina: 2, lineas: [{ id: 100n, nombre: 'Frappe', cantidad: 2, precio_unit: 10, subtotal: 20, es_cortesia: false, producto_id: 10n, linea_combo_id: null, oferta_id: null }] });
+    const prisma = crearPrisma({ pedido: { findUnique: jest.fn(async () => base), update: jest.fn() } });
+    const svc = new CortesiasService(prisma, auditoria as any);
+    await expect(svc.darEnLinea('1', '100', { motivo: 'ERROR_COCINA' }, usuario)).rejects.toMatchObject({ response: { codigo: 'CORTESIA_CON_PROPINA' } });
+    expect(prisma.pedido.update).not.toHaveBeenCalled();
+  });
+
   it('línea inexistente en el pedido: 404', async () => {
     const prisma = crearPrisma({ pedido: { findUnique: jest.fn(async () => pedidoBase()), update: jest.fn() } });
     const svc = new CortesiasService(prisma, auditoria as any);

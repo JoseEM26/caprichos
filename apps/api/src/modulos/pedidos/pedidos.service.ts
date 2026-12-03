@@ -641,6 +641,13 @@ export class PedidosService {
       );
     }
     const ofertaComboId = marcaRegalo ? null : l.ofertaId;
+    // El precio sale de productoId y las partes de ofertaId: deben ser el mismo combo (si no, un combo al precio de otro producto)
+    if (ofertaComboId) {
+      const ofertaCombo = await this.ofertasService.obtenerOfertaPorId(ofertaComboId);
+      if (ofertaCombo.tipo === 'COMBO' && ofertaCombo.alcanceProductoId && String(ofertaCombo.alcanceProductoId) !== String(prodDb.id)) {
+        throw new BadRequestException({ codigo: 'COMBO_PRODUCTO_NO_COINCIDE', mensaje: `El combo ${ofertaCombo.nombre} no corresponde al producto pedido` });
+      }
+    }
     const combo: { nota: string; partes: ParteResueltaCombo[]; conBebidas?: boolean; recargoPorCombo?: number } = ofertaComboId
       ? await this.ofertasService.resolverPartesCombo(ofertaComboId, l.comboElecciones ?? [], cantidad, origen?.canal || 'CARTA', tamanoValorIdLinea, modalidad)
       : { nota: '', partes: [] };
@@ -956,6 +963,22 @@ export class PedidosService {
    * Crea un nuevo pedido desde la carta virtual con validaciones completas y cálculo en el servidor.
    */
   async crear(
+    dto: CrearPedidoDto,
+    idempotencyKey?: string,
+    origen?: OrigenPedido,
+  ) {
+    try {
+      return await this.crearSinReintento(dto, idempotencyKey, origen);
+    } catch (e: any) {
+      // Doble envío simultáneo con la misma clave: el otro ganó el INSERT; se repite y devuelve el pedido ya creado
+      if (e?.code === 'P2002' && JSON.stringify(e?.meta?.target ?? '').includes('clave_idempotencia')) {
+        return await this.crearSinReintento(dto, idempotencyKey, origen);
+      }
+      throw e;
+    }
+  }
+
+  private async crearSinReintento(
     dto: CrearPedidoDto,
     idempotencyKey?: string,
     origen?: OrigenPedido,
@@ -1309,7 +1332,8 @@ export class PedidosService {
       }
     }
     const tieneColaborador = colaboradorId !== null;
-    const descuentoAplicado = Number((desgloseDescuento.descuentoTotal + descuentoPersonal).toFixed(2));
+    // promo + cupón + personal juntos no pasan del subtotal de productos (el envío queda fuera)
+    const descuentoAplicado = Number(Math.min(desgloseDescuento.descuentoTotal + descuentoPersonal, subtotalCalculado).toFixed(2));
     const detallesDescuento: any[] = [
       ...(desgloseDescuento.detalles as any[]),
       ...(descuentoPersonal > 0

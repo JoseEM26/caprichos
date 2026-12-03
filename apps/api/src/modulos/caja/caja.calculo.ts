@@ -317,7 +317,11 @@ export async function calcularMontosCaja(
   // aunque el pedido se cobre o se entregue otro día. El cobro final es solo el saldo, así que no se cuenta dos veces.
   const adelantos = (await cliente.pedidoAdelanto?.findMany({ where: { caja_id: caja.id, anulado_en: null } })) ?? [];
   for (const a of adelantos) {
-    if ((a.medio || '').toUpperCase() === 'EFECTIVO') ventasEfectivo += aCentimos(a.monto);
+    const medioAdelanto = (a.medio || '').toUpperCase();
+    if (medioAdelanto === 'EFECTIVO') ventasEfectivo += aCentimos(a.monto);
+    else if (medioAdelanto === 'YAPE') sistemaYape += aCentimos(a.monto);
+    else if (medioAdelanto === 'PLIN') sistemaPlin += aCentimos(a.monto);
+    else if (medioAdelanto === 'TRANSFERENCIA') sistemaTransferencia += aCentimos(a.monto);
     else sistemaTarjeta += aCentimos(a.monto);
   }
 

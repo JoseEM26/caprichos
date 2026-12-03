@@ -1052,6 +1052,55 @@ describe('CobrosService', () => {
       );
     });
 
+    it('anular un cobro de Culqi -> 409 COBRO_CULQI_NO_ANULABLE y no marca nada', async () => {
+      prismaMock.cobro.findUnique
+        .mockResolvedValueOnce({ caja_id: 10n })
+        .mockResolvedValueOnce({
+          id: 10n,
+          pedido_id: 100n,
+          anulado_en: null,
+          caja: { estado: 'ABIERTA' },
+          pagos: [{ medio: 'YAPE', monto: new Prisma.Decimal(50), origen: 'CULQI' }],
+        });
+      await expect(service.anularCobro('10', { motivo: 'Error al digitar comprobante' }, cajeroUsuario, undefined, false, false, true)).rejects.toMatchObject({
+        response: { codigo: 'COBRO_CULQI_NO_ANULABLE' },
+      });
+      expect(prismaMock.cobro.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('anularCobroCajaCerrada con sinAjusteEfectivo no crea el egreso de ajuste', async () => {
+      const hoy = { id: 11n, fecha: new Date(), estado: 'ABIERTA' };
+      prismaMock.caja.findUnique.mockResolvedValue(hoy);
+      prismaMock.cobro.findUnique
+        .mockResolvedValueOnce({ caja_id: 10n })
+        .mockResolvedValueOnce({ id: 10n, pedido_id: 100n, anulado_en: null, caja: { estado: 'CERRADA' }, pagos: [{ medio: 'EFECTIVO', monto: new Prisma.Decimal(40), propina: new Prisma.Decimal(0) }] });
+      prismaMock.pedido.update.mockResolvedValue({ id: 100n });
+      await service.anularCobroCajaCerrada('10', { motivo: 'Cliente no recibió el pedido' }, { partyId: 1n, rol: 'ADMIN' }, undefined, true).catch(() => undefined);
+      expect(prismaMock.movimientoCaja.create).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ tipo: 'EGRESO' }) }));
+    });
+
+    it('al anular el cobro se limpian los campos cobro_mozo_* del pedido', async () => {
+      prismaMock.cobro.findUnique
+        .mockResolvedValueOnce({ caja_id: 10n })
+        .mockResolvedValueOnce({
+          id: 10n,
+          pedido_id: 100n,
+          anulado_en: null,
+          caja: { estado: 'ABIERTA' },
+          pagos: [{ medio: 'EFECTIVO', monto: new Prisma.Decimal(50), recibido: null, vuelto: null }],
+        });
+      prismaMock.pedido.update.mockResolvedValue({ id: 100n, pago_estado: 'PENDIENTE' });
+      await service.anularCobro('10', { motivo: 'Cliente solicitó cambio de medio de pago' }, cajeroUsuario);
+      expect(prismaMock.pedido.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ pago_estado: 'PENDIENTE', cobro_mozo_en: null, cobro_mozo_medio: null, cobro_mozo_party_id: null, cobro_mozo_recibido: null }) }),
+      );
+    });
+
+    it('marcarCoordinado de un pedido PENDIENTE_ONLINE -> PAGO_ONLINE_PENDIENTE', async () => {
+      prismaMock.pedido.findUnique.mockResolvedValue({ id: 100n, estado: 'POR_PAGAR', pago_estado: 'PENDIENTE_ONLINE' });
+      await expect(service.marcarCoordinado('100', cajeroUsuario)).rejects.toMatchObject({ response: { codigo: 'PAGO_ONLINE_PENDIENTE' } });
+    });
+
     it('anula exitosamente sin ningún código, revierte pedido a PENDIENTE y audita a nombre de quien anula', async () => {
       prismaMock.cobro.findUnique
         .mockResolvedValueOnce({ caja_id: 10n })
@@ -1119,7 +1168,7 @@ describe('CobrosService', () => {
         select: { id: true },
       });
       expect(res.movimiento_ajuste_id).toBe('55');
-      expect(prismaMock.pedido.update).toHaveBeenCalledWith({ where: { id: 100n }, data: { pago_estado: 'PENDIENTE' } });
+      expect(prismaMock.pedido.update).toHaveBeenCalledWith({ where: { id: 100n }, data: expect.objectContaining({ pago_estado: 'PENDIENTE', cobro_mozo_en: null }) });
       expect(auditoriaMock.registrar).toHaveBeenCalledWith(
         expect.objectContaining({
           accion: 'ANULAR_COBRO_CAJA_CERRADA',

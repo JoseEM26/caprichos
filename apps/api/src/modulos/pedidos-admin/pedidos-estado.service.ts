@@ -1266,6 +1266,24 @@ export class PedidosEstadoService {
         }
       }
 
+      // Un delivery ENTREGADO sin cobro: el repartidor pudo cobrar en efectivo y aún no lo liquida. Anularlo borra su deuda
+      // (caja.calculo solo suma ENTREGADO): solo Caja, Supervisor o Admin, con motivo, y queda constancia para Caja.
+      const efectivoSinLiquidar = entregadoSinCobro && pedido.modalidad === 'DELIVERY' && pedido.repartidor_party_id != null;
+      if (efectivoSinLiquidar) {
+        if (!roles.some((r) => ['ADMIN', 'CAJERO', 'SUPERVISOR'].includes(r))) {
+          throw new ForbiddenException({
+            codigo: 'ANULAR_ENTREGADO_SOLO_CAJA',
+            mensaje: 'Este delivery ya fue entregado y su cobro no se liquidó: pide a Caja que lo anule.',
+          });
+        }
+        if ((dto.motivo?.trim() || '').length < 5) {
+          throw new BadRequestException({
+            codigo: 'MOTIVO_REQUERIDO',
+            mensaje: 'El motivo de anulación es obligatorio y debe tener al menos 5 caracteres',
+          });
+        }
+      }
+
       if (entregadoSinCobro) {
         const cobroVigente = await this.prisma.cobro.findFirst({
           where: { pedido_id: pedido.id, anulado_en: null },
@@ -1390,6 +1408,19 @@ export class PedidosEstadoService {
         },
       });
 
+      // Constancia: el efectivo que el repartidor pudo cobrar no se liquidó; Caja verifica si lo devolvió
+      if (efectivoSinLiquidar) {
+        await this.prisma.notificacion.create({
+          data: {
+            tipo: 'ANULADO_ENTREGADO_SIN_LIQUIDAR',
+            rol_destino: 'CAJERO',
+            titulo: 'Delivery entregado anulado sin liquidar',
+            mensaje: `El pedido ${pedido.codigo} estaba entregado y sin liquidar; se anuló (${motivo}). Verifica si el repartidor devolvió el efectivo.`,
+            enlace: '/admin/caja',
+          },
+        });
+      }
+
       // Registrar auditoría
       await this.auditoria.registrar({
         categoria: 'CAMBIO',
@@ -1399,7 +1430,7 @@ export class PedidosEstadoService {
         entidad: 'pedido',
         entidadId: pedido.id,
         antes: { estado: estadoAnterior },
-        despues: { estado: 'ANULADO', motivo },
+        despues: { estado: 'ANULADO', motivo, ...(efectivoSinLiquidar ? { entregado_sin_liquidar: true } : {}) },
         motivo,
         partyId: usuarioActual.partyId,
         ip,

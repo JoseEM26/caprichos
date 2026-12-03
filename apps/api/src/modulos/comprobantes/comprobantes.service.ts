@@ -731,6 +731,12 @@ export class ComprobantesService {
     if (!c || (c.tipo !== 'BOLETA' && c.tipo !== 'FACTURA')) {
       throw new NotFoundException({ codigo: 'COMPROBANTE_NO_ENCONTRADO', mensaje: 'El comprobante no existe' });
     }
+    if (c.anulado_en) {
+      throw new HttpException(
+        { codigo: 'COMPROBANTE_ANULADO', mensaje: 'El comprobante está anulado: no se envía a SUNAT' },
+        HttpStatus.CONFLICT,
+      );
+    }
     if (c.facturacion_estado === 'EMITIDO_SUNAT') {
       throw new HttpException(
         { codigo: 'COMPROBANTE_YA_EMITIDO', mensaje: 'El comprobante ya fue aceptado por SUNAT' },
@@ -1277,7 +1283,12 @@ export class ComprobantesService {
   /** Repite las bajas que SUNAT no recibió (PENDIENTE_BAJA). Una pasada del barrido; nunca lanza. */
   async reintentarBajasPendientes(): Promise<number> {
     const filas = await this.prisma.comprobante.findMany({
-      where: { baja_estado: 'PENDIENTE_BAJA', facturacion_estado: { in: ['EMITIDO_SUNAT', 'PENDIENTE_RESUMEN'] } },
+      where: {
+        baja_estado: 'PENDIENTE_BAJA',
+        facturacion_estado: { in: ['EMITIDO_SUNAT', 'PENDIENTE_RESUMEN'] },
+        // Facturas fuera del plazo de baja (COMUNICACION_FUERA_PLAZO) nunca prosperan: fuera de la cola para no bloquear a las demás
+        NOT: { tipo: 'FACTURA', creado_en: { lt: new Date(Date.now() - PLAZO_BAJA_FACTURA_DIAS * 86400000) } },
+      },
       orderBy: { baja_en: 'asc' },
       take: 10,
       select: { id: true, baja_motivo: true },

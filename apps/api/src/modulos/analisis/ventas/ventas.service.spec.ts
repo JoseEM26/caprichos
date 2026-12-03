@@ -1,3 +1,4 @@
+import { SIN_ABANDONADOS_EN_LINEA } from '../../../comun/pago-online-pendiente';
 import { VentasService, agregarVentas, MAX_PEDIDOS_VENTAS, type PedidoVenta } from './ventas.service';
 
 const AHORA = new Date('2026-11-11T20:00:00Z'); // 15:00 Lima (tarde)
@@ -162,6 +163,14 @@ describe('VentasService', () => {
     expect(args.where.canal).toBe('CAJA');
     expect(args.take).toBe(MAX_PEDIDOS_VENTAS + 1);
     expect(r).toMatchObject({ conDinero: true, truncado: false });
+  });
+
+  it('usa el criterio del Cierre: sin personal ni pagos en línea abandonados', async () => {
+    const { s, prisma } = servicio([pedido()]);
+    await s.resumen({}, true, AHORA);
+    const where = prisma.pedido.findMany.mock.calls[0][0].where;
+    expect(where.es_personal).toBe(false);
+    expect(where.NOT).toEqual(SIN_ABANDONADOS_EN_LINEA.NOT);
   });
 
   it('avisa si se pasa del tope', async () => {
