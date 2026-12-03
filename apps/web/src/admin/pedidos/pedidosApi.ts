@@ -1,4 +1,5 @@
 import type { PruebaEntregaFallida } from './PruebaEntregaFallida';
+import type { TicketPagoDatos } from '@caprichos/compartido';
 import { api } from '../../comun/api';
 import type { PlanPagoItem } from './planPago';
 
@@ -261,6 +262,8 @@ export interface Pedido {
   es_personal?: boolean;
   /** Estado real del crédito del personal (solo en el detalle): pagado_en null = sigue pendiente. */
   consumoPersonal?: { pagado_en: string | null; pago_medio: string | null } | null;
+  /** Puntos y cuenta del cliente tal como salen en el voucher (solo detalle). */
+  fidelidad?: TicketPagoDatos['fidelidad'];
   /** Parte a crédito del personal (delivery con crédito): no se cobra; se cobra total - monto_credito (el envío) */
   monto_credito?: string | number | null;
   pago_coordinado_en?: string | null;

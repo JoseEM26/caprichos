@@ -363,6 +363,7 @@ export function armarTicketPago(pedido: Pedido, igvPct: number = 18): TicketPago
     entrega: pedido.mesa_nombre ? `Mesa ${String(pedido.mesa_nombre).replace(/^mesa\s*/i, '')}` : pedido.entrega_direccion?.trim() || null,
     pagaCon: pedido.paga_con == null ? null : num(pedido.paga_con),
     total,
+    ...(pedido.fidelidad ? { fidelidad: pedido.fidelidad } : {}),
     pagos: !plan.length && pedido.pago_metodo ? [{ medio: String(pedido.pago_metodo), monto: total }] : [],
     plan,
     comprobante: null,

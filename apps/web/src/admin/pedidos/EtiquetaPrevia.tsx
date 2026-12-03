@@ -174,6 +174,10 @@ export function TicketPagoPrevia({ datos, sinCabecera = false }: { datos: Ticket
         {boton(32, 'Papel 58 mm')}
       </div>
       <div style={{ overflowX: 'auto', maxWidth: '100%' }}>
+        <div style={{ display: 'inline-block', background: '#fff', border: '1px solid #d8d8d8', width: `${columnas}ch`, boxSizing: 'content-box', padding: '10px 10px 0' }}>
+          <div style={{ textAlign: 'center' }}>
+            <img src="/logo.webp" alt="Logo de Caprichos" width={72} height={72} style={{ filter: 'grayscale(1) contrast(1.4)', borderRadius: '50%' }} />
+          </div>
         <pre
           data-testid="ticket-pago"
           data-columnas={columnas}
@@ -183,7 +187,7 @@ export function TicketPagoPrevia({ datos, sinCabecera = false }: { datos: Ticket
             padding: '12px 10px',
             background: '#fff',
             color: '#000',
-            border: '1px solid #d8d8d8',
+            border: 0,
             fontFamily: FUENTE_MONO,
             fontSize: 12,
             lineHeight: '16px',
@@ -200,6 +204,7 @@ export function TicketPagoPrevia({ datos, sinCabecera = false }: { datos: Ticket
             );
           })}
         </pre>
+        </div>
       </div>
     </section>
   );

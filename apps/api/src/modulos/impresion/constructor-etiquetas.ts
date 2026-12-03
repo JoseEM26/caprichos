@@ -447,7 +447,7 @@ export const lineaDetalleTicket = entradaDeLineaPedido;
 export { descuentosDePedido };
 
 /** Celular con solo los 3 últimos dígitos a la vista. */
-const enmascarar = (tel: unknown): string | null => {
+export const enmascarar = (tel: unknown): string | null => {
   const d = String(tel ?? '').replace(/\D/g, '');
   return d.length >= 4 ? `${'*'.repeat(d.length - 3)}${d.slice(-3)}` : null;
 };

@@ -20,6 +20,8 @@ import { FILTRO_CANCELADO_NO_RECIBIR, PAGOS_DEVOLVIBLES, nombresDePartes, salida
 import { StockService } from '../stock/stock.service';
 import { CobrosService } from '../caja/cobros.service';
 import { ImpresionService } from '../impresion/impresion.service';
+import { fidelidadParaTicket } from '../impresion/fidelidad-ticket';
+import { enmascarar } from '../impresion/constructor-etiquetas';
 import { SalonService } from '../salon/salon.service';
 import { ComandasService, exigirCocinaDespejada } from '../cocina';
 import { exigirCobroAntesDeEntregar } from '../pedidos';
@@ -1119,6 +1121,8 @@ export class PedidosEstadoService {
     const cobroVigenteId = pedido.cobros?.[0]?.id ? String(pedido.cobros[0].id) : null;
 
     const puntos = (await explicarPedidosPorId(this.prisma, [pedido.id]).catch(() => null))?.get(String(pedido.id)) ?? null;
+    // Puntos y cuenta del cliente para la previsualización del voucher (misma función que arma el ticket impreso)
+    const fidelidad = await fidelidadParaTicket(this.prisma, pedido, enmascarar(pedido.cliente_telefono));
 
     const cobroMozo = (await this.cobrosMozoDe([pedido])).get(String(pedido.id)) ?? null;
     const ajusteUbicacionPendiente = (await ajustesPendientesUbicacion(this.prisma, [pedido.id])).get(String(pedido.id)) ?? null;
@@ -1175,6 +1179,7 @@ export class PedidosEstadoService {
       ajusteUbicacionPendiente,
       prueba_entrega: await construirPruebaEntrega(this.prisma, incidentes?.[0]),
       puntos,
+      fidelidad,
       cobro_vigente_id: cobroVigenteId,
       cobroMozo,
       comprobante_doc: esAdmin
