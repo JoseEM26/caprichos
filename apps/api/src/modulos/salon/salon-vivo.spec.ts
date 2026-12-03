@@ -47,7 +47,7 @@ describe('armarSalonVivo', () => {
     expect(est).toEqual({ 1: 'ESPERANDO', 2: 'COMIENDO', 3: 'POR_COBRAR', 4: 'RESERVADA' });
     expect(r.mesas).toHaveLength(4);
     expect(r.mesas[0].pedido).toMatchObject({ codigo: 'CP-W1', minutos: 10, areasPendientes: ['Bebidas'] });
-    expect(r.mesas[3].reserva).toEqual({ hora: '21:00', nombre: 'Marco', personas: 3 });
+    expect(r.mesas[3].reserva).toEqual({ hora: '21:00', nombre: 'M****', personas: 3 });
     expect(r.conteos).toMatchObject({ mesasOcupadas: 3, mesasTotal: 4 });
   });
 
@@ -118,7 +118,7 @@ describe('armarSalonVivo', () => {
       ped(31, { comandas: [{ estado: 'EN_COCINA', area: { nombre: 'Bebidas' } }, { estado: 'DESPEJADA', area: { nombre: 'Salados' } }] }),
     ]));
     expect(r.cargaCocina).toEqual([{ area: 'Bebidas', pendientes: 2 }, { area: 'Salados', pendientes: 1 }]);
-    expect(r.cocina[0].cliente).toBe('Lucía');
+    expect(r.cocina[0].cliente).toBe('L****');
     const json = JSON.stringify(r);
     expect(json).not.toMatch(/telefono|dni|Pérez/i);
   });
@@ -158,7 +158,7 @@ describe('bebidas, líneas y personas del pedido', () => {
     const m = r.mesas[0].pedido!;
     expect(m.bebidas).toBe(4);
     expect(m.personas).toBe(4);
-    expect(m.lineas![0]).toMatchObject({ tipo: 'FRAPPE', area: 'Bebidas', tamano: 'Grande', opciones: ['Leche de almendra'], para: ['Ana'], listas: 0, despachadas: 0 });
+    expect(m.lineas![0]).toMatchObject({ tipo: 'FRAPPE', area: 'Bebidas', tamano: 'Grande', opciones: ['Leche de almendra'], para: ['A**'], listas: 0, despachadas: 0 });
     expect(r.cocina[0].bebidas).toBe(4);
     expect(r.cocina[0].lineas).toHaveLength(4);
     expect(r.conteos.personas).toBe(4);
@@ -173,7 +173,7 @@ describe('bebidas, líneas y personas del pedido', () => {
     const r = armarSalonVivo(entrada([ped(81, { lineas, mesas: mesa1 })]));
     expect(r.mesas[0].pedido!.lineas!.map((l) => l.tipo)).toEqual(['WAFFLE', 'PANQUEQUE', 'COMBO', 'POSTRE', 'ICED', 'CALIENTE', 'BEBIDA']);
     expect(r.mesas[0].pedido!.bebidas).toBe(2 + 1 + 1);
-    expect(r.mesas[0].pedido!.lineas![4]).toMatchObject({ para: ['Ana'], opciones: ['a', 'b', 'c'] });
+    expect(r.mesas[0].pedido!.lineas![4]).toMatchObject({ para: ['A**'], opciones: ['a', 'b', 'c'] });
     expect(r.mesas[0].pedido!.personas).toBe(1);
   });
 

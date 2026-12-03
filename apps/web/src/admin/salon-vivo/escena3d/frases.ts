@@ -22,7 +22,8 @@ const minuscula = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 /** «¡Aquí tienes tu Frappé Oreo, Lucía!»; sin producto o sin nombre, solo lo que haya. */
 export function fraseEntrega(cliente: string | null | undefined, lineas: LineaVivo[] | null | undefined): string {
-  const nombre = primerNombre(cliente);
+  const n0 = primerNombre(cliente);
+  const nombre = n0 && !n0.includes('*') ? n0 : null; // nombre enmascarado (A**): no se dice en voz alta ni en la frase
   const p = productoPrincipal(lineas);
   if (p) return `¡Aquí tienes tu ${p.nombre}${nombre ? ', ' + nombre : ''}!`;
   return `¡Aquí tienes${nombre ? ', ' + nombre : ''}! Gracias 💛`;

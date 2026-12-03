@@ -199,9 +199,10 @@ export interface EntradaSalonVivo {
   personal?: SalonVivo['personal'];
 }
 
+/** Privacidad del cliente en la pantalla: solo la inicial y asteriscos («Ale» → «A**»). */
 const nombreDePila = (n: string | null | undefined): string | null => {
   const p = (n ?? '').trim().split(/\s+/)[0];
-  return p ? p : null;
+  return p ? [...p][0] + '*'.repeat(Math.max(1, [...p].length - 1)) : null;
 };
 
 const minutosDesde = (d: Date | null | undefined, ahora: Date): number =>
