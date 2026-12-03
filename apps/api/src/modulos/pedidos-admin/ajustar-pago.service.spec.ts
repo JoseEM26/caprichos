@@ -39,6 +39,8 @@ describe('AjustarPagoService (cambiar o agregar medios de pago, siempre y sin ap
       pedidoEstadoHistorial: { create: jest.fn() },
       consumoPersonal: { findUnique: jest.fn().mockResolvedValue(null), update: jest.fn(), count: jest.fn().mockResolvedValue(0) },
       caja: { findFirst: jest.fn().mockResolvedValue({ id: 5n }), findUnique: jest.fn().mockResolvedValue({ id: 9n, estado: 'ABIERTA' }) },
+      cobroVerificacion: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn(), count: jest.fn().mockResolvedValue(0), create: jest.fn() },
+      voucherPago: { findMany: jest.fn().mockResolvedValue([]) },
       movimientoCaja: { create: jest.fn().mockResolvedValue({ id: 77n }), findUnique: jest.fn().mockResolvedValue(null), update: jest.fn() },
     };
     prisma = {

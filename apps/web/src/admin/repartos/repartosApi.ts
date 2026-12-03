@@ -46,6 +46,8 @@ export interface PedidoReparto {
   efectivo_cobrar?: number;
   plan_pago?: Array<{ medio: string; monto: number }>;
   /** Solicitud de cambio de forma de pago esperando a Caja: el pedido no se puede entregar hasta que se resuelva */
+  /** Ya se pagó en línea por Culqi: el repartidor no lo puede cambiar */
+  pagado_en_linea?: boolean;
   cambio_cobro_pendiente?: { id: string; plan_original: Array<{ medio: string; monto: number }>; plan_solicitado: Array<{ medio: string; monto: number }>; paga_con: number | null; solicitado_en: string } | null;
   repartidor_party_id: string | null;
   /** Posición del pedido en la ruta del repartidor (1, 2, 3...). Solo en /mios. */

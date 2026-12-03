@@ -19,9 +19,18 @@ describe('CambioCobroController: permisos de las rutas', () => {
 
   it('pasa las capturas por campo y el usuario al servicio', async () => {
     const servicio: any = { solicitar: jest.fn().mockResolvedValue({ ok: true }) };
-    const c = new CambioCobroController(servicio);
+    const c = new CambioCobroController(servicio, {} as any);
     const yape = { buffer: Buffer.from('y') };
     await c.solicitar('7', { plan: '[]' }, { captura_YAPE: [yape as any] }, { usuario: { partyId: 5n }, ip: '1.1.1.1' });
     expect(servicio.solicitar).toHaveBeenCalledWith('7', { plan: '[]' }, expect.objectContaining({ YAPE: yape, PLIN: undefined }), { partyId: 5n }, '1.1.1.1');
+  });
+
+  it('las alertas VERIFICAR COBRO exigen el permiso de Caja (pedidos/validar_cambio_cobro): el repartidor no lo tiene', () => {
+    for (const metodo of ['cobrosPorVerificar', 'resolverCobroPorVerificar'] as const) {
+      expect(Reflect.getMetadata(CLAVE_PERMISO, CambioCobroController.prototype[metodo])).toEqual({ modulo: 'pedidos', accion: 'validar_cambio_cobro' });
+    }
+    expect(MATRIZ.CAJERO).toContain('pedidos/validar_cambio_cobro');
+    expect(MATRIZ.REPARTIDOR).not.toContain('pedidos/validar_cambio_cobro');
+    expect(MATRIZ.APOYO_DELIVERY).not.toContain('pedidos/validar_cambio_cobro');
   });
 });

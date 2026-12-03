@@ -36,7 +36,7 @@ import {
   ResumenRepartidor,
 } from './repartosApi';
 import { DosPantallas, PantallaTiempos, CobroDetallado, type PantallaDetalle } from './DetalleDosPantallas';
-import { BotonCambiarFormaPago, useCambioCobro } from './CambioCobroRepartidor';
+import { BotonCambiarFormaPago, CambioPagoDePedido, useCambioCobro } from './CambioCobroRepartidor';
 import { CompartirUbicacion } from './CompartirUbicacion';
 import { clasificarEspera, ConfigReparto, CONFIG_REPARTO_DEFECTO, COORDENADAS_TIENDA_DEFECTO } from './calculoRuta';
 
@@ -420,11 +420,14 @@ interface DetalleProps {
   alSaltar?: (p: PedidoReparto) => void;
   /** Abre el chat de WhatsApp de este pedido (solo mientras sigue vigente). */
   alChatear?: (p: PedidoReparto) => void;
+  /** Tras cambiar la forma de pago: recarga los datos del reparto */
+  alCambioPago?: () => void;
 }
 
 /** Contenido de la hoja de un pedido: lo que dice el servidor y las acciones que le tocan según su estado. */
-function DetallePedido({ id, mio, disponible, proximo, enRuta, recarga, alAlternarRuta, alTomar, alEtapa, alReportar, orden, alEmpezarPor, alSaltar, alChatear }: DetalleProps) {
+function DetallePedido({ id, mio, disponible, proximo, enRuta, recarga, alAlternarRuta, alTomar, alEtapa, alReportar, orden, alEmpezarPor, alSaltar, alChatear, alCambioPago }: DetalleProps) {
   const [resumen, setResumen] = useState<ResumenRepartidor | null>(null);
+  const [refresco, setRefresco] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [pantalla, setPantalla] = useState<PantallaDetalle>('pedido');
   const cambioCobro = useCambioCobro(id, !!mio);
@@ -442,7 +445,7 @@ function DetallePedido({ id, mio, disponible, proximo, enRuta, recarga, alAltern
     return () => {
       vivo = false;
     };
-  }, [id, recarga]);
+  }, [id, recarga, refresco]);
 
   if (error) return <div role="alert" style={{ color: 'var(--cp-rust)', fontWeight: 700 }}>{error}</div>;
   if (!resumen) return <div role="status" style={{ color: 'var(--cp-soft)', fontWeight: 700 }}>Cargando detalle...</div>;
@@ -559,7 +562,13 @@ function DetallePedido({ id, mio, disponible, proximo, enRuta, recarga, alAltern
                 totalCobrable={resumen.cobro?.total_cobrable ?? Number(mio.total)}
                 medioActual={resumen.cobro?.medio ?? mio.pago_metodo ?? 'EFECTIVO'}
                 solicitud={cambioCobro.vigente}
-                alEnviado={(s) => cambioCobro.fijar(s)}
+                entregadoEn={mio.entregado_en}
+                pagadoEnLinea={mio.pagado_en_linea}
+                alEnviado={(s) => {
+                  cambioCobro.fijar(s);
+                  setRefresco((n) => n + 1);
+                  alCambioPago?.();
+                }}
               />
               {listaProductos}
               {!resumen.cobro && notaCliente}
@@ -699,7 +708,7 @@ function DetalleTerminado({ p, alChatear }: { p: PedidoDeRuta; alChatear?: (p: P
 }
 
 /** Entregas del día y total en efectivo a liquidar (lo que antes era la pestaña Hechos hoy). */
-function HechosHoy({ hechos }: { hechos: PedidoReparto[] }) {
+function HechosHoy({ hechos, alCambioPago }: { hechos: PedidoReparto[]; alCambioPago?: () => void }) {
   const totalEfectivo = hechos.reduce(
     (acc, p) => (p.pago_metodo === 'EFECTIVO' || p.pago_metodo === 'efectivo' ? acc + Number(p.total || 0) : acc),
     0,
@@ -731,6 +740,7 @@ function HechosHoy({ hechos }: { hechos: PedidoReparto[] }) {
             <div style={{ color: 'var(--cp-soft)' }}>
               {p.pago_metodo || 'EFECTIVO'} · {soles(p.total)}
             </div>
+            <CambioPagoDePedido pedido={p} alCambiado={alCambioPago} />
           </article>
         ))
       )}
@@ -1500,6 +1510,7 @@ export function RepartidorView() {
               alTomar={acciones.tomar}
               alEtapa={ejecutarEtapa}
               alReportar={setPedidoParaFalla}
+              alCambioPago={cargarDatos}
               orden={ordenRuta}
               alEmpezarPor={empezarPor}
               alSaltar={setPedidoParaSaltar}
@@ -1511,7 +1522,7 @@ export function RepartidorView() {
             />
             </LimiteError>
           )}
-          {hoja.tipo === 'hechos' && <HechosHoy hechos={hechosHoy} />}
+          {hoja.tipo === 'hechos' && <HechosHoy hechos={hechosHoy} alCambioPago={cargarDatos} />}
           {hoja.tipo === 'falla' &&
             (pedidosActivos.length === 0 ? (
               <div style={{ color: 'var(--cp-soft)', fontWeight: 700 }}>No tienes pedidos en ruta.</div>

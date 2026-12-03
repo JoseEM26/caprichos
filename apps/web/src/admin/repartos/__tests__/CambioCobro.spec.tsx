@@ -4,6 +4,7 @@ import { BotonCambiarFormaPago } from '../CambioCobroRepartidor';
 import { PanelCambioCobro, InsigniaCambioCobro, useCambiosCobroPendientes } from '../../pedidos/PanelCambioCobro';
 import { cambioCobroApi, type SolicitudPendienteCaja, type SolicitudCambioCobro } from '../cambioCobroApi';
 import * as socketModulo from '../../../comun/socket';
+import { ErrorApi } from '../../../comun/api';
 
 vi.mock('../../pedidos/SeccionVouchersPedido', () => ({
   SeccionVouchersPedido: ({ pedidoId }: { pedidoId: string }) => <div data-testid="vouchers-del-pedido">vouchers {pedidoId}</div>,
@@ -28,9 +29,47 @@ describe('Formulario «Cambiar forma de pago» del repartidor', () => {
     return { alEnviado };
   };
 
-  it('solo aparece en camino o en la puerta', () => {
-    montar({ estado: 'LISTO' });
+  // ANTES solo aparecía en camino; el dueño pidió que se vea SIEMPRE (03/12/2026): asignado, en camino/llegó y entregado del día
+  it('se ve en asignado (LISTO), en camino y entregado del día; no en otros estados', () => {
+    for (const estado of ['LISTO', 'EN_CAMINO', 'ENTREGADO']) {
+      const { unmount } = render(<BotonCambiarFormaPago pedidoId="7" codigo="CP-7" estado={estado} totalCobrable={40} medioActual="EFECTIVO" solicitud={null} alEnviado={vi.fn()} entregadoEn={new Date().toISOString()} />);
+      expect(screen.getByTestId('btn-cambiar-pago')).toBeInTheDocument();
+      unmount();
+    }
+    montar({ estado: 'ANULADO' });
     expect(screen.queryByTestId('btn-cambiar-pago')).toBeNull();
+  });
+
+  it('un entregado de un día anterior ya no lo muestra', () => {
+    montar({ estado: 'ENTREGADO', entregadoEn: new Date(Date.now() - 3 * 86_400_000).toISOString() });
+    expect(screen.queryByTestId('btn-cambiar-pago')).toBeNull();
+  });
+
+  it('pedido ya pagado en línea (Culqi): no hay botón, solo el aviso', () => {
+    montar({ pagadoEnLinea: true });
+    expect(screen.queryByTestId('btn-cambiar-pago')).toBeNull();
+    expect(screen.getByTestId('aviso-pago-en-linea')).toHaveTextContent('Este pedido ya se pagó en línea: no se puede cambiar');
+  });
+
+  it.each([
+    ['CAJA_CERRADA', 'La caja está cerrada: avisa a Caja'],
+    ['PAGO_CULQI_NO_EDITABLE', 'Este pedido ya se pagó en línea: no se puede cambiar'],
+    ['COBRO_REGISTRADO_POR_CAJA', 'Este cobro ya lo registró Caja: avísale'],
+  ])('error %s: mensaje claro para el repartidor', async (codigo, texto) => {
+    vi.spyOn(cambioCobroApi, 'solicitar').mockRejectedValue(new ErrorApi(codigo, 'mensaje técnico del servidor', 409));
+    montar();
+    fireEvent.click(screen.getByTestId('btn-cambiar-pago'));
+    fireEvent.click(screen.getByTestId('enviar-cambio-pago'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(texto);
+  });
+
+  it('tras cambiar se avisa para refrescar los datos (alEnviado) y se cierra el formulario', async () => {
+    vi.spyOn(cambioCobroApi, 'solicitar').mockResolvedValue(solicitud({ estado: 'APROBADA' }));
+    const { alEnviado } = montar();
+    fireEvent.click(screen.getByTestId('btn-cambiar-pago'));
+    fireEvent.click(screen.getByTestId('enviar-cambio-pago'));
+    await waitFor(() => expect(alEnviado).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   // ANTES: la captura era obligatoria y el envío quedaba PENDIENTE de Caja; ahora es opcional y el cambio se aplica al instante

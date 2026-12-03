@@ -17,6 +17,7 @@ import { pedidosApi, Pedido, RespuestaNoEntregados, type DatosEdicionPedido } fr
 import { PedidoDetalle } from './PedidoDetalle';
 import { BandejaPropuestasUbicacion } from './BandejaPropuestasUbicacion';
 import { PanelCambioCobro, useCambiosCobroPendientes } from './PanelCambioCobro';
+import { PanelVerificarCobro, useCobrosPorVerificar } from './PanelVerificarCobro';
 import { PanelNoEntregados } from './PanelNoEntregados';
 import { PanelProgramados } from './PanelProgramados';
 import { coincideTexto } from '../../comun/normalizarBusqueda';
@@ -352,6 +353,7 @@ export function PedidosAdminView() {
   const { tiene, usuario } = useSesion();
   const puedeValidarCobro = tiene('pedidos/validar_cambio_cobro');
   const cambiosCobro = useCambiosCobroPendientes(puedeValidarCobro);
+  const cobrosPorVerificar = useCobrosPorVerificar(puedeValidarCobro);
   const puedeLiquidar = tiene('repartos/liquidar');
   const { abierta: cajaAbierta } = useEstadoCajaHoy();
   const [noEntregados, setNoEntregados] = useState<RespuestaNoEntregados | null>(null);
@@ -914,6 +916,7 @@ export function PedidosAdminView() {
     {canjearAbierto && <ModalCanjearCupon canal="CAJA" alCerrar={() => setCanjearAbierto(false)} alAplicado={cargarDatos} />}
     {tiene('pedidos/cambiar_ubicacion') && <BandejaPropuestasUbicacion alAplicar={cargarDatos} />}
     {puedeValidarCobro && <PanelCambioCobro pendientes={cambiosCobro.pendientes} alResolver={() => { cambiosCobro.recargar(); cargarDatos(); }} />}
+    {puedeValidarCobro && <PanelVerificarCobro pendientes={cobrosPorVerificar.pendientes} alResolver={() => { cobrosPorVerificar.recargar(); cargarDatos(); }} />}
 
     {/* Cabecera compacta: caja cerrada e impresoras, atajos y acciones en una sola línea */}
     <div className="cj2-cab">

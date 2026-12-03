@@ -1,6 +1,6 @@
 import { exigirMediosActivos } from '../../comun/medios-pago-canal';
 import { montoACobrar } from '../../comun/monto-a-cobrar';
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { obtenerFechaHoraLima } from '../local/local.util';
 import { PrismaService } from '../../comun/prisma/prisma.service';
@@ -12,6 +12,31 @@ import { aCentimos, bloquearCaja, cobroVigente } from '../caja/caja.calculo';
 import { PagoPlanService, PlanPagoItem, efectivoDelPedido } from '../pedidos/pago-plan.service';
 import { repartirPropina, totalCobrable } from '../propinas/propinas.util';
 import { nombresDePartes } from './devolucion-pedido.util';
+import { sincronizarVerificaciones } from '../caja/verificar-cobro.util';
+
+/** Roles que solo pueden cambiar el pago de un delivery mientras Caja no lo haya tocado. */
+export const ROLES_SOLO_REPARTO = ['REPARTIDOR', 'APOYO_DELIVERY'];
+export const MENSAJE_COBRO_DE_CAJA = 'Este cobro ya lo registró Caja: avísale';
+
+/**
+ * Límite del repartidor (solo REPARTIDOR/APOYO_DELIVERY): no cambia el pago si ya hay un cobro vigente (lo hizo Caja, también el
+ * que asienta la liquidación), si el pedido ya se liquidó o si es de un día anterior. Los pagados en línea (Culqi) siguen su propio mensaje.
+ */
+export function repartidorBloqueado(p: {
+  cobros?: Array<{ anulado_en: Date | null; pagos?: Array<{ origen?: string | null }> }> | null;
+  liquidado_en?: Date | null;
+  entregado_en?: Date | null;
+  creado_en?: Date | null;
+}): boolean {
+  const vigente = cobroVigente((p.cobros ?? []) as Array<{ anulado_en: Date | null; pagos?: Array<{ origen?: string | null }> }>);
+  if ((vigente?.pagos ?? []).some((x) => x.origen === 'CULQI')) return false;
+  const fecha = p.entregado_en ?? p.creado_en;
+  const diaAnterior = fecha != null && diaLima(new Date(fecha)) < obtenerFechaHoraLima().fechaIso;
+  return vigente != null || p.liquidado_en != null || diaAnterior;
+}
+
+/** Día de Lima (YYYY-MM-DD) de una fecha. Lima no tiene horario de verano (UTC-5). */
+const diaLima = (d: Date) => new Date(d.getTime() - 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 const redondear = (n: number) => Math.round(n * 100) / 100;
 
@@ -62,6 +87,8 @@ export interface AjustarPagoDto {
  */
 @Injectable()
 export class AjustarPagoService {
+  private readonly logger = new Logger(AjustarPagoService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditoria: AuditoriaService,
@@ -89,10 +116,18 @@ export class AjustarPagoService {
       throw new BadRequestException({ codigo: 'PLAN_PAGO_INVALIDO', mensaje: 'Elige la forma de pago' });
     }
 
+    const roles = rolesDelUsuario(usuario);
+    const soloReparto = roles.length > 0 && roles.every((x) => ROLES_SOLO_REPARTO.includes(x));
     const r = await this.prisma.$transaction(async (tx) => {
       // Con cobro vigente se bloquea su caja: el cambio y el cierre no corren a la vez
       const cobroCaja = await tx.cobro.findFirst({ where: { pedido_id: pedidoId, anulado_en: null }, select: { caja_id: true } });
       const caja = cobroCaja ? await bloquearCaja(tx, cobroCaja.caja_id) : null;
+      // Sin cobro previo también se bloquea la caja ABIERTA: liquidarRepartidor la bloquea antes de tocar el pedido, así el cambio
+      // y la liquidación se serializan y no se cambia el medio de un pedido mientras se liquida (hallazgo H5)
+      if (!cobroCaja) {
+        const abierta = await tx.caja.findFirst({ where: { estado: 'ABIERTA' }, select: { id: true } });
+        if (abierta) await bloquearCaja(tx, abierta.id);
+      }
 
       const p = await tx.pedido.findUnique({
         where: { id: pedidoId },
@@ -100,6 +135,14 @@ export class AjustarPagoService {
       });
       if (!p) throw new NotFoundException({ codigo: 'PEDIDO_NO_ENCONTRADO', mensaje: 'Pedido no encontrado' });
       if (p.estado === 'ANULADO') throw new ConflictException({ codigo: 'PEDIDO_ANULADO', mensaje: 'El pedido está anulado: no tiene pago que cambiar' });
+
+      // Límite del repartidor: si Caja ya registró el cobro, el pedido está liquidado o es de un día anterior, no se cambia
+      // (los renglones pagados en línea con Culqi siguen su propio mensaje, PAGO_CULQI_NO_EDITABLE, más abajo)
+      if (soloReparto) {
+        if (repartidorBloqueado(p)) {
+          throw new ConflictException({ codigo: 'COBRO_REGISTRADO_POR_CAJA', mensaje: MENSAJE_COBRO_DE_CAJA, pedidoCodigo: p.codigo });
+        }
+      }
 
       const total = totalCobrable(p);
       const plan = this.pagoPlan.validar(rawPlan as PlanPagoItem[], total);
@@ -304,9 +347,21 @@ export class AjustarPagoService {
         }
       }
 
+      // Alerta «VERIFICAR COBRO» (solo delivery): lo que cambia el repartidor se marca si es tarjeta o digital sin captura legible;
+      // un cambio de Caja/Admin manda y solo cierra las alertas que ya no aplican
+      if (p.modalidad === 'DELIVERY') {
+        await sincronizarVerificaciones(tx, {
+          pedidoId,
+          modalidad: p.modalidad,
+          plan: planNuevo,
+          repartidorPartyId: p.repartidor_party_id,
+          soloCerrar: !soloReparto && origen !== 'REPARTIDOR',
+        });
+      }
+
       const comprobanteEmitido = cobro != null && (await tx.comprobante.count({ where: { pedido_id: pedidoId, anulado_en: null } })) > 0;
       const nombre = (await nombresDePartes(this.prisma, [partyId])).get(String(partyId)) ?? null;
-      const desde = origen ?? (usuario.rol === 'REPARTIDOR' ? 'REPARTIDOR' : 'CAJA');
+      const desde = origen ?? (soloReparto ? 'REPARTIDOR' : 'CAJA');
       await tx.pedidoEstadoHistorial.create({
         data: {
           pedido_id: pedidoId,
@@ -317,6 +372,13 @@ export class AjustarPagoService {
         },
       });
       return { cobroCreadoId, movAnuladoId, p, planAntes, planNuevo, cobroActualizado, cierre, avisos, comprobanteEmitido, nombre, desde, creditoSaldado };
+    }).catch(async (e: any) => {
+      // Cambio bloqueado por el límite del repartidor: queda el aviso para Caja (VERIFICAR COBRO) y el 409
+      if (e instanceof ConflictException && e.getResponse && (e.getResponse() as any)?.codigo === 'COBRO_REGISTRADO_POR_CAJA') {
+        await this.avisarCajaBloqueo(pedidoId, String((e.getResponse() as any).pedidoCodigo ?? ''), usuario, rawPlan, ip);
+        throw new ConflictException({ codigo: 'COBRO_REGISTRADO_POR_CAJA', mensaje: MENSAJE_COBRO_DE_CAJA });
+      }
+      throw e;
     });
 
     await this.auditoria.registrar({
@@ -369,6 +431,37 @@ export class AjustarPagoService {
         ...(r.cierre ? ['Este pedido es de un día cerrado: el cambio queda como ajuste, el cierre no se modifica'] : []),
       ],
     };
+  }
+
+  /** El repartidor quiso cambiar un cobro que ya registró Caja: aviso para Caja (notificación) y rastro en la auditoría. */
+  private async avisarCajaBloqueo(pedidoId: bigint, codigo: string, usuario: UsuarioAutenticado, rawPlan: unknown, ip?: string) {
+    const nombre = (await nombresDePartes(this.prisma, [BigInt(usuario.partyId)]).catch(() => new Map<string, string>())).get(String(usuario.partyId)) ?? 'El repartidor';
+    const pedido = Array.isArray(rawPlan) ? (rawPlan as PlanPagoItem[]).map((f) => `${NOMBRES[f.medio] ?? f.medio} ${Number(f.monto).toFixed(2)}`).join(' + ') : '';
+    try {
+      const notif = await this.prisma.notificacion.create({
+        data: {
+          tipo: 'VERIFICAR_COBRO',
+          rol_destino: 'CAJERO',
+          titulo: `VERIFICAR COBRO ${codigo}: ${nombre} quiso cambiar un cobro que ya registró Caja`,
+          mensaje: pedido ? `Pidió: ${pedido}` : null,
+          enlace: '/admin/caja',
+        },
+      });
+      this.eventosGateway?.emitirAdmin('notificaciones:nueva', { id: notif.id.toString(), titulo: 'VERIFICAR COBRO' });
+    } catch (err) {
+      this.logger.error(`Aviso de cambio bloqueado no registrado: ${(err as Error).message}`);
+    }
+    await this.auditoria.registrar({
+      categoria: 'CAMBIO',
+      modulo: 'pedidos',
+      accion: 'CAMBIO_PAGO_BLOQUEADO',
+      resultado: 'RECHAZADO',
+      entidad: 'pedido',
+      entidadId: pedidoId,
+      motivo: MENSAJE_COBRO_DE_CAJA,
+      partyId: BigInt(usuario.partyId),
+      ip,
+    });
   }
 
   /** Caja, Admin y Supervisor: cualquier pedido. Repartidor: asignado a él. Mozo: los que él tomó. */

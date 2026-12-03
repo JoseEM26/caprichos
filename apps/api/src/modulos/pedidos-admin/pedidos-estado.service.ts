@@ -1086,7 +1086,7 @@ export class PedidosEstadoService {
       });
     }
 
-    if (usuarioActual && usuarioActual.rol === 'REPARTIDOR') {
+    if (usuarioActual && rolesDelUsuario(usuarioActual).includes('REPARTIDOR')) {
       if (pedido.repartidor_party_id == null || BigInt(pedido.repartidor_party_id) !== BigInt(usuarioActual.partyId)) {
         throw new ForbiddenException({
           codigo: 'NO_ASIGNADO',
@@ -1212,7 +1212,7 @@ export class PedidosEstadoService {
       });
     }
 
-    if (usuarioActual && usuarioActual.rol === 'REPARTIDOR') {
+    if (usuarioActual && rolesDelUsuario(usuarioActual).includes('REPARTIDOR')) {
       if (pedido.repartidor_party_id == null || BigInt(pedido.repartidor_party_id) !== BigInt(usuarioActual.partyId)) {
         throw new ForbiddenException({
           codigo: 'NO_ASIGNADO',

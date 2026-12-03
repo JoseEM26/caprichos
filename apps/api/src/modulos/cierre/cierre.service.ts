@@ -47,6 +47,7 @@ import {
   rangoDiaCaja,
   sumarDevolucionesDigitales,
 } from './cierre.util';
+import { sincronizarVerificaciones } from '../caja/verificar-cobro.util';
 import { nombresDePartes, salidaDevolucion } from '../pedidos-admin/devolucion-pedido.util';
 import { sumarAjustesCambioDigitales } from '../pedidos-admin/cambio-ubicacion.util';
 import { cerrarValidarPagoDePedido } from '../chatbot/conversacion/validar-pago-salida.util';
@@ -941,6 +942,8 @@ export class CierreService {
       cajaId: Number(caja.id),
       fecha: caja.fecha,
       cobrosDistintosAlPedido: cobrosDistintos,
+      // Alertas «VERIFICAR COBRO» pendientes por medio (ya están dentro de `medios`; solo informa)
+      porVerificar: montos.porVerificar ?? { yape: 0, plin: 0, transferencia: 0, tarjeta: 0, total: 0 },
       cobrados: mapearCobrosCaja(cobros),
       // Cupones dados y canjeados en el turno: informativo, no toca el esperado ni el cuadre
       cupones: await cuponesDelTurno(this.prisma, caja).catch(() => null),
@@ -1256,7 +1259,26 @@ export class CierreService {
       const caja = await this.bloquearCajaAbierta(tx, cajaAbierta.id);
 
       const repartidores = await this.repartidoresConEfectivo(tx, caja);
-      const info = repartidores.find((r) => r.repartidorPartyId === String(repartidorPartyId));
+      let info = repartidores.find((r) => r.repartidorPartyId === String(repartidorPartyId));
+      // Alerta «VERIFICAR COBRO»: la parte digital sin captura legible o con tarjeta de estos deliveries se marca ANTES de
+      // calcular lo que debe el repartidor, porque mientras esté pendiente su monto sigue siendo deuda suya (verificar-cobro.util.ts)
+      if (info && info.pedidos.length > 0) {
+        const aMarcar = await tx.pedido.findMany({
+          where: { id: { in: info.pedidos.map((p) => BigInt(p.id)) }, modalidad: 'DELIVERY', cobros: { none: { anulado_en: null } } },
+          include: { planPago: true },
+        });
+        let hayNuevas = false;
+        for (const ped of aMarcar) {
+          const nuevas = await sincronizarVerificaciones(tx, {
+            pedidoId: ped.id,
+            modalidad: ped.modalidad,
+            plan: (ped.planPago ?? []).map((f) => ({ medio: String(f.medio).toUpperCase(), monto: f.monto })),
+            repartidorPartyId: ped.repartidor_party_id,
+          });
+          if (nuevas.length > 0) hayNuevas = true;
+        }
+        if (hayNuevas) info = (await this.repartidoresConEfectivo(tx, caja)).find((r) => r.repartidorPartyId === String(repartidorPartyId));
+      }
       const pendiente = info?.pendienteCentimos ?? 0;
 
       if (pendiente <= 0) {
@@ -1290,10 +1312,14 @@ export class CierreService {
       // dinero fuera de caja y ya no se podría cobrar. La liquidación no cambia (ver efectivoDelRepartidor).
       const porAsentar = await tx.pedido.findMany({
         where: { id: { in: pedidosIds }, pago_estado: { in: ['PENDIENTE', 'COORDINADO'] }, cobros: { none: { anulado_en: null } } },
-        include: { planPago: true },
+        include: { planPago: true, verificaciones: { where: { estado: 'PENDIENTE' } } },
       });
       for (const ped of porAsentar) {
-        const digitales = (ped.planPago ?? []).filter((f) => f.medio !== 'EFECTIVO' && aCentimos(f.monto) > 0);
+        let digitales = (ped.planPago ?? []).filter((f) => f.medio !== 'EFECTIVO' && aCentimos(f.monto) > 0);
+        // Un solo medio (sin renglones de plan) con alerta pendiente: el repartidor lo declaró digital/tarjeta; se asienta en su medio
+        if (digitales.length === 0 && (ped.planPago ?? []).length === 0) {
+          digitales = (ped.verificaciones ?? []).map((v) => ({ medio: v.medio, monto: v.monto })) as typeof digitales;
+        }
         if (digitales.length === 0) continue;
         await tx.cobro.create({
           data: {

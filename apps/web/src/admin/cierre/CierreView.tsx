@@ -22,6 +22,7 @@ import { PendientesCobroCierre } from './PendientesCobroCierre';
 import { PedidosSinTerminarCierre } from './PedidosSinTerminarCierre';
 import { VentasTurno } from './VentasTurno';
 import { AlertaCobrosDistintos } from './AlertaCobrosDistintos';
+import { BloqueVerificarCobro } from '../pedidos/PanelVerificarCobro';
 import { ServiciosLibresCierre } from './ServiciosLibresCierre';
 import { CuponesCierre } from './CuponesCierre';
 import { ProgramadosCierre } from './ProgramadosCierre';
@@ -466,6 +467,7 @@ export function CierreView() {
           guiaPanel={
             <>
               <GuiaRevision modo="antes" />
+              <BloqueVerificarCobro porVerificar={esperado.porVerificar} alResolver={cargarTurno} />
               <AlertaCobrosDistintos alertas={esperado.cobrosDistintosAlPedido} />
             </>
           }
@@ -912,6 +914,7 @@ export function CierreView() {
                 </div>
               )}
 
+              {esperado && <BloqueVerificarCobro porVerificar={esperado.porVerificar} alResolver={cargarTurno} />}
               {esperado && <AlertaCobrosDistintos alertas={esperado.cobrosDistintosAlPedido} />}
 
               {/* Ventas del turno: una fila por venta cobrada, en tabla o tarjetas (solo muestra, no calcula) */}

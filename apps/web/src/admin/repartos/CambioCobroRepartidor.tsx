@@ -4,8 +4,26 @@ import { useEventos } from '../../comun/socket';
 import { PlanPagoEditor } from '../salon/componentes/PlanPagoEditor';
 import { aPlan, errorPlan, montoEfectivoPlan, nombreMedio, planInicial, type FilaPlan } from '../pedidos/planPago';
 import { cambioCobroApi, TEXTO_ESTADO_CAMBIO, textoPlan, type SolicitudCambioCobro } from './cambioCobroApi';
+import { ErrorApi } from '../../comun/api';
+import type { PedidoReparto } from './repartosApi';
 
 const MEDIOS_CON_CAPTURA = ['YAPE', 'PLIN', 'TRANSFERENCIA'];
+
+/** Estados en que el repartidor puede cambiar la forma de pago: asignado (listo), en camino o ya en la puerta, y entregado del día. */
+const ESTADOS_CON_CAMBIO = ['LISTO', 'EN_CAMINO', 'ENTREGADO'];
+export const TEXTO_PAGO_EN_LINEA = 'Este pedido ya se pagó en línea: no se puede cambiar';
+
+/** Día (YYYY-MM-DD) en Lima de una fecha ISO. */
+const diaLima = (iso: string | Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date(iso));
+
+/** Mensaje claro para el repartidor según el código que devuelve el servidor. */
+export function mensajeErrorCambioPago(err: unknown): string {
+  const codigo = err instanceof ErrorApi ? err.codigo : (err as { codigo?: string })?.codigo;
+  if (codigo === 'CAJA_CERRADA') return 'La caja está cerrada: avisa a Caja';
+  if (codigo === 'PAGO_CULQI_NO_EDITABLE') return TEXTO_PAGO_EN_LINEA;
+  if (codigo === 'COBRO_REGISTRADO_POR_CAJA') return 'Este cobro ya lo registró Caja: avísale';
+  return err instanceof Error && err.message ? err.message : 'No se pudo cambiar la forma de pago.';
+}
 
 /** Solicitud más reciente del pedido, al día con los avisos en vivo de Caja. */
 export function useCambioCobro(pedidoId: string, activo = true) {
@@ -83,6 +101,8 @@ export function BotonCambiarFormaPago({
   medioActual,
   solicitud,
   alEnviado,
+  entregadoEn,
+  pagadoEnLinea = false,
 }: {
   pedidoId: string;
   codigo: string;
@@ -90,7 +110,12 @@ export function BotonCambiarFormaPago({
   totalCobrable: number;
   medioActual: string;
   solicitud: SolicitudCambioCobro | null;
+  /** Se llama tras cambiar: quien lo usa recarga los datos del reparto */
   alEnviado: (s: SolicitudCambioCobro) => void;
+  /** Para el entregado: solo se puede cambiar el del día */
+  entregadoEn?: string | null;
+  /** Ya se pagó por Culqi: no se puede cambiar */
+  pagadoEnLinea?: boolean;
 }) {
   const [abierto, setAbierto] = useState(false);
   const [filas, setFilas] = useState<FilaPlan[]>(() => planInicial(medioActual === 'YAPE' ? 'EFECTIVO' : 'YAPE', totalCobrable));
@@ -107,8 +132,16 @@ export function BotonCambiarFormaPago({
   const pagaConMalo = montoEf > 0 && pagaCon !== '' && !(pagaConNum >= montoEf);
   const puedeEnviar = !falloPlan && !pagaConMalo && !ocupado;
 
-  // Solo en camino o ya en la puerta; con una solicitud pendiente se ve su estado, no el botón
-  if (estado !== 'EN_CAMINO') return null;
+  // Siempre visible mientras el pedido es suyo: asignado, en camino/llegó y entregado del día. Con una solicitud pendiente se ve su estado, no el botón
+  if (!ESTADOS_CON_CAMBIO.includes(estado)) return null;
+  if (estado === 'ENTREGADO' && entregadoEn && diaLima(entregadoEn) !== diaLima(new Date())) return null;
+  if (pagadoEnLinea) {
+    return (
+      <div data-testid="aviso-pago-en-linea" role="status" style={{ fontSize: 13, fontWeight: 700, color: 'var(--cp-soft)' }}>
+        {TEXTO_PAGO_EN_LINEA}
+      </div>
+    );
+  }
   const pendiente = solicitud?.estado === 'PENDIENTE';
 
   const enviar = async () => {
@@ -124,7 +157,7 @@ export function BotonCambiarFormaPago({
       setAbierto(false);
       setCapturas({});
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo cambiar la forma de pago.');
+      setError(mensajeErrorCambioPago(err));
     } finally {
       setOcupado(false);
     }
@@ -177,5 +210,32 @@ export function BotonCambiarFormaPago({
         </>
       )}
     </>
+  );
+}
+
+/** Botón «Cambiar forma de pago» para una tarjeta/lista de pedidos: trae solo su solicitud vigente y avisa para recargar la lista. */
+export function CambioPagoDePedido({
+  pedido,
+  alCambiado,
+}: {
+  pedido: Pick<PedidoReparto, 'id' | 'codigo' | 'estado' | 'total' | 'pago_metodo' | 'entregado_en'> & { pagado_en_linea?: boolean };
+  alCambiado?: () => void;
+}) {
+  const cambio = useCambioCobro(pedido.id, ESTADOS_CON_CAMBIO.includes(pedido.estado));
+  return (
+    <BotonCambiarFormaPago
+      pedidoId={pedido.id}
+      codigo={pedido.codigo}
+      estado={pedido.estado}
+      totalCobrable={Number(pedido.total)}
+      medioActual={pedido.pago_metodo ?? 'EFECTIVO'}
+      solicitud={cambio.vigente}
+      entregadoEn={pedido.entregado_en}
+      pagadoEnLinea={pedido.pagado_en_linea}
+      alEnviado={(s) => {
+        cambio.fijar(s);
+        alCambiado?.();
+      }}
+    />
   );
 }

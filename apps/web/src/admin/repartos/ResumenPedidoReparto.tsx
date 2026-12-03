@@ -8,6 +8,7 @@ import { CodigoPlus } from '../../comun/mapa/CodigoPlus';
 import { clasificarEspera } from './calculoRuta';
 import { ModalReportarFalla } from './ModalReportarFalla';
 import { BotonEtapa, etapaDe } from './RepartidorView';
+import { CambioPagoDePedido } from './CambioCobroRepartidor';
 
 interface ResumenPedidoRepartoProps {
   pedido: PedidoReparto;
@@ -517,6 +518,9 @@ export function ResumenPedidoReparto({
           onAccion={ejecutarEtapa}
         />
       )}
+
+      {/* Cambiar la forma de pago: siempre a la mano en sus pedidos (asignado, en camino, entregado del día); recarga la lista al cambiar */}
+      {esMio && <CambioPagoDePedido pedido={pedido} alCambiado={alActualizar} />}
 
       {/* Si fue tomado por otro repartidor */}
       {!esDisponible && !esMio && (

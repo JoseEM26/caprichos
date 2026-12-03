@@ -202,6 +202,8 @@ export interface MontosEsperados {
   cajaId: number;
   /** Cobros que no coinciden con el pedido; puede faltar en servidores viejos */
   cobrosDistintosAlPedido?: CobroDistintoAlPedido[];
+  /** Parte de cada medio con alerta «VERIFICAR COBRO» pendiente (ya está en `medios`); puede faltar en servidores viejos */
+  porVerificar?: { yape: number; plin: number; transferencia: number; tarjeta: number; total: number };
   /** Fecha de la caja ABIERTA que se cierra (puede ser de un día anterior) */
   fecha: string;
   /** Cobros y movimientos de esa misma caja: los mismos que suman los montos de abajo */

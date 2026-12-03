@@ -25,6 +25,8 @@ export interface MontosSistema {
   /** Propinas cobradas (van aparte de la venta; ya están dentro de esperadoEfectivo y de los sistema*). */
   propinasEfectivo: number;
   propinasDigitales: number;
+  /** Parte de cada medio con alerta «VERIFICAR COBRO» pendiente (ya está dentro de sistema*; solo informa, no cambia totales). */
+  porVerificar?: { yape: number; plin: number; transferencia: number; tarjeta: number; total: number };
 }
 
 /** Subconjunto de PrismaService/TransactionClient que usa el cálculo de caja. */
@@ -32,7 +34,7 @@ export type ClienteCaja = Pick<
   Prisma.TransactionClient,
   'cobro' | 'movimientoCaja' | 'liquidacion' | 'pedido'
 > &
-  Partial<Pick<Prisma.TransactionClient, 'pedidoAdelanto'>>;
+  Partial<Pick<Prisma.TransactionClient, 'pedidoAdelanto' | 'cobroVerificacion'>>;
 
 /** Pesos a céntimos enteros: los montos se suman en enteros, nunca en floats. */
 export function aCentimos(valor: unknown): number {
@@ -192,6 +194,8 @@ export function pedidosRepartoDelDia(cliente: ClienteCaja, fechaIso: string, inc
       repartidor: { include: { persona: true } },
       cobros: { include: { pagos: true } },
       planPago: true,
+      // Alertas «VERIFICAR COBRO» pendientes: su monto sigue siendo deuda del repartidor (ver verificar-cobro.util.ts)
+      verificaciones: { where: { estado: 'PENDIENTE' } },
     },
   });
 }
@@ -216,6 +220,19 @@ export function efectivoDelRepartidor(p: {
   pago_metodo: string | null;
   cobros: { anulado_en: Date | null; total?: unknown }[];
   /** Plan de pago (pago dividido o cambio de cobro aprobado en la puerta): cuenta solo su renglón EFECTIVO */
+  planPago?: { medio: string; monto: unknown }[] | null;
+  /** Alertas «VERIFICAR COBRO»: mientras estén PENDIENTES su monto sigue siendo deuda del repartidor (no baja hasta que Caja resuelva) */
+  verificaciones?: { estado?: string; monto: unknown }[] | null;
+}): number {
+  const retenido = (p.verificaciones ?? []).filter((v) => (v.estado ?? 'PENDIENTE') === 'PENDIENTE').reduce((a, v) => a + aCentimos(v.monto), 0);
+  return efectivoBase(p) + retenido;
+}
+
+function efectivoBase(p: {
+  total: unknown;
+  monto_credito?: unknown;
+  pago_metodo: string | null;
+  cobros: { anulado_en: Date | null; total?: unknown }[];
   planPago?: { medio: string; monto: unknown }[] | null;
 }): number {
   const cobro = cobroVigente(p.cobros);
@@ -336,6 +353,23 @@ export async function calcularMontosCaja(
     else if (tipo === 'EGRESO') egresos += aCentimos(mov.monto);
   }
 
+  // «Por verificar»: la parte de cada medio con alerta pendiente (solo informa; ya está sumada en sistema*)
+  const porVerificarC = { yape: 0, plin: 0, transferencia: 0, tarjeta: 0 };
+  const pedidosDeCobros = [...new Set(cobros.map((c) => c.pedido_id))];
+  const alertas = pedidosDeCobros.length && cliente.cobroVerificacion
+    ? await cliente.cobroVerificacion.findMany({ where: { estado: 'PENDIENTE', pedido_id: { in: pedidosDeCobros } } })
+    : [];
+  for (const a of alertas) {
+    const clave = String(a.medio).toLowerCase() as keyof typeof porVerificarC;
+    if (!(clave in porVerificarC)) continue;
+    const enCaja = cobros
+      .filter((c) => c.pedido_id === a.pedido_id)
+      .flatMap((c) => c.pagos)
+      .filter((x) => (x.medio || '').trim().toUpperCase() === a.medio && x.origen !== 'CULQI')
+      .reduce((t, x) => t + aCentimos(x.monto) + aCentimos(x.propina), 0);
+    porVerificarC[clave] += Math.min(enCaja, aCentimos(a.monto));
+  }
+
   const liquidaciones = await cliente.liquidacion.findMany({ where: { caja_id: caja.id } });
   const liquidadoEfectivo = liquidaciones.reduce((acc, liq) => acc + aCentimos(liq.entregado), 0);
 
@@ -356,5 +390,12 @@ export async function calcularMontosCaja(
     liquidadoEfectivo: enPesos(liquidadoEfectivo),
     propinasEfectivo: enPesos(propinasEfectivo),
     propinasDigitales: enPesos(propinasDigitales),
+    porVerificar: {
+      yape: enPesos(porVerificarC.yape),
+      plin: enPesos(porVerificarC.plin),
+      transferencia: enPesos(porVerificarC.transferencia),
+      tarjeta: enPesos(porVerificarC.tarjeta),
+      total: enPesos(porVerificarC.yape + porVerificarC.plin + porVerificarC.transferencia + porVerificarC.tarjeta),
+    },
   };
 }

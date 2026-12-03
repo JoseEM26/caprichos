@@ -78,3 +78,38 @@ export const nombreMedioCobro = (medio: string) => NOMBRES[medio] ?? medio;
 export function textoPlan(plan: RenglonPlanCobro[]): string {
   return plan.map((f) => `${NOMBRES[f.medio] ?? f.medio} S/ ${Number(f.monto).toFixed(2)}`).join(' + ');
 }
+
+/** Alerta «VERIFICAR COBRO»: delivery cobrado por el repartidor con tarjeta o digital sin captura legible. */
+export interface CobroPorVerificar {
+  id: string;
+  pedidoId: string;
+  codigo: string;
+  cliente: string | null;
+  repartidor: string | null;
+  /** Medio declarado por el repartidor */
+  medio: string;
+  monto: number;
+  motivo: 'DIGITAL_SIN_CAPTURA' | 'TARJETA';
+  sinCaptura: boolean;
+  creadoEn: string;
+  /** Ya hay cobro asentado en la caja (cuenta en el cierre en su medio) */
+  enCaja: boolean;
+  liquidado: boolean;
+}
+
+export type AccionVerificacion = 'CONFIRMAR' | 'CORREGIR' | 'RECHAZAR';
+
+/** Parte de cada medio con alerta pendiente (ya está dentro de los totales del cierre; solo informa). */
+export interface PorVerificarCierre {
+  yape: number;
+  plin: number;
+  transferencia: number;
+  tarjeta: number;
+  total: number;
+}
+
+export const verificarCobroApi = {
+  pendientes: () => api.get<CobroPorVerificar[]>('/admin/pedidos/cobros-verificar'),
+  resolver: (id: string, dto: { accion: AccionVerificacion; nota?: string; medioReal?: string }) =>
+    api.post<{ ok: boolean; estado: string }>(`/admin/pedidos/cobros-verificar/${id}/resolver`, dto),
+};

@@ -22,6 +22,7 @@ import { UbicacionWhatsappPedidoService } from './ubicacion-whatsapp-pedido.serv
 import { UBICACION_PEDIDO_PUERTO } from '../chatbot/puerto/ubicacion-pedido.puerto';
 import { PropuestaUbicacionController } from './propuesta-ubicacion.controller';
 import { CambioCobroService } from './cambio-cobro.service';
+import { VerificarCobroService } from './verificar-cobro.service';
 import { AjustarPagoService } from './ajustar-pago.service';
 import { CambioCobroController } from './cambio-cobro.controller';
 import { CajaModule } from '../caja/caja.module';
@@ -65,6 +66,7 @@ import { CANCELAR_PEDIDO_CLIENTE_PUERTO } from '../chatbot/puerto/cancelar-pedid
     CambioUbicacionService,
     PropuestaUbicacionService,
     CambioCobroService,
+    VerificarCobroService,
     AjustarPagoService,
     EditarPedidoService,
     PedidoExtraService,

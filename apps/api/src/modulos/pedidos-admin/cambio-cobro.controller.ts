@@ -3,6 +3,8 @@ import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { AccesoGuard } from '../acceso/acceso.guard';
 import { Permiso } from '../acceso/permiso.decorator';
 import { CambioCobroService, CapturasCambioCobro } from './cambio-cobro.service';
+import { VerificarCobroService } from './verificar-cobro.service';
+import { ResolverVerificacionDto } from './dto/resolver-verificacion.dto';
 
 const CAMPOS_CAPTURA = ['YAPE', 'PLIN', 'TRANSFERENCIA', 'TARJETA'];
 
@@ -15,7 +17,7 @@ const ipDe = (req: any): string | undefined => (req.ip || req.headers?.['x-forwa
 @Controller('admin')
 @UseGuards(AccesoGuard)
 export class CambioCobroController {
-  constructor(private readonly cambio: CambioCobroService) {}
+  constructor(private readonly cambio: CambioCobroService, private readonly verificar: VerificarCobroService) {}
 
   /** Multipart: plan (JSON), pagaCon opcional y una captura por medio digital en `captura_<MEDIO>`. */
   @Post('repartos/:id/solicitar-cambio-cobro')
@@ -55,5 +57,19 @@ export class CambioCobroController {
     @Req() req: any,
   ) {
     return this.cambio.resolver(id, solicitudId, dto ?? {}, req.usuario, ipDe(req));
+  }
+
+  /** Alertas «VERIFICAR COBRO» pendientes (banda de Caja y cierre). */
+  @Get('pedidos/cobros-verificar')
+  @Permiso('pedidos', 'validar_cambio_cobro')
+  async cobrosPorVerificar() {
+    return this.verificar.pendientes();
+  }
+
+  /** Confirmar, corregir el medio real o rechazar (vuelve a efectivo) un cobro por verificar. */
+  @Post('pedidos/cobros-verificar/:id/resolver')
+  @Permiso('pedidos', 'validar_cambio_cobro')
+  async resolverCobroPorVerificar(@Param('id') id: string, @Body() dto: ResolverVerificacionDto, @Req() req: any) {
+    return this.verificar.resolver(id, dto ?? {}, req.usuario, ipDe(req));
   }
 }

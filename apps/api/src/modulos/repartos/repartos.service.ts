@@ -53,6 +53,8 @@ const INCLUDE_COBRO = {
   comandas: { select: { area_id: true, estado: true, area: { select: { nombre: true } } } },
   planPago: { select: { medio: true, monto: true, orden: true }, orderBy: { orden: 'asc' } },
   solicitudesCambioCobro: { where: { estado: 'PENDIENTE' }, take: 1 },
+  // Solo para saber si ya se pagó en línea (Culqi): el repartidor no puede cambiar ese pago
+  cobros: { where: { anulado_en: null }, select: { pagos: { select: { origen: true } } } },
 } satisfies Prisma.PedidoInclude;
 
 /** Estados de pedido que siguen vivos en el reparto: los únicos que muestra la vista activa. */
@@ -409,6 +411,8 @@ export class RepartosService {
       plan_pago: planPago,
       /** Solicitud de cambio de forma de pago esperando a Caja (el pedido no se puede entregar hasta que se resuelva) */
       cambio_cobro_pendiente: this.cambioCobroPendiente(p),
+      /** Pagado en línea por Culqi: el repartidor no lo puede cambiar */
+      pagado_en_linea: ((p as any).cobros ?? []).some((c: any) => (c.pagos ?? []).some((x: any) => x.origen === 'CULQI')),
       paga_con: pagaConNum,
       vuelto,
       cantidad_productos: cantidadProductos,

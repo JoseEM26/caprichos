@@ -18,6 +18,7 @@ import { Prisma } from '@prisma/client';
 import { CierreService } from './cierre.service';
 import { CobrosService } from '../caja/cobros.service';
 import { AjustarPagoService } from '../pedidos-admin/ajustar-pago.service';
+import { VerificarCobroService } from '../pedidos-admin/verificar-cobro.service';
 import { AnulacionPagadoService } from '../pedidos-admin/anulacion-pagado.service';
 import { DevolucionPedidoService } from '../pedidos-admin/devolucion-pedido.service';
 import { CambioUbicacionService } from '../pedidos-admin/cambio-ubicacion.service';
@@ -37,6 +38,10 @@ const RELACIONES: Record<string, Record<string, Rel>> = {
     repartidor: { t: 'party', local: 'repartidor_party_id', remote: 'id', many: false },
     mensajesReparto: { t: 'mensajeReparto', local: 'id', remote: 'pedido_id', many: true },
     comprobante: { t: 'comprobante', local: 'id', remote: 'pedido_id', many: true },
+    verificaciones: { t: 'cobroVerificacion', local: 'id', remote: 'pedido_id', many: true },
+  },
+  cobroVerificacion: {
+    pedido: { t: 'pedido', local: 'pedido_id', remote: 'id', many: false },
   },
   cobro: {
     pagos: { t: 'cobroPago', local: 'id', remote: 'cobro_id', many: true },
@@ -46,7 +51,7 @@ const RELACIONES: Record<string, Record<string, Rel>> = {
 };
 const TABLAS = [
   'pedido', 'pedidoPagoPlan', 'cobro', 'cobroPago', 'movimientoCaja', 'liquidacion', 'devolucionPedido', 'consumoPersonal',
-  'caja', 'comprobante', 'pedidoEstadoHistorial', 'pedidoCambioUbicacion', 'party', 'mensajeReparto', 'pedidoAdelanto',
+  'caja', 'comprobante', 'pedidoEstadoHistorial', 'pedidoCambioUbicacion', 'party', 'mensajeReparto', 'pedidoAdelanto', 'cobroVerificacion', 'voucherPago', 'notificacion',
 ];
 
 const norm = (v: any) => (v instanceof Date ? v.getTime() : v && typeof v === 'object' && typeof v.toNumber === 'function' ? v.toNumber() : v);
@@ -181,6 +186,7 @@ function montar(apertura = 100) {
   const cobros = new CobrosService(db, {} as any, auditoria, eventos);
   const cierre = new CierreService(db, {} as any, auditoria, eventos, cobros);
   const ajustar = new AjustarPagoService(db, auditoria, new PagoPlanService(), eventos);
+  const verificar = new VerificarCobroService(db, auditoria, ajustar, eventos);
   const anulacion = new AnulacionPagadoService(db, auditoria, cobros);
   const devolucion = new DevolucionPedidoService(db, auditoria, { anularElectronico: jest.fn() } as any);
   const ubicacion = new CambioUbicacionService(db, {} as any, auditoria, {} as any, eventos);
@@ -216,10 +222,12 @@ function montar(apertura = 100) {
     p.pago_estado = 'PAGADO';
     return c;
   };
+  /** Captura vigente y legible del pago digital (lo que Caja ya validó): sin ella la liquidación marca «VERIFICAR COBRO». */
+  const captura = (p: Fila, medio = 'YAPE') => db.t.voucherPago.push({ id: BigInt(9500 + db.t.voucherPago.length), pedido_id: p.id, medio, semaforo: 'CONFIABLE', reemplazado_en: null });
   const montos = () => cierre.calcularMontosSistema(caja.id);
   const pendiente = async () => (await cierre.listarRepartidoresPorLiquidar()).reduce((a, r) => a + r.pendiente, 0);
   const liquidar = (entregado: number) => cierre.liquidarRepartidor({ repartidorPartyId: String(REP), entregado } as any, cajero);
-  return { db, caja, pedido, cobrar, montos, pendiente, liquidar, cierre, cobros, ajustar, anulacion, devolucion, ubicacion, auditoria };
+  return { db, caja, pedido, cobrar, captura, verificar, montos, pendiente, liquidar, cierre, cobros, ajustar, anulacion, devolucion, ubicacion, auditoria };
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -265,6 +273,7 @@ describe('Cierre vs verdad física · delivery, liquidación y devoluciones', ()
     it('la liquidación asienta el cobro digital parcial: Yape 30 y cajón +20, sin duplicar', async () => {
       const s = montar(100);
       const p = s.pedido({ pago_metodo: 'MIXTO' }, [['YAPE', 30], ['EFECTIVO', 20]]);
+      s.captura(p);
       expect(await s.pendiente()).toBe(20);
       await s.liquidar(20);
       const m = await s.montos();
@@ -307,6 +316,7 @@ describe('Cierre vs verdad física · delivery, liquidación y devoluciones', ()
     it('DESPUÉS de liquidar (parte que sí cuadra): el efectivo pendiente reaparece y el cajón llega a 150', async () => {
       const s = montar(100);
       const p = s.pedido({ pago_metodo: 'MIXTO' }, [['YAPE', 30], ['EFECTIVO', 20]]);
+      s.captura(p);
       await s.liquidar(20);
       const r = await s.ajustar.ajustar(p.id, { plan: [{ medio: 'EFECTIVO', monto: 50 }] }, cajero);
       expect(r.cobroActualizado).toBe(false);
@@ -531,6 +541,227 @@ describe('Cierre vs verdad física · delivery, liquidación y devoluciones', ()
       expect((await s.montos()).esperadoEfectivo).toBe(110);
       await s.anulacion.resolver(p, { destinoDinero: 'DEVOLVER', devolucionMedio: 'EFECTIVO', devolucionMonto: 10 } as any, 'Cliente no recibió', admin);
       expect((await s.montos()).esperadoEfectivo).toBe(100);
+    });
+  });
+
+  // ───────────────────────── 12) alerta «VERIFICAR COBRO» (pedido del dueño, 03/12/2026) ─────────────────────────
+  describe('12) VERIFICAR COBRO: delivery cobrado por el repartidor con tarjeta o digital sin captura', () => {
+    const rep: any = { partyId: REP, rol: 'REPARTIDOR', roles: ['REPARTIDOR'] };
+    const pendientes = (s: ReturnType<typeof montar>) => s.db.t.cobroVerificacion.filter((v: any) => v.estado === 'PENDIENTE');
+    const cambio = (s: ReturnType<typeof montar>, p: Fila, plan: Array<[string, number]>) =>
+      s.ajustar.ajustar(p.id, { plan: plan.map(([medio, monto]) => ({ medio, monto })) }, rep);
+
+    describe('cuándo se marca', () => {
+      it('TARJETA: SIEMPRE, aunque tenga captura', async () => {
+        const s = montar();
+        const p = s.pedido();
+        s.captura(p, 'TARJETA');
+        await cambio(s, p, [['TARJETA', 50]]);
+        expect(pendientes(s)).toEqual([expect.objectContaining({ pedido_id: p.id, medio: 'TARJETA', motivo: 'TARJETA', estado: 'PENDIENTE' })]);
+        expect(Number(pendientes(s)[0].monto)).toBe(50);
+      });
+
+      it('Yape sin captura: se marca; con captura legible: no; con captura ILEGIBLE: se marca', async () => {
+        const s = montar();
+        const a = s.pedido();
+        await cambio(s, a, [['YAPE', 50]]);
+        expect(pendientes(s)).toEqual([expect.objectContaining({ pedido_id: a.id, medio: 'YAPE', motivo: 'DIGITAL_SIN_CAPTURA', sin_captura: true })]);
+
+        const b = s.pedido();
+        s.captura(b, 'YAPE');
+        await cambio(s, b, [['YAPE', 50]]);
+        expect(pendientes(s).filter((v: any) => v.pedido_id === b.id)).toHaveLength(0);
+
+        const c = s.pedido();
+        s.db.t.voucherPago.push({ id: 9900n, pedido_id: c.id, medio: 'YAPE', semaforo: 'ILEGIBLE', reemplazado_en: null });
+        await cambio(s, c, [['YAPE', 50]]);
+        expect(pendientes(s).filter((v: any) => v.pedido_id === c.id)).toHaveLength(1);
+      });
+
+      it('efectivo: nunca; y un pedido que NO es delivery: nunca (aunque sea tarjeta)', async () => {
+        const s = montar();
+        const ef = s.pedido({ pago_metodo: 'YAPE', pago_preferido: 'YAPE' });
+        await cambio(s, ef, [['EFECTIVO', 50]]);
+        const local = s.pedido({ modalidad: 'SALON', canal: 'MOZO', party_id: 60n, repartidor_party_id: null });
+        await s.ajustar.ajustar(local.id, { plan: [{ medio: 'TARJETA', monto: 50 }] }, { partyId: 60n, rol: 'MOZO', roles: ['MOZO'] } as any);
+        expect(s.db.t.cobroVerificacion).toHaveLength(0);
+      });
+
+      it('mixto Tarjeta 30 + Efectivo 20: solo la tarjeta se marca (30) y la deuda de efectivo del repartidor sigue en 50', async () => {
+        const s = montar();
+        const p = s.pedido();
+        await cambio(s, p, [['TARJETA', 30], ['EFECTIVO', 20]]);
+        expect(pendientes(s)).toHaveLength(1);
+        expect(Number(pendientes(s)[0].monto)).toBe(30);
+        expect(await s.pendiente()).toBe(50);
+      });
+
+      it('lo que hace Caja (cambio por Pedidos) no marca y cierra la alerta pendiente', async () => {
+        const s = montar();
+        const p = s.pedido();
+        await cambio(s, p, [['TARJETA', 50]]);
+        await s.ajustar.ajustar(p.id, { plan: [{ medio: 'YAPE', monto: 50 }] }, cajero);
+        expect(pendientes(s)).toHaveLength(0);
+        expect(s.db.t.cobroVerificacion[0].estado).toBe('REEMPLAZADA');
+      });
+    });
+
+    describe('mientras está pendiente: el cierre y la deuda del repartidor', () => {
+      const liquidado = async () => {
+        const s = montar(100);
+        const p = s.pedido({ pago_metodo: 'MIXTO' }, [['TARJETA', 30], ['EFECTIVO', 20]]);
+        await s.liquidar(20);
+        return { s, p };
+      };
+
+      it('la liquidación marca la tarjeta; la deuda NO baja (esperado 50) y la diferencia (-30) queda registrada, sin inventar efectivo', async () => {
+        const { s, p } = await liquidado();
+        expect(pendientes(s)).toEqual([expect.objectContaining({ pedido_id: p.id, medio: 'TARJETA' })]);
+        expect(s.db.t.liquidacion[0]).toMatchObject({ esperado: 50, entregado: 20 });
+        expect(await s.pendiente()).toBe(0);
+      });
+
+      it('el monto cuenta en su medio y se expone como «por verificar» SIN cambiar los totales', async () => {
+        const { s } = await liquidado();
+        const m = await s.montos();
+        expect(m).toMatchObject({ sistemaTarjeta: 30, esperadoEfectivo: 120, sistemaYape: 0 });
+        expect(m.porVerificar).toEqual({ yape: 0, plin: 0, transferencia: 0, tarjeta: 30, total: 30 });
+        // mismos totales que el mismo pedido con la tarjeta ya confirmada
+        await s.verificar.resolver(String(pendientes(s)[0].id), { accion: 'CONFIRMAR', nota: 'Lote 123' }, cajero);
+        const despues = await s.montos();
+        expect(despues).toMatchObject({ sistemaTarjeta: 30, esperadoEfectivo: 120 });
+        expect(despues.porVerificar?.total).toBe(0);
+      });
+
+      it('obtenerEsperado (pantalla de cierre) trae porVerificar por medio', async () => {
+        const { s } = await liquidado();
+        const e = await s.cierre.obtenerEsperado();
+        expect(e.porVerificar).toEqual({ yape: 0, plin: 0, transferencia: 0, tarjeta: 30, total: 30 });
+        expect(e.medios.tarjeta).toBe(30);
+      });
+    });
+
+    describe('cómo lo resuelve Caja', () => {
+      const alertaTarjeta = async () => {
+        const s = montar(100);
+        const p = s.pedido();
+        await cambio(s, p, [['TARJETA', 50]]);
+        return { s, p, id: String(pendientes(s)[0].id) };
+      };
+
+      it('CONFIRMAR exige nota (lote u operación); queda auditado con el nombre y en el historial; la deuda baja', async () => {
+        const { s, p, id } = await alertaTarjeta();
+        expect(await s.pendiente()).toBe(50); // retenida mientras está pendiente
+        await expect(s.verificar.resolver(id, { accion: 'CONFIRMAR' }, cajero)).rejects.toMatchObject({ response: { codigo: 'NOTA_REQUERIDA' } });
+        const r = await s.verificar.resolver(id, { accion: 'CONFIRMAR', nota: 'Lote 4471' }, cajero);
+        expect(r).toMatchObject({ estado: 'CONFIRMADO', resueltoPor: 'Caj Ero' });
+        expect(s.db.t.cobroVerificacion[0]).toMatchObject({ estado: 'CONFIRMADO', nota: 'Lote 4471', resuelto_por_party_id: 2n });
+        expect(s.auditoria.registrar).toHaveBeenCalledWith(expect.objectContaining({ accion: 'CONFIRMAR_VERIFICACION_COBRO', partyId: 2n, despues: expect.objectContaining({ resuelto_por: 'Caj Ero' }) }));
+        expect(s.db.t.pedidoEstadoHistorial.some((h: any) => h.pedido_id === p.id && String(h.motivo).includes('Cobro verificado por Caj Ero'))).toBe(true);
+        expect(await s.pendiente()).toBe(0);
+        await expect(s.verificar.resolver(id, { accion: 'CONFIRMAR', nota: 'otra vez' }, cajero)).rejects.toMatchObject({ response: { codigo: 'VERIFICACION_YA_RESUELTA' } });
+      });
+
+      it('RECHAZAR antes de liquidar: el cobro vuelve a EFECTIVO y la deuda del repartidor se mantiene (50)', async () => {
+        const { s, p, id } = await alertaTarjeta();
+        await s.verificar.resolver(id, { accion: 'RECHAZAR', nota: 'No está en el POS' }, cajero);
+        expect(s.db.t.cobroVerificacion[0]).toMatchObject({ estado: 'RECHAZADO', medio_final: 'EFECTIVO' });
+        expect(p.pago_metodo).toBe('EFECTIVO');
+        expect(await s.pendiente()).toBe(50);
+        await s.liquidar(50);
+        expect((await s.montos()).esperadoEfectivo).toBe(150);
+        expect(s.auditoria.registrar).toHaveBeenCalledWith(expect.objectContaining({ accion: 'RECHAZAR_VERIFICACION_COBRO', partyId: 2n }));
+      });
+
+      it('RECHAZAR DESPUÉS de liquidar: la tarjeta asentada se quita, el efectivo no se cuenta doble y la deuda queda saldada', async () => {
+        const s = montar(100);
+        const p = s.pedido({ pago_metodo: 'MIXTO' }, [['TARJETA', 30], ['EFECTIVO', 20]]);
+        await s.liquidar(50); // entregó todo en efectivo: la tarjeta era mentira
+        await s.verificar.resolver(String(pendientes(s)[0].id), { accion: 'RECHAZAR' }, cajero);
+        const m = await s.montos();
+        expect(m).toMatchObject({ sistemaTarjeta: 0, esperadoEfectivo: 150 });
+        expect(m.porVerificar?.total).toBe(0);
+        expect(p.pago_metodo).toBe('EFECTIVO');
+        expect(await s.pendiente()).toBe(0);
+        expect(s.db.t.cobro.filter((c: any) => !c.anulado_en)).toHaveLength(0);
+      });
+
+      it('CORREGIR a otro medio digital después de liquidar: la tarjeta pasa a Yape (30) y el cobro se reasigna', async () => {
+        const s = montar(100);
+        s.pedido({ pago_metodo: 'MIXTO' }, [['TARJETA', 30], ['EFECTIVO', 20]]);
+        await s.liquidar(20);
+        await s.verificar.resolver(String(pendientes(s)[0].id), { accion: 'CORREGIR', medioReal: 'YAPE', nota: 'Era Yape' }, cajero);
+        const m = await s.montos();
+        expect(m).toMatchObject({ sistemaTarjeta: 0, sistemaYape: 30, esperadoEfectivo: 120 });
+        expect(s.db.t.cobroVerificacion[0]).toMatchObject({ estado: 'CORREGIDO', medio_final: 'YAPE' });
+        // corregir lo hace Caja: no vuelve a marcar
+        expect(pendientes(s)).toHaveLength(0);
+      });
+
+      it('CORREGIR pide un medio real distinto del declarado', async () => {
+        const { s, id } = await alertaTarjeta();
+        await expect(s.verificar.resolver(id, { accion: 'CORREGIR', medioReal: 'TARJETA' }, cajero)).rejects.toMatchObject({ response: { codigo: 'MEDIO_REAL_REQUERIDO' } });
+        await expect(s.verificar.resolver(id, { accion: 'BORRAR' as any }, cajero)).rejects.toMatchObject({ response: { codigo: 'ACCION_INVALIDA' } });
+      });
+
+      it('la lista de pendientes trae pedido, repartidor, medio, monto y si falta captura', async () => {
+        const s = montar();
+        const p = s.pedido({ cliente_nombre: 'Ana' });
+        await cambio(s, p, [['YAPE', 50]]);
+        expect(await s.verificar.pendientes()).toEqual([
+          expect.objectContaining({ pedidoId: String(p.id), codigo: p.codigo, repartidor: 'Rep Idor', medio: 'YAPE', monto: 50, sinCaptura: true, enCaja: false, liquidado: false }),
+        ]);
+      });
+    });
+
+    describe('límite del repartidor (servidor)', () => {
+      const intentar = (s: ReturnType<typeof montar>, p: Fila, usuario: any = rep) => s.ajustar.ajustar(p.id, { plan: [{ medio: 'YAPE', monto: 50 }] }, usuario);
+      const sinCambio = (p: Fila) => expect(p.pago_metodo).toBe('EFECTIVO');
+
+      it('cobro vigente hecho por Caja: 409 «Este cobro ya lo registró Caja», no cambia nada y avisa a Caja', async () => {
+        const s = montar();
+        const p = s.pedido();
+        s.cobrar(p, [['EFECTIVO', 50]]);
+        await expect(intentar(s, p)).rejects.toMatchObject({ status: 409, response: { codigo: 'COBRO_REGISTRADO_POR_CAJA', mensaje: 'Este cobro ya lo registró Caja: avísale' } });
+        sinCambio(p);
+        expect(s.db.t.cobroPago[0].medio).toBe('EFECTIVO');
+        expect(s.db.t.notificacion[0]).toMatchObject({ tipo: 'VERIFICAR_COBRO', rol_destino: 'CAJERO' });
+        expect(s.auditoria.registrar).toHaveBeenCalledWith(expect.objectContaining({ accion: 'CAMBIO_PAGO_BLOQUEADO' }));
+      });
+
+      it('pedido ya liquidado: 409', async () => {
+        const s = montar();
+        const p = s.pedido();
+        await s.liquidar(50);
+        await expect(intentar(s, p)).rejects.toMatchObject({ status: 409, response: { codigo: 'COBRO_REGISTRADO_POR_CAJA' } });
+        sinCambio(p);
+      });
+
+      it('pedido de un día anterior (Lima): 409', async () => {
+        const s = montar();
+        const p = s.pedido({ entregado_en: new Date(Date.now() - 36 * 3600 * 1000), creado_en: new Date(Date.now() - 37 * 3600 * 1000) });
+        await expect(intentar(s, p)).rejects.toMatchObject({ status: 409, response: { codigo: 'COBRO_REGISTRADO_POR_CAJA' } });
+        sinCambio(p);
+      });
+
+      it('apoyo en delivery (solo ese rol) tiene el mismo límite; Caja, Admin y Supervisor NO tienen límite', async () => {
+        const s = montar();
+        const p = s.pedido();
+        s.cobrar(p, [['EFECTIVO', 50]]);
+        await expect(intentar(s, p, { partyId: REP, rol: 'APOYO_DELIVERY', roles: ['APOYO_DELIVERY'] })).rejects.toMatchObject({ response: { codigo: 'COBRO_REGISTRADO_POR_CAJA' } });
+        await expect(intentar(s, p, cajero)).resolves.toMatchObject({ ok: true });
+        const q = s.pedido();
+        s.cobrar(q, [['EFECTIVO', 50]]);
+        await expect(intentar(s, q, admin)).resolves.toMatchObject({ ok: true });
+        await expect(s.ajustar.ajustar(q.id, { plan: [{ medio: 'PLIN', monto: 50 }] }, { partyId: 3n, rol: 'SUPERVISOR', roles: ['SUPERVISOR'] } as any)).resolves.toMatchObject({ ok: true });
+      });
+
+      it('mientras Caja no lo toca, el repartidor sí cambia su pedido de hoy', async () => {
+        const s = montar();
+        const p = s.pedido();
+        await expect(intentar(s, p)).resolves.toMatchObject({ ok: true });
+        expect(p.pago_metodo).toBe('YAPE');
+      });
     });
   });
 });
