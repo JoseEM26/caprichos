@@ -37,6 +37,8 @@ export interface ResumenExcel {
   valorHora: number;
   horasLaboradas: number;
   minutosLaborados: number;
+  /** Trabajadas + extra marcadas (aprobada o no). Ausente en pagos antiguos. */
+  horasMarcadas?: number;
   horasExtra: number;
   total: number;
   adicional: number;
@@ -89,6 +91,11 @@ export interface FilaPlanilla {
   netoPendiente?: number;
   /** Consumos de períodos anteriores sin cobrar (no entran en este pago salvo que se marquen). */
   consumosAnterioresPendiente?: number;
+  /** Horas marcadas (trabajadas + extra) del período y extra que nadie aprobó (se paga S/ 0 hasta aprobarla). */
+  horasMarcadasH?: number;
+  extraSinAprobarH?: number;
+  /** Persona activa sin sueldo configurado: no entra en la planilla. */
+  sinSueldo?: boolean;
 }
 
 export interface CuotaPeriodoApi { id: string; prestamoId: string; numero: number; numCuotas: number; monto: number; motivo: string | null; cobrar: boolean; capital?: number; interes?: number; capitalCuota?: number; interesCuota?: number; interesPctMensual?: number }
@@ -171,6 +178,10 @@ export interface DetallePlanilla {
   pendientes: number;
   /** Jornadas que bloquean «Marcar pagado». */
   jornadasPorRevisar?: string[];
+  /** Horas extra sin aprobar (se pagan S/ 0 hasta aprobarlas; cuentan como pendientes). */
+  extraSinAprobarH?: number;
+  /** Otro período pagado que pisa estos días (cambio de modalidad): no se puede pagar. */
+  periodoSolapado?: { desde: string; hasta: string } | null;
   resultado: {
     programadaMin: number;
     trabajadaMin: number;
@@ -289,7 +300,7 @@ export const editarTarifaEspecial = (id: number, datos: DatosTarifaEspecial) => 
 export const seleccionarPlanilla = (partyId: number, fecha: string, tipo: TipoSeleccion, refId: string, activo: boolean) =>
   api.post('/admin/planilla/seleccion', { partyId, fecha, tipo, refId, activo });
 /** `confirma`: «Pagar igual» (solo ADMIN, con motivo) y la confirmación de pagar sin descontar créditos anteriores. */
-export const pagarPlanilla = (partyId: number, fecha: string, excluirConsumoIds: string[], omitirCuotaIds: string[] = [], omitirRecurrenteIds: string[] = [], incluirConsumoIds: string[] = [], confirma: { pagarIgualMotivo?: string; sinDescontarAnteriores?: boolean } = {}) =>
+export const pagarPlanilla = (partyId: number, fecha: string, excluirConsumoIds: string[], omitirCuotaIds: string[] = [], omitirRecurrenteIds: string[] = [], incluirConsumoIds: string[] = [], confirma: { pagarIgualMotivo?: string; sinDescontarAnteriores?: boolean; pagarPeriodoEnCursoMotivo?: string } = {}) =>
   api.post('/admin/planilla/pagar', { partyId, fecha, excluirConsumoIds, omitirCuotaIds, omitirRecurrenteIds, incluirConsumoIds, ...confirma });
 
 // Préstamos con cuotas y descuentos recurrentes (Netflix)

@@ -294,6 +294,16 @@ export function PlanillaPersona({ partyId, fecha, seccion, onSeccion, onFecha, v
       {d.pago && <p className="as-ayuda">Pagar a: <DatosPago pago={d.pago} onOk={onOk} /></p>}
       <p className="as-ayuda">Marcar como pagado no mueve la caja: solo congela esta planilla y deja los consumos cobrados como «descontados por planilla».</p>
 
+      {!pagado && !!d.extraSinAprobarH && (
+        <div role="status" className="as-aviso as-aviso--alerta" data-testid="aviso-extra-sin-aprobar">
+          Tiene {d.extraSinAprobarH} h de extra sin aprobar: se pagan S/ 0 hasta que las apruebes en Asistencia.
+        </div>
+      )}
+      {!pagado && d.periodoSolapado && (
+        <div role="alert" className="as-aviso as-aviso--error" data-testid="aviso-periodo-solapado">
+          Estos días ya están pagados en el período {d.periodoSolapado.desde} a {d.periodoSolapado.hasta}. Reábrelo antes de pagar este.
+        </div>
+      )}
       {!pagado && pagarIgual !== null && (
         <div role="status" className="as-aviso as-aviso--alerta" data-testid="aviso-pagar-igual">
           Se pagará igual con jornadas pendientes. Motivo: {pagarIgual}{' '}

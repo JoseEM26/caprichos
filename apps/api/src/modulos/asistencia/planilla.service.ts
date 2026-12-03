@@ -4,7 +4,7 @@ import { AuditoriaService } from '../auditoria/auditoria.service';
 import { UsuarioAutenticado } from '../acceso/acceso.tipos';
 import { aHoraTexto, jornadaDe, sumarDias } from './asistencia.calculo';
 import { rolEfectivo } from './asistencia.interpretacion';
-import { AsistenciaService } from './asistencia.service';
+import { AsistenciaService, exigirNoSobreSi } from './asistencia.service';
 import { PlanillaPropinasService } from './planilla-propinas.service';
 import {
   CATEGORIAS_DESCUENTO,
@@ -76,6 +76,8 @@ export interface ConfirmacionesPago {
   pagarIgualMotivo?: string;
   /** Confirmó pagar sin descontar los créditos de períodos anteriores que siguen sin cobrar. */
   sinDescontarAnteriores?: boolean;
+  /** Pagar un período que aún está en curso (los días que faltan quedarían sin pagar): motivo de 10+ caracteres. Solo ADMIN. */
+  periodoEnCursoMotivo?: string;
 }
 
 /** Sueldo y método de valor hora de la persona, tal como lo usa el cálculo. */
@@ -185,6 +187,7 @@ export class PlanillaService {
     ahora = new Date(),
   ) {
     const id = BigInt(partyId);
+    exigirNoSobreSi(usuario, id);
     const persona = await this.prisma.userAccount.findUnique({ where: { party_id: id } });
     if (!persona) throw new NotFoundException({ codigo: 'PERSONA_NO_ENCONTRADA', mensaje: 'Persona no encontrada' });
     if (persona.rol === 'ADMIN') {
@@ -357,7 +360,7 @@ export class PlanillaService {
       const s = sueldos.find((x) => x.party_id === id);
       const base = { partyId: Number(id), nombre: nombre.get(id) ?? `Persona ${id}`, rol: rolDe.get(id) ?? null, vinculo: vinculoDe.get(id) ?? null };
       if (!s) {
-        filas.push({ ...base, sueldo: null });
+        filas.push({ ...base, sueldo: null, sinSueldo: true, aviso: 'Sin sueldo configurado: no entra en la planilla (sus horas y su parte de propinas no se pagan)' });
         continue;
       }
       const modalidad = s.modalidad as Modalidad;
@@ -417,7 +420,7 @@ export class PlanillaService {
       const s = sueldos.find((x) => x.party_id === id);
       const v = vinculos.find((x) => x.party_id === id);
       const base = { partyId: Number(id), nombre: nombre.get(id) ?? `Persona ${id}`, rol: rolDe.get(id) ?? null, vinculo: v ? { tipo: v.tipo, fechaIngreso: isoDe(v.fecha_ingreso), fechaFin: v.fecha_fin ? isoDe(v.fecha_fin) : null } : null };
-      if (!s) { filas.push({ ...base, sueldo: null }); continue; }
+      if (!s) { filas.push({ ...base, sueldo: null, sinSueldo: true, aviso: 'Sin sueldo configurado: no entra en la planilla (sus horas y su parte de propinas no se pagan)' }); continue; }
       const calc = await this.calcular(id, sueldoDe(s), { desde: d, hasta: h }, new Set(), ahora, { rangoLibre: true });
       filas.push({
         ...base,
@@ -480,6 +483,9 @@ export class PlanillaService {
       netoPagado,
       netoPendiente: redondear2(neto - netoPagado),
       pendientes: ds.reduce((a, d) => a + (d.pendientes ?? 0), 0),
+      horasMarcadasH: r((d) => d.excel.horasMarcadas ?? 0),
+      extraSinAprobarH: r((d) => d.extraSinAprobarH ?? 0),
+      periodoSolapado: ds.find((d) => d.periodoSolapado)?.periodoSolapado ?? null,
     };
   }
 
@@ -501,13 +507,15 @@ export class PlanillaService {
     if (pagado) {
       return { ...(pagado.detalle as object), sueldo, pago, estado: 'PAGADO', periodoId: Number(pagado.id), pagadoEn: pagado.pagado_en.toISOString(), pagadoPor: Number(pagado.pagado_por) };
     }
+    // Un período pagado con otro rango (cambio SEMANAL↔MENSUAL) que pisa este: se avisa y pagar() lo rechaza
+    const solapado = await this.prisma.planillaPeriodo.findFirst({ where: { party_id: id, estado: 'PAGADO', desde: { lte: fechaDb(periodo.hasta) }, hasta: { gte: fechaDb(periodo.desde) } } });
     // Lo marcado en pantallas anteriores queda guardado por persona y período; el pago usa la misma unión
     const guardadas = omitir.rangoLibre
       ? []
       : await this.prisma.planillaSeleccion.findMany({ where: { party_id: id, periodo_desde: fechaDb(periodo.desde) } });
     const u = unirSelecciones(excluirConsumoIds, omitir, guardadas);
     const calc = await this.calcular(id, sueldo, periodo, new Set(u.excluir), ahora, u.omitir);
-    return { ...calc, sueldo, pago, estado: 'ABIERTO', periodoId: null };
+    return { ...calc, sueldo, pago, estado: 'ABIERTO', periodoId: null, periodoSolapado: solapado ? { desde: isoDe(solapado.desde), hasta: isoDe(solapado.hasta) } : null };
   }
 
   /**
@@ -640,6 +648,8 @@ export class PlanillaService {
     const umbralBase = filaUmbral ? sueldoDe(filaUmbral).horasExtraDesde : sueldo.horasExtraDesde;
     const horasExtraDesde = umbralBase !== null && omitir.rangoLibre ? Math.round(umbralBase * diasRango / diasPeriodoCompleto * 10) / 10 : umbralBase;
     const descansosPagados = filaUmbral ? sueldoDe(filaUmbral).descansosPagados : sueldo.descansosPagados;
+    const vinculoDesde = vinculo?.fecha_ingreso ? isoDe(vinculo.fecha_ingreso) : null;
+    const vinculoHasta = vinculo?.fecha_fin ? isoDe(vinculo.fecha_fin) : null;
     const multExtra = sueldo.metodo === 'PROGRAMADAS' ? 1 : cfg.multiplicadorExtra ?? MULTIPLICADOR_EXTRA_DEFECTO;
     // Penalidad por tardanza: factor % del valor del tiempo no pagado. Contrato temporal (sin subordinación): sin penalidad
     // (el tiempo tarde igual no se paga, porque solo se pagan las horas trabajadas).
@@ -724,6 +734,8 @@ export class PlanillaService {
       multiplicadorExtra: multExtra,
       horasExtraDesde,
       descansosPagados,
+      vinculoDesde,
+      vinculoHasta,
       lineasDescuento,
       bonos: [...vigentes.filter((a) => a.tipo === 'BONO').map((a) => Number(a.monto)), ...bonosPersonales, ...(propinas.total !== 0 ? [propinas.total] : [])],
       modalidad: sueldo.modalidad,
@@ -750,7 +762,7 @@ export class PlanillaService {
     ];
     // Detalle día por día (misma fórmula por día que calcularPlanilla; la suma cierra exacto con el neto)
     const movimientos = movimientosPlanilla(
-      { modalidad: sueldo.modalidad, sueldoPeriodo, dias: diasCalc, penalidadTardanzaPct, extrasAprobadas: extrasSet, consumos, descuentos: [], adelantos: [], multiplicadorExtra: multExtra, horasExtraDesde, descansosPagados },
+      { modalidad: sueldo.modalidad, sueldoPeriodo, dias: diasCalc, penalidadTardanzaPct, extrasAprobadas: extrasSet, consumos, descuentos: [], adelantos: [], multiplicadorExtra: multExtra, horasExtraDesde, descansosPagados, vinculoDesde, vinculoHasta },
       {
         consumos: consumos.map((c) => ({ fecha: c.fecha, monto: c.monto, cobrar: c.cobrar, anterior: c.anterior, pedido: c.pedido })),
         ajustes: vigentes.map((a) => ({ tipo: a.tipo, fecha: isoDe(a.fecha), monto: Number(a.monto), motivo: a.motivo, etiqueta: a.tipo === 'DESCUENTO' ? ETIQUETA_DESCUENTO[(CATEGORIAS_DESCUENTO as readonly string[]).includes(a.categoria) ? a.categoria : 'OTRO'] : undefined })),
@@ -765,6 +777,10 @@ export class PlanillaService {
     const porDia = new Map(extras.map((e) => [isoDe(e.jornada), e]));
     // Pendiente = jornada que bloquea el pago. Un descanso trabajado que el admin ya aprobó deja de bloquear.
     const diasPendientes = diasCalc.filter((d) => (ESTADOS_PENDIENTES as readonly string[]).includes(d.estado) && !(d.descansoTrabajado && porDia.has(d.jornada)));
+    // Extra sin aprobar (modo normal): se paga S/ 0 hasta que se apruebe; cuenta como pendiente para avisar antes de pagar.
+    const enPendientes = new Set(diasPendientes.map((d) => d.jornada));
+    const diasExtraSinAprobar = diasCalc.filter((d) => d.extraMin > 0 && !porDia.has(d.jornada) && horasExtraDesde === null && !enPendientes.has(d.jornada));
+    const extraSinAprobarMin = diasCalc.filter((d) => d.extraMin > 0 && !porDia.has(d.jornada) && horasExtraDesde === null).reduce((a, d) => a + d.extraMin, 0);
     const crudo = new Map(dias.map((d) => [d.jornada, d]));
     return {
       partyId: Number(id),
@@ -785,6 +801,9 @@ export class PlanillaService {
         valorHora: resultado.valorHora,
         horasLaboradas: horasYMinutos(resultado.trabajadaMin).horas,
         minutosLaborados: horasYMinutos(resultado.trabajadaMin).minutos,
+        /** Horas marcadas = trabajadas + extra (aprobada o no): lo que la persona realmente marcó. */
+        horasMarcadas: horas(resultado.trabajadaMin + resultado.extraMin),
+        extraSinAprobarH: horas(extraSinAprobarMin),
         horasExtra: horas(resultado.extraAprobadaMin),
         total: resultado.ganado,
         adicional: resultado.adicional,
@@ -800,9 +819,11 @@ export class PlanillaService {
       recurrentesFueraDePeriodo,
       desglose,
       movimientos,
-      pendientes: diasPendientes.length,
-      /** Jornadas que bloquean «Marcar pagado» (para el banner y su enlace al día). */
-      jornadasPorRevisar: diasPendientes.map((d) => d.jornada),
+      pendientes: diasPendientes.length + diasExtraSinAprobar.length,
+      /** Jornadas que bloquean «Marcar pagado» (para el banner y su enlace al día): incompletas y con extra sin aprobar. */
+      jornadasPorRevisar: [...diasPendientes, ...diasExtraSinAprobar].map((d) => d.jornada),
+      extraSinAprobarH: horas(extraSinAprobarMin),
+      diasExtraSinAprobar: diasExtraSinAprobar.map((d) => d.jornada),
       vacaciones: {
         diasTomados: diasCalc.filter((d) => d.estado === 'VACACIONES').length,
         pagadas: vacPagadas.map((v) => ({ id: Number(v.id), fecha: isoDe(v.fecha_desde), dias: Number(v.dias), monto: Number(v.monto ?? 0) })),
@@ -855,8 +876,32 @@ export class PlanillaService {
   /** Marca el período como pagado: congela las cifras y deja los consumos cobrados como PLANILLA (sin mover caja). */
   async pagar(partyId: number, fecha: string, excluirConsumoIds: string[], usuario: UsuarioAutenticado, ip?: string, ahora = new Date(), omitir: OmitirPeriodo = {}, confirma: ConfirmacionesPago = {}) {
     const id = BigInt(partyId);
+    exigirNoSobreSi(usuario, id);
     const d = await this.detalle(partyId, fecha, excluirConsumoIds, ahora, omitir);
     if (d.estado === 'PAGADO') throw new ConflictException({ codigo: 'YA_PAGADO', mensaje: 'Ese período ya está pagado' });
+    // Cambio SEMANAL↔MENSUAL: otro período pagado pisa estos días; pagarlos otra vez los duplicaría
+    if (d.periodoSolapado) {
+      throw new ConflictException({ codigo: 'PERIODO_SOLAPADO', mensaje: `Esos días ya están pagados en el período ${d.periodoSolapado.desde} a ${d.periodoSolapado.hasta}. Reábrelo (con motivo) antes de pagar este.` });
+    }
+    // Un período en curso no se paga: los días que faltan quedarían fuera para siempre
+    let enCurso: string | null = null;
+    if (jornadaDe(ahora).jornada <= d.periodo.hasta) {
+      if (confirma.periodoEnCursoMotivo === undefined) {
+        throw new ConflictException({ codigo: 'PERIODO_EN_CURSO', mensaje: `Ese período termina el ${d.periodo.hasta}: los días que faltan no se podrían pagar después. Espera a que termine.` });
+      }
+      if (![usuario.rol, ...(usuario.roles ?? [])].includes('ADMIN')) {
+        throw new ForbiddenException({ codigo: 'SOLO_ADMIN_PAGA_EN_CURSO', mensaje: 'Solo el administrador puede pagar un período en curso.' });
+      }
+      enCurso = motivoValido(confirma.periodoEnCursoMotivo, 10);
+    }
+    // Neto negativo: nadie cobraría; los consumos y cuotas no se marcarían como descontados con plata que no existe
+    if (d.resultado.neto < 0) {
+      throw new ConflictException({ codigo: 'NETO_NEGATIVO', mensaje: `El neto es S/ ${d.resultado.neto.toFixed(2)}: los adelantos y descuentos superan lo ganado. Reduce o mueve el adelanto, el descuento o el consumo al siguiente período antes de pagar.` });
+    }
+    // Créditos de períodos anteriores sin descontar: se exige la confirmación explícita (también por API directa)
+    if (d.consumosAnterioresPendiente > 0 && !confirma.sinDescontarAnteriores) {
+      throw new ConflictException({ codigo: 'CREDITOS_ANTERIORES_PENDIENTES', mensaje: `Hay S/ ${d.consumosAnterioresPendiente.toFixed(2)} en consumos de períodos anteriores sin cobrar. Inclúyelos en este pago o confirma pagar sin descontarlos.` });
+    }
     let pagarIgual: { motivo: string; jornadas: string[] } | null = null;
     if (d.pendientes > 0 && confirma.pagarIgualMotivo !== undefined) {
       if (![usuario.rol, ...(usuario.roles ?? [])].includes('ADMIN')) {
@@ -867,15 +912,17 @@ export class PlanillaService {
     if (d.pendientes > 0 && !pagarIgual) {
       throw new ConflictException({
         codigo: 'JORNADAS_PENDIENTES',
-        mensaje: `Hay ${d.pendientes} jornada(s) incompletas o por revisar. Corrígelas en Asistencia antes de pagar.`,
+        mensaje: `Hay ${d.pendientes} jornada(s) incompletas, por revisar o con horas extra sin aprobar (se pagan S/ 0). Corrígelas o apruébalas antes de pagar.`,
       });
     }
     const aCobrar: string[] = d.consumos.filter((c: any) => c.cobrar).map((c: any) => c.id);
     // Lo que el admin confirmó queda en el pago congelado y en la auditoría
     const sinDescontar = confirma.sinDescontarAnteriores && d.consumosAnterioresPendiente > 0 ? { monto: d.consumosAnterioresPendiente } : null;
-    const detalle = { ...d, consumosCobradosIds: aCobrar, pagadoPor: Number(usuario.partyId), ...(pagarIgual ? { pagarIgual } : {}), ...(sinDescontar ? { sinDescontarAnteriores: sinDescontar } : {}) };
+    const detalle = { ...d, consumosCobradosIds: aCobrar, pagadoPor: Number(usuario.partyId), ...(pagarIgual ? { pagarIgual } : {}), ...(enCurso ? { pagadoEnCurso: { motivo: enCurso } } : {}), ...(sinDescontar ? { sinDescontarAnteriores: sinDescontar } : {}) };
     const motivo = `Planilla ${d.periodo.desde} a ${d.periodo.hasta}`;
-    const periodoId = await this.prisma.$transaction(async (tx) => {
+    let periodoId: bigint;
+    try {
+    periodoId = await this.prisma.$transaction(async (tx) => {
       const fila = await tx.planillaPeriodo.create({
         data: {
           party_id: id,
@@ -899,9 +946,14 @@ export class PlanillaService {
           throw new ConflictException({ codigo: 'YA_PAGADO', mensaje: 'Alguno de los consumos ya estaba cobrado. Vuelve a abrir la planilla.' });
         }
       }
-      await this.auditar('CAMBIO', 'PAGAR_PLANILLA', usuario, ip, 'planilla_periodo', fila.id, { periodo: d.periodo, resultado: d.resultado, consumos: aCobrar, cuotas: (d.cuotas ?? []).map((c: any) => ({ id: c.id, cobrar: c.cobrar })), ...(pagarIgual ? { pagarIgual: { jornadasPendientes: pagarIgual.jornadas } } : {}), ...(sinDescontar ? { sinDescontarAnteriores: sinDescontar.monto } : {}) }, pagarIgual?.motivo, tx);
+      await this.auditar('CAMBIO', 'PAGAR_PLANILLA', usuario, ip, 'planilla_periodo', fila.id, { periodo: d.periodo, resultado: d.resultado, consumos: aCobrar, cuotas: (d.cuotas ?? []).map((c: any) => ({ id: c.id, cobrar: c.cobrar })), ...(pagarIgual ? { pagarIgual: { jornadasPendientes: pagarIgual.jornadas } } : {}), ...(enCurso ? { pagadoEnCurso: enCurso } : {}), ...(sinDescontar ? { sinDescontarAnteriores: sinDescontar.monto } : {}) }, pagarIgual?.motivo, tx);
       return fila.id;
     });
+    } catch (e: any) {
+      // Doble clic / dos admins: el segundo choca con el índice único del período
+      if (e?.code === 'P2002') throw new ConflictException({ codigo: 'PERIODO_YA_PAGADO', mensaje: 'Ese período ya fue pagado hace un momento. Recarga la pantalla.' });
+      throw e;
+    }
     return { ok: true, periodoId: Number(periodoId), neto: d.resultado.neto };
   }
 
@@ -1012,6 +1064,7 @@ export class PlanillaService {
     ip?: string,
   ) {
     const id = BigInt(dto.partyId);
+    exigirNoSobreSi(usuario, id);
     const fecha = fechaValida(dto.fecha);
     const motivo = motivoValido(dto.motivo);
     const monto = redondear2(Number(dto.monto));
@@ -1049,6 +1102,7 @@ export class PlanillaService {
   /** Aprueba (o quita la aprobación de) las horas extra de una jornada. */
   async aprobarExtra(partyId: number, jornada: string, aprobada: boolean, usuario: UsuarioAutenticado, ip?: string) {
     const id = BigInt(partyId);
+    exigirNoSobreSi(usuario, id);
     fechaValida(jornada);
     await this.exigirPeriodoAbierto(id, jornada);
     if (aprobada) {

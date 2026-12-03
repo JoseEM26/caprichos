@@ -279,6 +279,9 @@ export interface EntradaPlanilla {
   horasExtraDesde?: number | null;
   /** Solo modo planilla: días de la semana (0 = domingo) que se pagan aunque no se trabajen, con las horas de su turno. */
   descansosPagados?: readonly number[];
+  /** Vínculo laboral: un descanso pagado no cae antes del ingreso ni después del cese (ISO; null/ausente = sin límite). */
+  vinculoDesde?: string | null;
+  vinculoHasta?: string | null;
   /** Descuentos con etiqueta (ajustes manuales, cuotas de préstamo, Netflix y otros recurrentes). */
   lineasDescuento?: Array<{ categoria: string; monto: number }>;
   /** «Adicional» del Excel: bonos y ajustes positivos. */
@@ -355,7 +358,8 @@ export function descansosPagadosPlanilla(e: EntradaPlanilla, vh: number): { dias
   const conTurno = e.dias.filter((d) => d.programadaMin > 0);
   const promedio = conTurno.length ? Math.round(conTurno.reduce((a, d) => a + d.programadaMin, 0) / conTurno.length) : 0;
   const dias = e.dias
-    .filter((d) => sem.has(diaSemana(d.jornada)) && d.estado !== 'VACACIONES')
+    // No se paga un descanso antes del ingreso ni después del cese. (Un día con FALTA SÍ se paga: regla del dueño, «se paga SIEMPRE».)
+    .filter((d) => sem.has(diaSemana(d.jornada)) && d.estado !== 'VACACIONES' && !(e.vinculoDesde && d.jornada < e.vinculoDesde) && !(e.vinculoHasta && d.jornada > e.vinculoHasta))
     .map((d) => {
       const min = d.programadaMin > 0 ? d.programadaMin : promedio;
       return { fecha: d.jornada, min, pago: (min / 60) * (d.valorHora ?? vh) };

@@ -34,7 +34,7 @@ export type ClienteCaja = Pick<
   Prisma.TransactionClient,
   'cobro' | 'movimientoCaja' | 'liquidacion' | 'pedido'
 > &
-  Partial<Pick<Prisma.TransactionClient, 'pedidoAdelanto' | 'cobroVerificacion'>>;
+  Partial<Pick<Prisma.TransactionClient, 'pedidoAdelanto' | 'cobroVerificacion' | 'consumoPersonal'>>;
 
 /** Pesos a céntimos enteros: los montos se suman en enteros, nunca en floats. */
 export function aCentimos(valor: unknown): number {
@@ -354,6 +354,24 @@ export async function calcularMontosCaja(
     const tipo = (mov.tipo || '').trim().toUpperCase();
     if (tipo === 'INGRESO') ingresos += aCentimos(mov.monto);
     else if (tipo === 'EGRESO') egresos += aCentimos(mov.monto);
+  }
+
+  // Pago DIGITAL de un crédito del personal saldado en Caja: dinero que entró por Yape/Plin/transferencia/tarjeta en esta
+  // caja. Su movimiento es INFORMATIVO (no mueve el efectivo); el monto por medio sale de los consumos que lo apuntan.
+  // Si el consumo se revierte (pagado_en/movimiento_caja_id en null) o el movimiento se anula, deja de contar.
+  const idsInformativos = movimientos.filter((m) => (m.tipo || '').trim().toUpperCase() === 'INFORMATIVO').map((m) => m.id);
+  if (idsInformativos.length && cliente.consumoPersonal) {
+    const consumosDigitales = await cliente.consumoPersonal.findMany({
+      where: { movimiento_caja_id: { in: idsInformativos }, pagado_en: { not: null }, pago_modo: 'CAJA' },
+      select: { monto: true, pago_medio: true },
+    });
+    for (const c of consumosDigitales) {
+      const m = (c.pago_medio || '').trim().toUpperCase();
+      if (m === 'YAPE') sistemaYape += aCentimos(c.monto);
+      else if (m === 'PLIN') sistemaPlin += aCentimos(c.monto);
+      else if (m === 'TRANSFERENCIA') sistemaTransferencia += aCentimos(c.monto);
+      else if (m === 'TARJETA') sistemaTarjeta += aCentimos(c.monto);
+    }
   }
 
   // «Por verificar»: la parte de cada medio con alerta pendiente (solo informa; ya está sumada en sistema*)

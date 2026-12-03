@@ -55,6 +55,8 @@ export class PagarPlanillaDto {
   @IsOptional() @IsString() @MaxLength(300) pagarIgualMotivo?: string;
   /** Confirmó pagar sin descontar los créditos de períodos anteriores sin cobrar. */
   @IsOptional() @IsBoolean() sinDescontarAnteriores?: boolean;
+  /** Pagar un período todavía en curso (solo ADMIN): motivo, mínimo 10 caracteres. */
+  @IsOptional() @IsString() @MaxLength(300) pagarPeriodoEnCursoMotivo?: string;
 }
 
 export class ReabrirPlanillaDto {

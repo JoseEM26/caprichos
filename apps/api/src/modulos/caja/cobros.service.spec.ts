@@ -1675,4 +1675,28 @@ describe('CobrosService', () => {
       });
     });
   });
+  describe('emitirComprobanteSinCobro (delivery en efectivo liquidado)', () => {
+    it('emite, firma y transmite la boleta de un delivery BOLETA sin cobro', async () => {
+      prismaMock.pedido.findUnique.mockResolvedValue({ comprobante_tipo: 'BOLETA', estado: 'ENTREGADO' });
+      await service.emitirComprobanteSinCobro(7n, undefined, '1.1.1.1');
+      expect(comprobantesMock.emitirParaPedido).toHaveBeenCalledWith(7n, undefined, undefined, '1.1.1.1');
+      expect(comprobantesMock.firmarPorPedido).toHaveBeenCalledWith(7n, undefined, '1.1.1.1');
+      expect(comprobantesMock.transmitirEnSegundoPlano).toHaveBeenCalledWith(7n);
+    });
+
+    it('SIMPLE o anulado no emiten nada', async () => {
+      prismaMock.pedido.findUnique.mockResolvedValue({ comprobante_tipo: 'SIMPLE', estado: 'ENTREGADO' });
+      await service.emitirComprobanteSinCobro(7n);
+      prismaMock.pedido.findUnique.mockResolvedValue({ comprobante_tipo: 'FACTURA', estado: 'ANULADO' });
+      await service.emitirComprobanteSinCobro(7n);
+      expect(comprobantesMock.emitirParaPedido).not.toHaveBeenCalled();
+    });
+
+    it('si la emisión falla no lanza (queda en el log)', async () => {
+      prismaMock.pedido.findUnique.mockResolvedValue({ comprobante_tipo: 'FACTURA', estado: 'ENTREGADO' });
+      comprobantesMock.emitirParaPedido.mockRejectedValue(new Error('RUC inválido'));
+      await expect(service.emitirComprobanteSinCobro(7n)).resolves.toBeUndefined();
+      expect(comprobantesMock.firmarPorPedido).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -249,7 +249,7 @@ describe('CierreService', () => {
         { provide: RedisService, useValue: redisServiceMock },
         { provide: AuditoriaService, useValue: auditoriaMock },
         { provide: EventosGateway, useValue: eventosGatewayMock },
-        { provide: CobrosService, useValue: { cobrarEnCierre: jest.fn(), descontarInsumosSinCobro: jest.fn() } },
+        { provide: CobrosService, useValue: { cobrarEnCierre: jest.fn(), descontarInsumosSinCobro: jest.fn(), emitirComprobanteSinCobro: jest.fn() } },
       ],
     }).compile();
 
@@ -574,6 +574,18 @@ describe('CierreService', () => {
       expect(acumular).toHaveBeenCalledTimes(2);
       expect(acumular).toHaveBeenCalledWith(901n);
       expect(acumular).toHaveBeenCalledWith(902n);
+    });
+
+    it('al liquidar, pide emitir el comprobante de cada pedido y un fallo no deshace la liquidación', async () => {
+      const emitir = jest.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValue(undefined);
+      (service as any).cobrosService.emitirComprobanteSinCobro = emitir;
+      jest.spyOn(service as any, 'repartidoresConEfectivo').mockResolvedValue([
+        { repartidorPartyId: '55', nombre: 'M', pedidos: [{ id: 901 }, { id: 902 }], cobradoCentimos: 7000, liquidadoCentimos: 0, pendienteCentimos: 7000 },
+      ]);
+      const res = await service.liquidarRepartidor({ repartidorPartyId: 55, entregado: 70.0 }, mockUsuarioCajero);
+      expect(res.entregado).toBe(70);
+      expect(emitir).toHaveBeenCalledTimes(2);
+      expect(emitir).toHaveBeenCalledWith(901n, mockUsuarioCajero, undefined);
     });
 
     it('registra entrega de efectivo, calcula diferencia y audita liquidación', async () => {

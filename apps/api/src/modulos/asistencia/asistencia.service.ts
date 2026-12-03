@@ -129,6 +129,13 @@ function alertasDeUbicacion(
 const fechaDb = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const isoDe = (d: Date) => d.toISOString().slice(0, 10);
 
+/** Nadie actúa sobre su propia planilla o asistencia (solo ADMIN, que no lleva planilla). */
+export function exigirNoSobreSi(usuario: UsuarioAutenticado, partyId: number | bigint): void {
+  if (BigInt(partyId) === BigInt(usuario.partyId) && ![usuario.rol, ...(usuario.roles ?? [])].includes('ADMIN')) {
+    throw new ForbiddenException({ codigo: 'NO_SOBRE_SI_MISMO', mensaje: 'No puedes hacer este cambio sobre tu propia planilla o asistencia. Pídeselo a otra persona.' });
+  }
+}
+
 @Injectable()
 export class AsistenciaService {
   private readonly fallosUsuario = new Map<string, number[]>();
@@ -634,6 +641,12 @@ export class AsistenciaService {
     return { contenido: Buffer.from(selfie.contenido), mime: selfie.mime };
   }
 
+  /** Un período pagado queda congelado: no admite marcas nuevas ni cambios (igual que las demás correcciones). */
+  private async exigirPeriodoNoPagado(partyId: bigint, jornada: Date, accion: string) {
+    const pagado = await this.prisma.planillaPeriodo.findFirst({ where: { party_id: partyId, estado: 'PAGADO', desde: { lte: jornada }, hasta: { gte: jornada } } });
+    if (pagado) throw new ConflictException({ codigo: 'PERIODO_PAGADO', mensaje: `Ese período ya está pagado. Reábrelo (con motivo) para ${accion}.` });
+  }
+
   /** Corrección del administrador: fila nueva con motivo; nunca edita ni borra una marca. */
   async corregir(dto: CorregirMarcaDto, usuario: UsuarioAutenticado, ip?: string) {
     const momento = new Date(dto.momento);
@@ -643,8 +656,10 @@ export class AsistenciaService {
     if (jornadaDe(momento).jornada !== dto.jornada) {
       throw new BadRequestException({ codigo: 'JORNADA_NO_COINCIDE', mensaje: 'La hora no cae en la jornada indicada' });
     }
+    exigirNoSobreSi(usuario, dto.partyId);
     const persona = await this.prisma.party.findUnique({ where: { id: BigInt(dto.partyId) } });
     if (!persona) throw new NotFoundException({ codigo: 'PERSONA_NO_ENCONTRADA', mensaje: 'Persona no encontrada' });
+    await this.exigirPeriodoNoPagado(BigInt(dto.partyId), fechaDb(dto.jornada), 'agregar esta marca');
     const creada = await this.prisma.asistenciaMarca.create({
       data: {
         party_id: BigInt(dto.partyId),
@@ -669,6 +684,7 @@ export class AsistenciaService {
     const marca = await this.prisma.asistenciaMarca.findUnique({ where: { id: BigInt(id) } });
     if (!marca) throw new NotFoundException({ codigo: 'MARCA_NO_ENCONTRADA', mensaje: 'Marca no encontrada' });
     if (marca.estado === 'ANULADA') throw new ConflictException({ codigo: 'MARCA_ANULADA', mensaje: 'Esa marca ya está anulada' });
+    await this.exigirPeriodoNoPagado(marca.party_id, marca.jornada, 'reasignar esta marca');
     const motivo = dto.motivo.trim();
     const nueva = await this.prisma.$transaction(async (tx) => {
       await tx.asistenciaMarca.update({

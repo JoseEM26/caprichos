@@ -17,6 +17,7 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Logger,
   Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -46,6 +47,8 @@ import { esPedidoLocalSinCaptura, exigirComprobanteDigital } from './comprobante
 
 @Injectable()
 export class CobrosService {
+  private readonly logger = new Logger(CobrosService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly redisService: RedisService,
@@ -705,6 +708,24 @@ export class CobrosService {
    */
   async descontarInsumosSinCobro(pedidoId: bigint) {
     await this.stockService?.descontarPorPedidoSeguro(pedidoId);
+  }
+
+  /**
+   * Delivery cobrado en efectivo contra entrega y liquidado SIN cobro de Caja: emite (y firma/transmite) su boleta o factura
+   * con las mismas reglas del cobro. Idempotente (emitirParaPedido no duplica) y nunca lanza: si falla, el pedido queda sin
+   * comprobante y lo recoge el barrido de recuperación cuando tenga cobro; el error queda en el log.
+   */
+  async emitirComprobanteSinCobro(pedidoId: bigint, usuario?: any, ip?: string): Promise<void> {
+    try {
+      const ped = await this.prisma.pedido.findUnique({ where: { id: pedidoId }, select: { comprobante_tipo: true, estado: true } });
+      if (!ped || ped.estado === 'ANULADO' || !['BOLETA', 'FACTURA'].includes(String(ped.comprobante_tipo))) return;
+      if (!this.comprobantesService) return;
+      await this.comprobantesService.emitirParaPedido(pedidoId, undefined, usuario, ip);
+      await this.comprobantesService.firmarPorPedido(pedidoId, usuario, ip);
+      this.comprobantesService.transmitirEnSegundoPlano(pedidoId);
+    } catch (e: any) {
+      this.logger.error(`Comprobante sin cobro del pedido ${pedidoId}: ${e?.message ?? e}`);
+    }
   }
 
   /**

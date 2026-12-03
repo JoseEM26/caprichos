@@ -485,6 +485,21 @@ describe('AsistenciaService.cambiarHoraMarca', () => {
     expect(d.marcas.filter((m: any) => m.tipo === 'ENTRADA')).toHaveLength(1);
   });
 
+  it('un período pagado bloquea corregir (agregar marca) y reasignar el rol de una marca', async () => {
+    const { svc, b } = conEntradaTarde();
+    b.periodosPagados.push({ estado: 'PAGADO' });
+    const antes = b.marcas.length;
+    expect(await error(svc.corregir({ partyId: 7, jornada: '2026-11-06', tipo: 'SALIDA', momento: '2026-11-06T23:00:00.000Z', motivo: 'Se olvidó marcar' } as any, admin))).toMatchObject({ codigo: 'PERIODO_PAGADO' });
+    expect(await error(svc.reasignarMarca(50, { tipo: 'SALIDA', motivo: 'Era la salida' } as any, admin))).toMatchObject({ codigo: 'PERIODO_PAGADO' });
+    expect(b.marcas).toHaveLength(antes);
+  });
+
+  it('nadie corrige sus propias marcas salvo ADMIN (NO_SOBRE_SI_MISMO)', async () => {
+    const { svc } = conEntradaTarde();
+    const yo = { partyId: 7n, rol: 'CAJERO', roles: ['CAJERO'], debeCambiar: false } as UsuarioAutenticado;
+    expect(await error(svc.corregir({ partyId: 7, jornada: '2026-11-06', tipo: 'SALIDA', momento: '2026-11-06T23:00:00.000Z', motivo: 'Se olvidó marcar' } as any, yo))).toMatchObject({ codigo: 'NO_SOBRE_SI_MISMO' });
+  });
+
   it('un período pagado bloquea el cambio de hora', async () => {
     const { svc, b } = conEntradaTarde();
     b.periodosPagados.push({ estado: 'PAGADO' });

@@ -603,7 +603,7 @@ describe('consumos del personal en la planilla (misma fuente que Admin › Créd
 
   it('pagar deja COBRADOS (fecha, planilla y período) solo los marcados; el resto sigue pendiente', async () => {
     const { svc, consumos } = montar({ consumosExtra: [oct] });
-    const pago = await svc.pagar(7, '2026-11-15', ['2'], ADMIN, undefined, AHORA);
+    const pago = await svc.pagar(7, '2026-11-15', ['2'], ADMIN, undefined, AHORA, {}, { sinDescontarAnteriores: true });
     expect(pago.neto).toBe(560);
     expect(consumos[0]).toMatchObject({ pago_modo: 'PLANILLA', planilla_periodo_id: BigInt(pago.periodoId) });
     expect(consumos[0].pagado_en).toBeInstanceOf(Date);
@@ -919,3 +919,93 @@ describe('PlanillaService: tarifas especiales por persona (datos ficticios)', ()
   });
 });
 
+
+describe('auditoría de planilla: bloqueos al pagar', () => {
+  const OTRA: UsuarioAutenticado = { partyId: 3n, rol: 'CAJERO', debeCambiar: false, roles: ['CAJERO'] };
+  const sinConsumos = ['1', '2'];
+  const pagar = (m: ReturnType<typeof montar>, extra: any = {}, ahora = AHORA, usuario = ADMIN) => m.svc.pagar(7, '2026-11-15', sinConsumos, usuario, undefined, ahora, {}, extra);
+
+  it('extra sin aprobar: la lista muestra horas marcadas y «extra sin aprobar», cuenta como pendiente y «pagar igual» la deja pasar', async () => {
+    const m = montar({ sueldo: { metodo_valor_hora: 'TARIFA_HORA', tarifa_hora: 10 } });
+    // 1/11: sale 2 h después de su turno → extra sin aprobar (el día no es incompleto)
+    m.dias[0] = { ...m.dias[0], marcas: [{ tipo: 'ENTRADA', minutos: 780, estado: 'VALIDA' }, { tipo: 'SALIDA', minutos: 1200, estado: 'VALIDA' }] } as any;
+    const det = await m.svc.detalle(7, '2026-11-15', sinConsumos, AHORA);
+    expect(det.extraSinAprobarH).toBe(2);
+    expect(det.excel.horasMarcadas).toBe(32);
+    expect(det.resultado.pagoExtra).toBe(0);
+    expect(det.pendientes).toBeGreaterThanOrEqual(1);
+    expect(det.jornadasPorRevisar).toContain('2026-11-01');
+    const lista = await m.svc.listar('2026-11-15', AHORA);
+    expect(lista.filas[0]).toMatchObject({ extraSinAprobarH: 2, horasMarcadasH: 32 });
+    await expect(pagar(m)).rejects.toMatchObject({ response: { codigo: 'JORNADAS_PENDIENTES' } });
+    await expect(pagar(m, { pagarIgualMotivo: 'La extra no se aprueba' })).resolves.toMatchObject({ ok: true });
+  });
+
+  it('PERIODO_EN_CURSO: no se paga un período que no terminó salvo ADMIN con motivo', async () => {
+    const m = montar();
+    const hoy = new Date('2026-11-20T15:00:00Z');
+    await expect(pagar(m, {}, hoy)).rejects.toMatchObject({ response: { codigo: 'PERIODO_EN_CURSO' } });
+    await expect(pagar(m, { periodoEnCursoMotivo: 'Se va de viaje mañana' }, hoy, OTRA)).rejects.toMatchObject({ response: { codigo: 'SOLO_ADMIN_PAGA_EN_CURSO' } });
+    await expect(pagar(m, { periodoEnCursoMotivo: 'corto' }, hoy)).rejects.toMatchObject({ response: { codigo: 'MOTIVO_REQUERIDO' } });
+    expect(m.periodos).toHaveLength(0);
+    await pagar(m, { periodoEnCursoMotivo: 'Se va de viaje mañana' }, hoy);
+    expect(m.periodos[0].detalle.pagadoEnCurso).toEqual({ motivo: 'Se va de viaje mañana' });
+  });
+
+  it('PERIODO_SOLAPADO: un período pagado con otro rango (cambio de modalidad) bloquea pagar los mismos días', async () => {
+    const m = montar();
+    m.periodos.push({ id: 90n, party_id: LUIS, estado: 'PAGADO', desde: d('2026-11-09'), hasta: d('2026-11-15'), neto: 100, detalle: {}, pagado_en: AHORA, pagado_por: 1n });
+    const det = await m.svc.detalle(7, '2026-11-15', sinConsumos, AHORA);
+    expect(det.periodoSolapado).toEqual({ desde: '2026-11-09', hasta: '2026-11-15' });
+    await expect(pagar(m)).rejects.toMatchObject({ response: { codigo: 'PERIODO_SOLAPADO' } });
+    expect(m.periodos).toHaveLength(1);
+  });
+
+  it('NETO_NEGATIVO: un adelanto mayor a lo ganado bloquea el pago y no marca consumos', async () => {
+    const m = montar();
+    await m.svc.crearAjuste('ADELANTO', { partyId: 7, fecha: '2026-11-12', monto: 900, motivo: 'Adelanto grande' }, ADMIN);
+    await expect(m.svc.pagar(7, '2026-11-15', [], ADMIN, undefined, AHORA, {}, { sinDescontarAnteriores: true })).rejects.toMatchObject({ response: { codigo: 'NETO_NEGATIVO' } });
+    expect(m.periodos).toHaveLength(0);
+    expect(m.consumos.every((c) => !c.pagado_en)).toBe(true);
+  });
+
+  it('P2002 al pagar (doble clic) responde 409 PERIODO_YA_PAGADO, no 500', async () => {
+    const m = montar();
+    (m.svc as any).prisma.$transaction = async () => { throw Object.assign(new Error('unique'), { code: 'P2002' }); };
+    await expect(pagar(m)).rejects.toMatchObject({ response: { codigo: 'PERIODO_YA_PAGADO' } });
+  });
+
+  it('créditos anteriores sin cobrar: la API exige la confirmación aunque el front no la envíe', async () => {
+    const m = montar({ consumosExtra: [{ id: 3n, party_id: LUIS, fecha: d('2026-10-20'), pedido_id: 99n, monto: 12, pagado_en: null, pedido: { codigo: 'P-99' } }] });
+    await expect(pagar(m)).rejects.toMatchObject({ response: { codigo: 'CREDITOS_ANTERIORES_PENDIENTES' } });
+    await expect(pagar(m, { sinDescontarAnteriores: true })).resolves.toMatchObject({ ok: true });
+    expect(m.consumos[2].pagado_en).toBeFalsy(); // el anterior no se cobró: sigue pendiente, sin doble cobro
+  });
+
+  it('NO_SOBRE_SI_MISMO: nadie ajusta, aprueba extras, paga ni cambia su propio sueldo', async () => {
+    const m = montar();
+    const YO: UsuarioAutenticado = { partyId: LUIS, rol: 'CAJERO', debeCambiar: false, roles: ['CAJERO'] };
+    const falla = { response: { codigo: 'NO_SOBRE_SI_MISMO' } };
+    await expect(m.svc.crearAjuste('BONO', { partyId: 7, fecha: '2026-11-12', monto: 10, motivo: 'Premio' }, YO)).rejects.toMatchObject(falla);
+    await expect(m.svc.aprobarExtra(7, '2026-11-11', true, YO)).rejects.toMatchObject(falla);
+    await expect(m.svc.guardarSueldo(7, { modalidad: 'MENSUAL', monto: 5000 }, YO)).rejects.toMatchObject(falla);
+    await expect(m.svc.pagar(7, '2026-11-15', sinConsumos, YO, undefined, AHORA)).rejects.toMatchObject(falla);
+  });
+
+  it('personas sin sueldo salen con la alerta «Sin sueldo configurado»', async () => {
+    const m = montar();
+    (m.svc as any).prisma.sueldoPersonal.findMany = async () => [];
+    const lista = await m.svc.listar('2026-11-15', AHORA);
+    expect(lista.filas[0]).toMatchObject({ sueldo: null, sinSueldo: true });
+    expect(lista.filas[0].aviso).toMatch(/Sin sueldo configurado/);
+  });
+
+  it('descansos pagados: no antes del ingreso ni después del cese del vínculo', async () => {
+    const m = montar({
+      sueldo: { metodo_valor_hora: 'TARIFA_HORA', tarifa_hora: 20, horas_extra_desde: 20, descansos_pagados: [0] },
+      vinculo: { tipo: 'PLANILLA', fecha_ingreso: d('2026-11-10'), fecha_fin: d('2026-11-24') },
+    });
+    const r = await m.svc.detalle(7, '2026-11-15', [], AHORA);
+    expect(r.resultado.descansosPagadosDias).toEqual(['2026-11-15', '2026-11-22']); // sin 1 y 8/11 (antes del ingreso) ni 29/11 (tras el cese)
+  });
+});

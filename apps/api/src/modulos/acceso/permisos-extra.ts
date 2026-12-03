@@ -13,6 +13,7 @@ export const PERMISOS_SENSIBLES: readonly string[] = [
   'destacadas/eliminar',
   'resenas/editar',
   'asistencia/administrar',
+  'planilla/ver', 'planilla/administrar',
   'pantallas/vincular', 'pantallas/desactivar',
   'repartos/liquidar',
 ];

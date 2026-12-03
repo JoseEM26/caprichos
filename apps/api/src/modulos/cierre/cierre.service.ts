@@ -1401,6 +1401,12 @@ export class CierreService {
       } catch (e: any) {
         this.logger.error(`Liquidación: no se descontaron los insumos del pedido ${id}: ${e?.message ?? e}`);
       }
+      // delivery en efectivo sin cobro de Caja: su boleta/factura se emite aquí (nunca lanza; el error queda en el log)
+      try {
+        await this.cobrosService.emitirComprobanteSinCobro(id, usuario, ip);
+      } catch (e: any) {
+        this.logger.error(`Liquidación: no se emitió el comprobante del pedido ${id}: ${e?.message ?? e}`);
+      }
     }
 
     const diferencia = enPesos(entregado - esperado);

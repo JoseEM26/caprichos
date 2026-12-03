@@ -39,7 +39,9 @@ const leerVistaGuardada = (): VistaPlanilla | null => {
 const esCelular = () => {
   try { return window.matchMedia('(max-width: 699px)').matches; } catch { return false; }
 };
-const horasDe = (f: FilaPlanilla) => (f.excel ? `${f.excel.horasLaboradas} h ${f.excel.minutosLaborados} min` : f.trabajadasH !== undefined ? `${f.trabajadasH} h` : '—');
+const hm = (h: number) => `${Math.floor(h + 1e-9)} h ${Math.round((h - Math.floor(h + 1e-9)) * 60)} min`;
+/** Horas marcadas (trabajadas + extra); en pagos antiguos sin ese dato, las trabajadas. */
+const horasDe = (f: FilaPlanilla) => (f.horasMarcadasH !== undefined ? hm(f.horasMarcadasH) : f.excel ? `${f.excel.horasLaboradas} h ${f.excel.minutosLaborados} min` : f.trabajadasH !== undefined ? `${f.trabajadasH} h` : '—');
 const descuentosDe = (f: FilaPlanilla) => f.excel?.descuentos ?? f.descuentos ?? 0;
 const modalidadDe = (f: FilaPlanilla) => (!f.sueldo ? 'Sin sueldo' : f.sueldo.metodo === 'TARIFA_HORA' ? 'Por hora' : f.sueldo.modalidad === 'SEMANAL' ? 'Semanal' : 'Mensual');
 const insigniaEstado = (f: FilaPlanilla) => (
@@ -47,6 +49,7 @@ const insigniaEstado = (f: FilaPlanilla) => (
     {f.estado === 'PAGADO' ? <Insignia variante="exito">LIQUIDADO</Insignia>
       : f.pendientes ? <Insignia variante="aviso">{f.pendientes} por revisar</Insignia>
       : f.estado ? <Insignia variante="neutro">Abierto</Insignia> : null}
+    {!!f.extraSinAprobarH && <Insignia variante="aviso">Extra sin aprobar {f.extraSinAprobarH} h</Insignia>}
     {!!f.consumosAnterioresPendiente && <Insignia variante="peligro">Créditos pendientes</Insignia>}
   </>
 );
@@ -361,7 +364,7 @@ export function PlanillaTab({ onError, onOk }: { onError: Avisar; onOk: Avisar }
               </div>
               {f.aviso && <small className={`pl-aviso${f.fueraDeModalidad ? ' pl-aviso--fuera' : ''}`}>{f.aviso}</small>}
               <dl className="pl-cifras">
-                <div><dt>Horas</dt><dd>{f.excel ? `${f.excel.horasLaboradas} h ${f.excel.minutosLaborados} min` : f.trabajadasH !== undefined ? `${f.trabajadasH} h` : '—'}</dd></div>
+                <div><dt>Horas</dt><dd>{horasDe(f)}</dd></div>
                 <div><dt>Extras</dt><dd>{f.excel ? `${f.excel.horasExtra} h` : '—'}</dd></div>
                 <div><dt>Ganado</dt><dd>{soles(totalDe(f))}</dd></div>
                 <div><dt>Adelantos</dt><dd>{soles(adelantoDe(f))}</dd></div>
@@ -389,6 +392,7 @@ export function PlanillaTab({ onError, onOk }: { onError: Avisar; onOk: Avisar }
                   {f.estado === 'PAGADO' ? <Insignia variante="exito">LIQUIDADO</Insignia> : f.estado ? (
                     f.pendientes ? <Insignia variante="aviso">{f.pendientes} por revisar</Insignia> : <Insignia variante="neutro">Abierto</Insignia>
                   ) : null}
+                  {!!f.extraSinAprobarH && <Insignia variante="aviso">Extra sin aprobar {f.extraSinAprobarH} h</Insignia>}
                   {!!f.consumosAnterioresPendiente && <Insignia variante="peligro">Créditos pendientes</Insignia>}
                   {!f.sueldo && <Insignia variante="aviso">Sin sueldo</Insignia>}
                   {f.pago && <DatosPago pago={f.pago} onOk={onOk} />}

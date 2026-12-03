@@ -98,7 +98,7 @@ export class PlanillaController {
       cuotas: dto.omitirCuotaIds ?? [],
       recurrentes: dto.omitirRecurrenteIds ?? [],
       incluirAnteriores: dto.incluirConsumoIds ?? [],
-    }, { pagarIgualMotivo: dto.pagarIgualMotivo, sinDescontarAnteriores: dto.sinDescontarAnteriores });
+    }, { pagarIgualMotivo: dto.pagarIgualMotivo, sinDescontarAnteriores: dto.sinDescontarAnteriores, periodoEnCursoMotivo: dto.pagarPeriodoEnCursoMotivo });
   }
 
   @Post('periodos/:id/reabrir')

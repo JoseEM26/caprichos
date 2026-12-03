@@ -683,3 +683,36 @@ describe('PlanillaTab: pasar de persona dentro del detalle', () => {
   });
 });
 
+describe('PlanillaTab: auditoría (extra sin aprobar, sin sueldo, solapado)', () => {
+  beforeEach(() => window.localStorage.clear());
+  const persona = { partyId: 7, nombre: 'Luis Pérez', rol: 'MOZO', sueldo: { modalidad: 'MENSUAL', semanal: 230.77, mensual: 1000 }, periodo: { desde: '2026-11-01', hasta: '2026-11-30' } };
+  const resultado = {
+    programadaMin: 3000, trabajadaMin: 1800, tardanzaMin: 0, salidaAnticipadaMin: 0, extraMin: 0, extraAprobadaMin: 0, valorHora: 20,
+    pagoTrabajado: 600, pagoExtra: 0, ganado: 600, consumosCobrados: 40, consumosPendientes: 0, descuentos: 0, adelantos: 0, neto: 560,
+  };
+  const base = { partyId: 7, nombre: 'Luis Pérez', periodo: persona.periodo, sueldo: persona.sueldo, estado: 'ABIERTO', periodoId: null, toleranciaMin: 5, pendientes: 0, resultado, dias: [], consumos: [], ajustes: [] };
+  const abrir = async () => fireEvent.click(await screen.findByRole('button', { name: 'Abrir la planilla de Luis Pérez' }));
+
+  it('lista: horas marcadas (trabajadas + extra) con la insignia «Extra sin aprobar» y «Sin sueldo configurado»', async () => {
+    verCuadricula();
+    listar.mockResolvedValue({ fecha: 'x', filas: [
+      { ...persona, estado: 'ABIERTO', neto: 600, pendientes: 1, horasMarcadasH: 32.5, extraSinAprobarH: 2, excel: { horasLaboradas: 30, minutosLaborados: 0, horasExtra: 0, descuentosPorCategoria: {} } },
+      { partyId: 8, nombre: 'Ana Ruiz', sueldo: null, sinSueldo: true, aviso: 'Sin sueldo configurado: no entra en la planilla' },
+    ] });
+    montar();
+    expect(await screen.findByText('Luis Pérez')).toBeInTheDocument();
+    expect(screen.getByText('32 h 30 min')).toBeInTheDocument();
+    expect(screen.getByText('Extra sin aprobar 2 h')).toBeInTheDocument();
+    expect(screen.getByText(/Sin sueldo configurado: no entra/)).toBeInTheDocument();
+  });
+
+  it('detalle: avisa la extra sin aprobar y el período solapado', async () => {
+    listar.mockResolvedValue({ fecha: 'x', filas: [{ ...persona, estado: 'ABIERTO' }] });
+    detalle.mockResolvedValue({ ...base, pendientes: 1, extraSinAprobarH: 2, periodoSolapado: { desde: '2026-11-09', hasta: '2026-11-15' } });
+    montar();
+    await abrir();
+    await tab('Pago');
+    expect(await screen.findByTestId('aviso-extra-sin-aprobar')).toHaveTextContent('2 h de extra sin aprobar');
+    expect(screen.getByTestId('aviso-periodo-solapado')).toHaveTextContent('2026-11-09 a 2026-11-15');
+  });
+});
