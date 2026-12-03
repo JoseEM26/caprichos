@@ -197,6 +197,22 @@ export interface TicketPagoDatos {
   propina?: number;
   /** Delivery con crédito del personal: parte del total a su crédito; solo `cobrar` (el envío) se paga al contado */
   creditoPersonal?: { monto: number; cobrar: number } | null;
+  /**
+   * Puntos del cliente del pedido (solo si el pedido tiene cliente): el servidor los calcula al armar el ticket, así que cambiar
+   * el texto o la regla no exige un programa de impresión nuevo. Sin este campo el ticket sale igual que antes.
+   */
+  fidelidad?: {
+    /** Celular ya enmascarado */
+    telefono?: string | null;
+    /** Saldo de puntos hoy; null = no se pudo leer */
+    puntos: number | null;
+    /** Puntos que sumó este pedido, si ya los sumó */
+    ganados?: number | null;
+    /** true = cuenta con contraseña y celular verificado; false = sin registrar */
+    registrado: boolean;
+    /** Mensaje animando a usar los puntos, ya redactado */
+    mensaje?: string | null;
+  } | null;
   /** Cambio de dirección con ajuste todavía sin resolver: saldo por cobrar (SALDO) o devolución pendiente (DEVOLUCION) */
   ajusteUbicacion?: { tipo: 'SALDO' | 'DEVOLUCION'; monto: number } | null;
   pagos: { medio: string; monto: number; recibido?: number | null; vuelto?: number | null }[];

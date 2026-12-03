@@ -186,6 +186,16 @@ export function lineasTicketPago(t: TicketPagoDatos, columnas: number = 48): Lin
     p(linea);
     for (const r of lineasCuponCine(t.cuponSiguiente, c)) o.push(r);
   }
+  if (t.fidelidad) {
+    const fd = t.fidelidad;
+    p(linea);
+    p('TUS PUNTOS CAPRICHOS', { centrado: true, negrita: true });
+    if (fd.telefono) p(fila('Celular', fd.telefono, c));
+    if (fd.puntos != null) p(fila('Puntos acumulados', fd.puntos.toFixed(2), c), { negrita: true });
+    if (fd.ganados != null && fd.ganados > 0) p(fila('Sumaste con este pedido', `+${fd.ganados.toFixed(2)}`, c));
+    p(fila('Cuenta', fd.registrado ? 'Registrada' : 'Sin registrar', c));
+    if (fd.mensaje) for (const r of envolver(fd.mensaje, c)) p(centrar(r, c), { centrado: true });
+  }
   p(linea);
   p(centrar('Gracias por tu visita', c));
   return o;

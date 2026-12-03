@@ -1,3 +1,4 @@
+import { fidelidadParaTicket } from './fidelidad-ticket';
 import { motivoResaltado, resaltadoDeLineas } from '../cocina/opcion-menos-pedida';
 import { CLAVES_FACTURACION, interpretarConfig } from '../comprobantes/facturacion/facturacion.config';
 import {
@@ -1322,6 +1323,9 @@ await this.anotarResaltadas(pedido);
       ajustesPendientesUbicacion(this.prisma, [pedido.id]).then((m) => m.get(String(pedido.id)) ?? null).catch(() => null),
     ]);
     const payload = construirTicketPago(pedido, (local?.valor as any) || {}, comprobante, ajuste, await this.igvPct(), await this.cuponParaTicket(pedido));
+    // Puntos del cliente: se arman aquí (servidor), no en el programa de impresión
+    const fidelidad = await fidelidadParaTicket(this.prisma, pedido, payload.clienteTelefono ?? null);
+    if (fidelidad) Object.assign(payload, { fidelidad });
     return { pedido, payload };
   }
 

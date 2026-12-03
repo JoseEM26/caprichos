@@ -32,6 +32,6 @@ describe('la maqueta compartida imprime lo mismo que antes', () => {
       lineas: [{ cantidad: 2, nombre: 'Frappe Oreo con nombre muy largo para cortar', tamano: '16oz', subtotal: 36 }, { cantidad: 1, nombre: 'Club', subtotal: 22 }],
       total: 58, pagos: [{ medio: 'EFECTIVO', monto: 58, recibido: 100, vuelto: 42 }], comprobante: { tipo: 'BOLETA', numero: 'B001-1' },
     };
-    expect([huella(generarTicketEscPos(t, 48)), huella(generarTicketEscPos(t, 32))]).toEqual(['4cf35ae951cd7560', 'f7ce86aba00efb98']);
+    expect([huella(generarTicketEscPos(t, 48)), huella(generarTicketEscPos(t, 32))]).toEqual(['c3a350f4f51690c6', '45e6c12e54f1823e']);
   });
 });

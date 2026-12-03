@@ -4,6 +4,7 @@ import { lineasTicketCierre, type TicketCierreDatos } from '../etiquetas/ticketC
 import type { TicketPagoDatos, TicketComandaSalonDatos } from '../tipos/etiquetas.js';
 import { aWindows1252 } from './codepage1252.js';
 import { latin1ABytes, concatBytes } from './bytes.js';
+import { LOGO_ALTO_PUNTOS, LOGO_ANCHO_PUNTOS, LOGO_RASTER_BASE64 } from './logoRaster.js';
 
 const ESC = '\x1b';
 const GS = '\x1d';
@@ -36,12 +37,25 @@ export function bloqueQrEscPos(cadena: string, columnas: number): Uint8Array {
   ]);
 }
 
+/** Logo centrado (GS v 0, modo normal) seguido de un salto de línea; el centrado vuelve a «izquierda» al terminar. */
+export function bloqueLogoEscPos(): Uint8Array {
+  const bytesAncho = LOGO_ANCHO_PUNTOS / 8;
+  const datos = latin1ABytes(atob(LOGO_RASTER_BASE64));
+  return concatBytes([
+    aWindows1252(`${ESC}a\x01`),
+    Uint8Array.from([0x1d, 0x76, 0x30, 0x00, bytesAncho & 0xff, bytesAncho >> 8, LOGO_ALTO_PUNTOS & 0xff, LOGO_ALTO_PUNTOS >> 8]),
+    datos,
+    aWindows1252(`\n${ESC}a\x00`),
+  ]);
+}
+
 /**
  * Ticket/voucher de pago en ESC/POS para papel de 58 mm (32 columnas) u 80 mm (48).
  * Texto en Windows-1252 (ESC t 16) y corte parcial al final. Con cadena QR, el bloque se imprime centrado.
  */
 export function generarTicketEscPos(t: TicketPagoDatos, columnas: number = 48): Uint8Array {
   const partes: Uint8Array[] = [aWindows1252(`${ESC}@${ESC}t\x10`)]; // iniciar + página de códigos 1252
+  partes.push(bloqueLogoEscPos()); // logo de Caprichos arriba del voucher
   let centrado = false;
   let texto: string[] = [];
   if (t.simulacion) texto.push(`${ESC}a\x01${ESC}E\x01*** PRUEBA ***\n${ESC}E\x00${ESC}a\x00`);
