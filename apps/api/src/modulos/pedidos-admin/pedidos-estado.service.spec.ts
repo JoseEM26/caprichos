@@ -53,6 +53,7 @@ describe('PedidosEstadoService', () => {
     prismaMock = {
       $transaction: jest.fn(async (fn: any) => fn(prismaMock)),
       caja: { findUnique: jest.fn().mockResolvedValue({ estado: 'ABIERTA' }) },
+      cobroVerificacion: { updateMany: jest.fn() },
       pedido: {
         findUnique: jest.fn(),
         findMany: jest.fn(),

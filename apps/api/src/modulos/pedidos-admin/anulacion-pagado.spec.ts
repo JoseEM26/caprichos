@@ -159,6 +159,7 @@ describe('PedidosEstadoService.cambiarEstado ANULADO con pedido pagado', () => {
     prisma.pedido.findUnique = jest.fn().mockResolvedValue(pedido);
     prisma.pedido.update = jest.fn().mockResolvedValue({ ...pedido, estado: 'ANULADO' });
     prisma.pedidoEstadoHistorial.create = jest.fn();
+    prisma.cobroVerificacion = { updateMany: jest.fn() };
     prisma.comandaArea = { findMany: jest.fn().mockResolvedValue([]) };
     const auditoria: any = { registrar: jest.fn().mockResolvedValue(undefined) };
     const servicio = new PedidosEstadoService(prisma, {} as any, auditoria, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, anulacion);

@@ -70,6 +70,23 @@ describe('Banda «VERIFICAR COBRO» de Caja', () => {
   });
 });
 
+describe('Banda: comprensión', () => {
+  it('explica el motivo por fila, la antigüedad y la consecuencia antes de confirmar', () => {
+    const hace = new Date(Date.now() - 5 * 3600_000).toISOString();
+    render(<PanelVerificarCobro pendientes={[fila({ creadoEn: hace }), fila({ id: '6', medio: 'YAPE', motivo: 'DIGITAL_SIN_CAPTURA', sinCaptura: true })]} />);
+    const m = screen.getAllByTestId('verificar-motivo');
+    expect(m[0]).toHaveTextContent('Pagó con tarjeta: compáralo con el voucher del POS');
+    expect(m[1]).toHaveTextContent('Dijo Yape pero no hay captura');
+    expect(screen.getAllByTestId('verificar-antiguedad')[0]).toHaveTextContent('Hace 5 h');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Rechazar' })[0]);
+    expect(screen.getByTestId('consecuencia')).toHaveTextContent('el repartidor lo debe entregar');
+  });
+  it('estado vacío amable solo si se pide', () => {
+    render(<PanelVerificarCobro pendientes={[]} conVacio />);
+    expect(screen.getByTestId('verificar-cobro-vacio')).toHaveTextContent('No hay cobros por verificar');
+  });
+});
+
 describe('Cierre: «Por verificar» por medio', () => {
   it('muestra cuánto de cada medio está por verificar', () => {
     render(<ResumenPorVerificar porVerificar={{ yape: 25, plin: 0, transferencia: 0, tarjeta: 40, total: 65 }} />);
@@ -78,6 +95,12 @@ describe('Cierre: «Por verificar» por medio', () => {
     expect(r).toHaveTextContent('Yape S/ 25.00');
     expect(r).toHaveTextContent('Tarjeta S/ 40.00');
     expect(r).not.toHaveTextContent('Plin');
+  });
+  it('la ayuda (?) explica que el cierre ya lo cuenta y conviene resolverlo antes de cerrar', () => {
+    render(<ResumenPorVerificar porVerificar={{ yape: 25, plin: 0, transferencia: 0, tarjeta: 0, total: 25 }} />);
+    expect(screen.queryByTestId('ayuda-por-verificar')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Qué significa/ }));
+    expect(screen.getByTestId('ayuda-por-verificar')).toHaveTextContent('antes de cerrar');
   });
   it('sin pendientes no pinta nada', () => {
     const { container } = render(<ResumenPorVerificar porVerificar={{ yape: 0, plin: 0, transferencia: 0, tarjeta: 0, total: 0 }} />);

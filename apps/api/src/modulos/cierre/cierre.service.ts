@@ -1262,17 +1262,24 @@ export class CierreService {
       let info = repartidores.find((r) => r.repartidorPartyId === String(repartidorPartyId));
       // Alerta «VERIFICAR COBRO»: la parte digital sin captura legible o con tarjeta de estos deliveries se marca ANTES de
       // calcular lo que debe el repartidor, porque mientras esté pendiente su monto sigue siendo deuda suya (verificar-cobro.util.ts)
-      if (info && info.pedidos.length > 0) {
-        const aMarcar = await tx.pedido.findMany({
-          where: { id: { in: info.pedidos.map((p) => BigInt(p.id)) }, modalidad: 'DELIVERY', cobros: { none: { anulado_en: null } } },
-          include: { planPago: true },
-        });
+      {
+        // Todos los deliveries entregados del repartidor, aunque no traigan efectivo (un pedido 100 % Yape o tarjeta también se verifica)
+        const fechaIso = new Date(caja.fecha).toISOString().slice(0, 10);
+        const delRepartidor = (await pedidosRepartoDelDia(tx, fechaIso, true)).filter(
+          (p) => String(p.repartidor_party_id) === String(repartidorPartyId) && !(p.cobros ?? []).some((c) => !c.anulado_en),
+        );
         let hayNuevas = false;
-        for (const ped of aMarcar) {
+        for (const ped of delRepartidor) {
+          let plan = (ped.planPago ?? []).map((f) => ({ medio: String(f.medio).toUpperCase(), monto: f.monto as unknown }));
+          // Un solo medio no guarda renglones de plan: se arma con el medio y el monto a cobrar del pedido
+          if (plan.length === 0) {
+            const m = String(ped.pago_metodo ?? '').toUpperCase();
+            if (m && m !== 'MIXTO') plan = [{ medio: m, monto: montoACobrar(ped) }];
+          }
           const nuevas = await sincronizarVerificaciones(tx, {
             pedidoId: ped.id,
             modalidad: ped.modalidad,
-            plan: (ped.planPago ?? []).map((f) => ({ medio: String(f.medio).toUpperCase(), monto: f.monto })),
+            plan,
             repartidorPartyId: ped.repartidor_party_id,
           });
           if (nuevas.length > 0) hayNuevas = true;

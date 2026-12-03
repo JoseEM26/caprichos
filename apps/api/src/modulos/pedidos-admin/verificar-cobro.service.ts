@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../comun/prisma/prisma.service';
 import { EventosGateway } from '../../comun/socket/eventos.gateway';
 import { AuditoriaService } from '../auditoria/auditoria.service';
@@ -30,7 +30,7 @@ export class VerificarCobroService {
   /** Alertas pendientes (banda de Caja y detalle del cierre). */
   async pendientes() {
     const filas = await this.prisma.cobroVerificacion.findMany({
-      where: { estado: 'PENDIENTE' },
+      where: { estado: 'PENDIENTE', pedido: { estado: { not: 'ANULADO' } } },
       orderBy: { creado_en: 'asc' },
       include: { pedido: { select: { codigo: true, cliente_nombre: true, repartidor_party_id: true, liquidado_en: true, cobros: { where: { anulado_en: null }, select: { id: true } } } } },
     });
@@ -73,8 +73,12 @@ export class VerificarCobroService {
     const partyId = BigInt(usuario.partyId);
     const nombre = (await nombresDePartes(this.prisma, [partyId])).get(String(partyId)) ?? null;
     const pedidoId = fila.pedido_id;
-    const pedido = await this.prisma.pedido.findUnique({ where: { id: pedidoId }, select: { codigo: true, estado: true, pago_estado: true } });
+    const pedido = await this.prisma.pedido.findUnique({ where: { id: pedidoId }, select: { codigo: true, estado: true, pago_estado: true, repartidor_party_id: true } });
     if (!pedido) throw new NotFoundException({ codigo: 'PEDIDO_NO_ENCONTRADO', mensaje: 'Pedido no encontrado' });
+    // Quien cobró no verifica su propio cobro (un usuario con APOYO_DELIVERY y a la vez CAJERO podría)
+    if (pedido.repartidor_party_id != null && pedido.repartidor_party_id === partyId) {
+      throw new ForbiddenException({ codigo: 'NO_VERIFICA_SU_COBRO', mensaje: 'Otra persona de Caja debe verificar un cobro que hiciste tú' });
+    }
 
     if (accion === 'CONFIRMAR') {
       await this.prisma.$transaction(async (tx) => {
@@ -104,8 +108,9 @@ export class VerificarCobroService {
       );
       await this.prisma.$transaction(async (tx) => {
         await this.corregirCobroAsentado(tx, pedidoId, fila.medio, medioReal);
+        // ajustar() ya pudo cerrarla como REEMPLAZADA; no se pisa una CONFIRMADA/CORREGIDA/RECHAZADA por otra persona
         await tx.cobroVerificacion.updateMany({
-          where: { id },
+          where: { id, estado: { in: ['PENDIENTE', 'REEMPLAZADA'] } },
           data: { estado: NOMBRE_ESTADO[accion], resuelto_por_party_id: partyId, resuelto_en: new Date(), nota: nota || null, medio_final: medioReal },
         });
       });

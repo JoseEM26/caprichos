@@ -19,9 +19,9 @@ const diaLima = (iso: string | Date) => new Intl.DateTimeFormat('en-CA', { timeZ
 /** Mensaje claro para el repartidor según el código que devuelve el servidor. */
 export function mensajeErrorCambioPago(err: unknown): string {
   const codigo = err instanceof ErrorApi ? err.codigo : (err as { codigo?: string })?.codigo;
-  if (codigo === 'CAJA_CERRADA') return 'La caja está cerrada: avisa a Caja';
+  if (codigo === 'CAJA_CERRADA') return 'La caja está cerrada: avisa a Caja para que la abra';
   if (codigo === 'PAGO_CULQI_NO_EDITABLE') return TEXTO_PAGO_EN_LINEA;
-  if (codigo === 'COBRO_REGISTRADO_POR_CAJA') return 'Este cobro ya lo registró Caja: avísale';
+  if (codigo === 'COBRO_REGISTRADO_POR_CAJA') return 'Este cobro ya lo registró Caja: avísale para que lo corrija él';
   return err instanceof Error && err.message ? err.message : 'No se pudo cambiar la forma de pago.';
 }
 
@@ -167,6 +167,9 @@ export function BotonCambiarFormaPago({
     <>
       <EstadoCambioCobro solicitud={solicitud} />
       {!pendiente && (
+        <div style={{ fontSize: 12, color: 'var(--cp-soft)', lineHeight: 1.35 }}>¿El cliente paga distinto a lo previsto? Cambia el medio aquí. Las tarjetas y los Yape sin captura los revisa Caja.</div>
+      )}
+      {!pendiente && (
         <Boton variante="secundario" tamano="grande" data-testid="btn-cambiar-pago" onClick={() => setAbierto(true)} aria-label={`Cambiar forma de pago del pedido ${codigo}`}>
           Cambiar forma de pago
         </Boton>
@@ -182,7 +185,7 @@ export function BotonCambiarFormaPago({
           >
             <div style={{ fontWeight: 800, fontSize: 18, color: 'var(--cp-navy)' }}>Nueva forma de pago de {codigo}</div>
             <div style={{ fontSize: 13 }}>
-              Total a cobrar: <strong>S/ {totalCobrable.toFixed(2)}</strong>. El cambio se aplica al instante y Caja lo ve como aviso, sin aprobación.
+              Total a cobrar: <strong>S/ {totalCobrable.toFixed(2)}</strong>. El cambio se aplica al instante y Caja lo ve como aviso. Si es tarjeta, o Yape/Plin/transferencia sin captura, Caja lo verificará.
             </div>
             <PlanPagoEditor canal="SIN_FILTRO" total={totalCobrable} filas={filas} onChange={setFilas} pagaCon={pagaCon} onPagaCon={setPagaCon} />
             {digitales.map((d) => (

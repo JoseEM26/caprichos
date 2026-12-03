@@ -1356,6 +1356,11 @@ export class PedidosEstadoService {
           anulacion_aprobada_por: aprobadoPor,
         },
       });
+      // Una alerta «VERIFICAR COBRO» pendiente de un pedido anulado ya no tiene nada que verificar
+      await this.prisma.cobroVerificacion.updateMany({
+        where: { pedido_id: pedido.id, estado: 'PENDIENTE' },
+        data: { estado: 'REEMPLAZADA', resuelto_en: new Date(), nota: 'Pedido anulado' },
+      });
 
       // Un programado de mesa libera su reserva (la mesa vuelve a estar disponible)
       if (estadoAnterior === 'PROGRAMADO') {

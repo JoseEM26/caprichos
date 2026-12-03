@@ -81,6 +81,7 @@ describe('anular un programado con adelanto', () => {
     const cajas: Record<string, any> = { '5': { id: 5n, estado: 'CERRADA' }, '6': { id: 6n, estado: 'ABIERTA' } };
     tx.caja.findUnique = jest.fn(({ where }: any) => Promise.resolve(where.id ? cajas[String(where.id)] : cajas['6']));
     const prisma: any = {
+      cobroVerificacion: { updateMany: jest.fn() },
       pedido: { findUnique: jest.fn().mockResolvedValue(pedido), update: jest.fn().mockResolvedValue({ ...pedido, estado: 'ANULADO' }), count: jest.fn().mockResolvedValue(0) },
       cobro: { findFirst: jest.fn().mockResolvedValue(null) },
       pedidoEstadoHistorial: { create: jest.fn() },

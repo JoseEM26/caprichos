@@ -52,9 +52,9 @@ describe('Formulario «Cambiar forma de pago» del repartidor', () => {
   });
 
   it.each([
-    ['CAJA_CERRADA', 'La caja está cerrada: avisa a Caja'],
+    ['CAJA_CERRADA', 'La caja está cerrada: avisa a Caja para que la abra'],
     ['PAGO_CULQI_NO_EDITABLE', 'Este pedido ya se pagó en línea: no se puede cambiar'],
-    ['COBRO_REGISTRADO_POR_CAJA', 'Este cobro ya lo registró Caja: avísale'],
+    ['COBRO_REGISTRADO_POR_CAJA', 'Este cobro ya lo registró Caja: avísale para que lo corrija él'],
   ])('error %s: mensaje claro para el repartidor', async (codigo, texto) => {
     vi.spyOn(cambioCobroApi, 'solicitar').mockRejectedValue(new ErrorApi(codigo, 'mensaje técnico del servidor', 409));
     montar();

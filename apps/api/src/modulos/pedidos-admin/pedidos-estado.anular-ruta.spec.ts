@@ -8,6 +8,7 @@ describe('anular un pedido con repartidor sincroniza su ruta', () => {
   const pedido = { id: 20n, codigo: 'CP-W020', modalidad: 'DELIVERY', estado: 'LISTO', repartidor_party_id: 10n, entrega_lat: -12, entrega_lng: -77, zona_id: 1n };
   const montar = (rutaFindFirst: jest.Mock) => {
     const prisma: any = {
+      cobroVerificacion: { updateMany: jest.fn() },
       pedido: { findUnique: jest.fn().mockResolvedValue(pedido), update: jest.fn().mockResolvedValue({ ...pedido, estado: 'ANULADO' }), count: jest.fn().mockResolvedValue(0) },
       cobro: { findFirst: jest.fn().mockResolvedValue(null) },
       pedidoEstadoHistorial: { create: jest.fn() },
