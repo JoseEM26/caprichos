@@ -8,7 +8,7 @@ import { EventosGateway } from '../../comun/socket/eventos.gateway';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { UsuarioAutenticado } from '../acceso/acceso.tipos';
 import { ROLES_ALCANCE_AMPLIO, esSoloMozo, rolesDelUsuario } from '../acceso/roles-usuario';
-import { aCentimos, bloquearCaja, cobroVigente } from '../caja/caja.calculo';
+import { aCentimos, bloquearCaja, cobroVigente, enPesos } from '../caja/caja.calculo';
 import { PagoPlanService, PlanPagoItem, efectivoDelPedido } from '../pedidos/pago-plan.service';
 import { repartirPropina, totalCobrable } from '../propinas/propinas.util';
 import { nombresDePartes } from './devolucion-pedido.util';
@@ -74,6 +74,10 @@ export interface AjustarPagoDto {
   pagaCon?: unknown;
   motivo?: unknown;
 }
+
+/** Delivery ya liquidado cuyo cobro (solo renglones no efectivo) lo asentó la liquidación del repartidor */
+const delivery_liquidado = (p: { modalidad?: string | null; liquidado_en?: Date | null }, cobro: { pagos: { medio: string }[] }) =>
+  p.modalidad === 'DELIVERY' && p.liquidado_en != null && cobro.pagos.every((x) => x.medio !== 'EFECTIVO');
 
 /**
  * Único camino para cambiar o agregar medios de pago de un pedido NO anulado, en cualquier estado y SIN aprobación
@@ -332,6 +336,19 @@ export class AjustarPagoService {
               });
             }
           }
+        } else if (delivery_liquidado(p, cobro)) {
+          // Cobro que asentó la liquidación del repartidor (solo la parte digital): sigue al plan nuevo; lo que pase a efectivo vuelve a ser su deuda
+          const digitalesNuevos = restoPlan.filter((f) => f.medio !== 'EFECTIVO' && aCentimos(f.monto) > 0);
+          await tx.cobroPago.deleteMany({ where: { cobro_id: cobro.id, origen: 'MANUAL' } });
+          if (digitalesNuevos.length === 0) await tx.cobro.update({ where: { id: cobro.id }, data: { anulado_en: new Date() } });
+          else {
+            await tx.cobroPago.createMany({ data: filasCobro(cobro.id, digitalesNuevos, digitalesNuevos.map(() => 0), pagaCon) });
+            await tx.cobro.update({ where: { id: cobro.id }, data: { total: enPesos(digitalesNuevos.reduce((t, f) => t + aCentimos(f.monto), 0)) } });
+          }
+          if (restoPlan.some((f) => f.medio === 'EFECTIVO' && aCentimos(f.monto) > 0)) {
+            await tx.pedido.updateMany({ where: { id: pedidoId, liquidado_en: { not: null } }, data: { liquidado_en: null, pago_estado: 'PENDIENTE' } });
+          }
+          cobroActualizado = true;
         } else if (aCentimos(cobro.total) >= aCentimos(montoACobrar(p))) {
           // Los renglones CULQI quedan intactos (con su origen); solo se recrean los manuales, con la propina que les queda
           const propinaCulqiC = culqiRenglones.reduce((t, x) => t + aCentimos(x.propina), 0);

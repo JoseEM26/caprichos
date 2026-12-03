@@ -132,7 +132,7 @@ describe('Anular un pedido pagado con Culqi: devolver por Culqi', () => {
 describe('Pedido pagado con Culqi pero devuelto por otro medio (no se llama a Culqi)', () => {
   it('efectivo: egreso en la caja de hoy por todo el monto (el cobro era digital), devolución EFECTIVO y anotada en el intento; el cierre digital no la resta', async () => {
     const { service, filas, pasarela, egreso, intento } = montar({ cobro: cobroTarjeta() });
-    await service.resolver(pedido, { estado: 'ANULADO', destinoDinero: 'DEVOLVER', devolucionMedio: 'EFECTIVO', devolucionMonto: 40 } as any, 'Cliente no recibió', cajero);
+    await service.resolver(pedido, { estado: 'ANULADO', destinoDinero: 'DEVOLVER', devolucionMedio: 'EFECTIVO', devolucionMonto: 40 } as any, 'Cliente no recibió', admin);
     expect(pasarela.devolver).not.toHaveBeenCalled();
     expect(egreso).toHaveBeenCalledWith(expect.anything(), 40, expect.stringContaining('CP-C050'));
     expect(filas[0]).toMatchObject({ medio: 'EFECTIVO', estado: 'HECHA', movimiento_caja_id: 900n });
@@ -145,10 +145,10 @@ describe('Pedido pagado con Culqi pero devuelto por otro medio (no se llama a Cu
 
   it('Yape: pide el código de operación, sin egreso ni llamada a Culqi; queda en devolucion_pedido y en el intento', async () => {
     const { service, filas, pasarela, egreso, intento } = montar({ cobro: cobroTarjeta() });
-    await expect(service.resolver(pedido, { destinoDinero: 'DEVOLVER', devolucionMedio: 'YAPE', devolucionMonto: 40 } as any, 'Cliente no recibió', cajero)).rejects.toMatchObject({
+    await expect(service.resolver(pedido, { destinoDinero: 'DEVOLVER', devolucionMedio: 'YAPE', devolucionMonto: 40 } as any, 'Cliente no recibió', admin)).rejects.toMatchObject({
       response: { codigo: 'CODIGO_OPERACION_REQUERIDO' },
     });
-    await service.resolver(pedido, { destinoDinero: 'DEVOLVER', devolucionMedio: 'YAPE', devolucionMonto: 40, devolucionCodigo: 'OP-77' } as any, 'Cliente no recibió', cajero);
+    await service.resolver(pedido, { destinoDinero: 'DEVOLVER', devolucionMedio: 'YAPE', devolucionMonto: 40, devolucionCodigo: 'OP-77' } as any, 'Cliente no recibió', admin);
     expect(pasarela.devolver).not.toHaveBeenCalled();
     expect(egreso).not.toHaveBeenCalled();
     expect(filas[0]).toMatchObject({ medio: 'YAPE', codigo_operacion: 'OP-77', estado: 'HECHA' });
@@ -183,5 +183,15 @@ describe('Camino de Pagos en línea (/devolver) y revertir', () => {
       const s = new RevertirAnulacionService(prisma, { registrar: jest.fn() } as any);
       await expect(s.revertir('50', 'Fue un error', admin)).rejects.toMatchObject({ response: { codigo: 'DEVOLUCION_CULQI_REGISTRADA' } });
     }
+  });
+});
+
+describe('Devolución por otro medio distinto del pagado (decisión 03/12)', () => {
+  it('un cajero no puede devolver en efectivo lo que se pagó con tarjeta: 409 y no se mueve dinero', async () => {
+    const { service, egreso } = montar({ cobro: cobroTarjeta() });
+    await expect(
+      service.resolver(pedido, { estado: 'ANULADO', destinoDinero: 'DEVOLVER', devolucionMedio: 'EFECTIVO', devolucionMonto: 40 } as any, 'Cliente no recibió', cajero),
+    ).rejects.toMatchObject({ response: { codigo: 'DEVOLUCION_OTRO_MEDIO' } });
+    expect(egreso).not.toHaveBeenCalled();
   });
 });

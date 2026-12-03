@@ -126,7 +126,7 @@ function crearDb() {
       seq[nombre] = (seq[nombre] ?? 0n) + 1n;
       const fila: Fila = { id: seq[nombre] + 1000n, creado_en: new Date(), anulado_en: null, ...limpiar(resto) };
       filas.push(fila);
-      if (pagos?.create) for (const p of pagos.create) db.cobroPago.create({ data: { ...p, cobro_id: fila.id } });
+      if (pagos?.create) for (const p of pagos.create) db.cobroPago.create({ data: { origen: 'MANUAL', ...p, cobro_id: fila.id } });
       return fila;
     };
     db[nombre] = {
@@ -299,8 +299,8 @@ describe('Cierre vs verdad física · delivery, liquidación y devoluciones', ()
     });
 
     // Verdad física: el cliente pagó todo en efectivo (Yape 0); el repartidor entregó 20 y debe 30 más (que entrega en una 2.ª liquidación).
-    // El cierre mantiene el cobro Yape 30 que se asentó al liquidar (cobro parcial: ajustar-pago no lo reasigna): Yape +30 de más.
-    it.skip('HUECO (+30 en Yape): DESPUÉS de liquidar, el cambio a efectivo deja el Yape 30 asentado', async () => {
+    // Al cambiar a efectivo se quita el Yape 30 asentado y el pedido vuelve a deuda (decisión 03/12).
+    it('DESPUÉS de liquidar, el cambio a efectivo quita el Yape 30 asentado y el pedido vuelve a deuda', async () => {
       const s = montar(100);
       const p = s.pedido({ pago_metodo: 'MIXTO' }, [['YAPE', 30], ['EFECTIVO', 20]]);
       await s.liquidar(20);
@@ -319,8 +319,8 @@ describe('Cierre vs verdad física · delivery, liquidación y devoluciones', ()
       s.captura(p);
       await s.liquidar(20);
       const r = await s.ajustar.ajustar(p.id, { plan: [{ medio: 'EFECTIVO', monto: 50 }] }, cajero);
-      expect(r.cobroActualizado).toBe(false);
-      expect(r.avisos.join(' ')).toContain('solo una parte');
+      expect(r.cobroActualizado).toBe(true); // el cobro parcial asentado se reasigna (se quita el Yape 30)
+      expect(r.avisos.join(' ')).not.toContain('solo una parte');
       expect(await s.pendiente()).toBe(30);
       await s.liquidar(30);
       expect((await s.montos()).esperadoEfectivo).toBe(150);
@@ -329,7 +329,7 @@ describe('Cierre vs verdad física · delivery, liquidación y devoluciones', ()
 
   // 5) Cobro parcial por liquidación y cambio de medio: el cliente en realidad pagó 30 con TARJETA (no Yape).
   // Verdad: tarjeta 30, Yape 0. El cierre sigue con Yape 30 y tarjeta 0: se desvían 30 de Yape a Tarjeta (ajustar-pago.service.ts ~252).
-  it.skip('HUECO (30 desviados Yape→Tarjeta): cambio de medio tras la liquidación no reasigna el cobro parcial', async () => {
+  it('cambio de medio tras la liquidación REASIGNA el cobro parcial (Yape 30 → Tarjeta 30)', async () => {
     const s = montar(100);
     const p = s.pedido({ pago_metodo: 'MIXTO' }, [['YAPE', 30], ['EFECTIVO', 20]]);
     await s.liquidar(20);
@@ -587,13 +587,13 @@ describe('Cierre vs verdad física · delivery, liquidación y devoluciones', ()
         expect(s.db.t.cobroVerificacion).toHaveLength(0);
       });
 
-      it('mixto Tarjeta 30 + Efectivo 20: solo la tarjeta se marca (30) y la deuda de efectivo del repartidor sigue en 50', async () => {
+      it('mixto Tarjeta 30 + Efectivo 20: solo la tarjeta se marca (30) y el repartidor solo debe el efectivo seguro (20)', async () => {
         const s = montar();
         const p = s.pedido();
         await cambio(s, p, [['TARJETA', 30], ['EFECTIVO', 20]]);
         expect(pendientes(s)).toHaveLength(1);
         expect(Number(pendientes(s)[0].monto)).toBe(30);
-        expect(await s.pendiente()).toBe(50);
+        expect(await s.pendiente()).toBe(20); // la alerta ya no retiene deuda
       });
 
       it('lo que hace Caja (cambio por Pedidos) no marca y cierra la alerta pendiente', async () => {
@@ -614,10 +614,10 @@ describe('Cierre vs verdad física · delivery, liquidación y devoluciones', ()
         return { s, p };
       };
 
-      it('la liquidación marca la tarjeta; la deuda NO baja (esperado 50) y la diferencia (-30) queda registrada, sin inventar efectivo', async () => {
+      it('la liquidación marca la tarjeta; el esperado es solo el efectivo real (20), sin diferencia ni efectivo inventado', async () => {
         const { s, p } = await liquidado();
         expect(pendientes(s)).toEqual([expect.objectContaining({ pedido_id: p.id, medio: 'TARJETA' })]);
-        expect(s.db.t.liquidacion[0]).toMatchObject({ esperado: 50, entregado: 20 });
+        expect(s.db.t.liquidacion[0]).toMatchObject({ esperado: 20, entregado: 20 });
         expect(await s.pendiente()).toBe(0);
       });
 
@@ -649,9 +649,9 @@ describe('Cierre vs verdad física · delivery, liquidación y devoluciones', ()
         return { s, p, id: String(pendientes(s)[0].id) };
       };
 
-      it('CONFIRMAR exige nota (lote u operación); queda auditado con el nombre y en el historial; la deuda baja', async () => {
+      it('CONFIRMAR exige nota (lote u operación); queda auditado con el nombre y en el historial; la alerta se cierra', async () => {
         const { s, p, id } = await alertaTarjeta();
-        expect(await s.pendiente()).toBe(50); // retenida mientras está pendiente
+        expect(await s.pendiente()).toBe(0); // la alerta pendiente ya no retiene deuda (todo era tarjeta)
         await expect(s.verificar.resolver(id, { accion: 'CONFIRMAR' }, cajero)).rejects.toMatchObject({ response: { codigo: 'NOTA_REQUERIDA' } });
         const r = await s.verificar.resolver(id, { accion: 'CONFIRMAR', nota: 'Lote 4471' }, cajero);
         expect(r).toMatchObject({ estado: 'CONFIRMADO', resueltoPor: 'Caj Ero' });
@@ -662,7 +662,7 @@ describe('Cierre vs verdad física · delivery, liquidación y devoluciones', ()
         await expect(s.verificar.resolver(id, { accion: 'CONFIRMAR', nota: 'otra vez' }, cajero)).rejects.toMatchObject({ response: { codigo: 'VERIFICACION_YA_RESUELTA' } });
       });
 
-      it('RECHAZAR antes de liquidar: el cobro vuelve a EFECTIVO y la deuda del repartidor se mantiene (50)', async () => {
+      it('RECHAZAR antes de liquidar: el cobro vuelve a EFECTIVO y la deuda del repartidor pasa de 0 a 50', async () => {
         const { s, p, id } = await alertaTarjeta();
         await s.verificar.resolver(id, { accion: 'RECHAZAR', nota: 'No está en el POS' }, cajero);
         expect(s.db.t.cobroVerificacion[0]).toMatchObject({ estado: 'RECHAZADO', medio_final: 'EFECTIVO' });
@@ -673,12 +673,16 @@ describe('Cierre vs verdad física · delivery, liquidación y devoluciones', ()
         expect(s.auditoria.registrar).toHaveBeenCalledWith(expect.objectContaining({ accion: 'RECHAZAR_VERIFICACION_COBRO', partyId: 2n }));
       });
 
-      it('RECHAZAR DESPUÉS de liquidar: la tarjeta asentada se quita, el efectivo no se cuenta doble y la deuda queda saldada', async () => {
+      it('RECHAZAR DESPUÉS de liquidar: la tarjeta asentada se quita, el pedido vuelve a deuda (30) y tras la 2.ª liquidación todo cuadra una vez', async () => {
         const s = montar(100);
         const p = s.pedido({ pago_metodo: 'MIXTO' }, [['TARJETA', 30], ['EFECTIVO', 20]]);
-        await s.liquidar(50); // entregó todo en efectivo: la tarjeta era mentira
+        await s.liquidar(20); // entregó solo el efectivo seguro: la tarjeta (30) no se le exigió
         await s.verificar.resolver(String(pendientes(s)[0].id), { accion: 'RECHAZAR' }, cajero);
-        const m = await s.montos();
+        let m = await s.montos();
+        expect(m).toMatchObject({ sistemaTarjeta: 0, esperadoEfectivo: 120 }); // el cobro de tarjeta se quitó; faltan 30 en la mano del repartidor
+        expect(await s.pendiente()).toBe(30); // vuelve a deuda
+        await s.liquidar(30);
+        m = await s.montos();
         expect(m).toMatchObject({ sistemaTarjeta: 0, esperadoEfectivo: 150 });
         expect(m.porVerificar?.total).toBe(0);
         expect(p.pago_metodo).toBe('EFECTIVO');

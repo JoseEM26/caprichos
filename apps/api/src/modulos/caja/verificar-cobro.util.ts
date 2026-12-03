@@ -9,7 +9,7 @@ import { mediosSinCaptura } from './comprobante-pago.util';
  *
  * Regla anti doble conteo (mientras la alerta está PENDIENTE):
  *  - El monto cuenta en el cierre en SU medio (cobro_pago) y se muestra aparte como «por verificar» (no cambia totales).
- *  - La deuda de efectivo del repartidor NO baja: efectivoDelRepartidor le suma el monto pendiente. Eso no duplica caja
+ *  - (Decisión 03/12) La deuda de efectivo del repartidor NO retiene el monto: solo entrega el efectivo seguro. Caja resuelve antes de cerrar la caja.
  *    porque el efectivo solo entra al cajón por lo que el repartidor ENTREGA en la liquidación (liquidadoEfectivo), no por la deuda.
  *  - Al resolver, la deuda deja de sumar ese monto: CONFIRMAR (era digital de verdad) o CORREGIR a otro medio digital;
  *    RECHAZAR o CORREGIR a efectivo devuelve el monto al plan como EFECTIVO (deuda normal de contra entrega) y

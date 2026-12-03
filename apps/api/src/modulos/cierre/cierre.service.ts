@@ -666,6 +666,15 @@ export class CierreService {
         );
       }
 
+      // 2b. Ninguna alerta «VERIFICAR COBRO» sin resolver (la retención de deuda ya no existe: se resuelven antes de cerrar)
+      const alertas = await tx.cobroVerificacion.count({ where: { estado: 'PENDIENTE', pedido: { estado: { not: 'ANULADO' } } } });
+      if (alertas > 0) {
+        throw new HttpException(
+          { codigo: 'COBROS_POR_VERIFICAR', mensaje: `No se puede cerrar la caja: hay ${alertas} cobro(s) de delivery por verificar. Confírmalos, corrígelos o recházalos en Pedidos.` },
+          HttpStatus.CONFLICT,
+        );
+      }
+
       // 3. Conteo y medios: lo que trae el cierre. El arqueo previo (si existe) es solo informativo:
       // no cuenta intentos ni bloquea. El efectivo viene por denominación (conteo) o como total directo.
       const conteo: Record<string, number> = { ...(dto.conteo ?? {}) };

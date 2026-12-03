@@ -50,8 +50,9 @@ Ver tambien: [[repartos]]
 1. En la seccion 3: Arqueo ciego, contar fisicamente todos los billetes y monedas de la gaveta.
 2. Ingresar la cantidad de cada denominacion (billetes de 200, 100, 50, 20, 10; monedas de 5, 2, 1, 0.50, 0.20, 0.10). El sistema sumara el total declarado.
 3. Declarar los montos totales revisados en los reportes de medios digitales (Yape, Plin, Tarjeta, Transferencia).
-4. Pulsar el boton Verificar y cerrar caja.
-5. Si el conteo coincide exactamente con el sistema, se muestra el resultado Cuadra y la caja queda cerrada exitosamente.
+4. Antes de cerrar, resolver las alertas VERIFICAR COBRO de delivery (Pedidos): con alertas abiertas el cierre responde que hay cobros por verificar. Lo pendiente aparece como Por verificar.
+5. Pulsar el boton Verificar y cerrar caja.
+6. Si el conteo coincide exactamente con el sistema, se muestra el resultado Cuadra y la caja queda cerrada exitosamente.
 Antes: [[caja]]
 Despues: [[informes]]
 Ver tambien: [[comprobantes]]

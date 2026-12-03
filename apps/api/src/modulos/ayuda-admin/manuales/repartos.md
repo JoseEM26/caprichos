@@ -59,12 +59,14 @@ Antes: [[cocina]]
 Despues: [[caja]]
 
 ## Como se hace: Cambiar la forma de pago en la puerta (el cliente quiere pagar distinto)
-1. Si el cliente acordo efectivo y al llegar quiere pagar con Yape, Plin, tarjeta, transferencia o mezclar (por ejemplo efectivo mas Yape), pulsa Cambiar forma de pago en la pantalla Pedido. Solo aparece cuando el pedido va En camino o ya llegaste.
+1. Si el cliente acordo efectivo y al llegar quiere pagar con Yape, Plin, tarjeta, transferencia o mezclar (por ejemplo efectivo mas Yape), pulsa Cambiar forma de pago en la pantalla Pedido. El boton esta siempre visible en el detalle del pedido y tambien en la lista; se bloquea si Caja ya registro el cobro, si el pedido ya se liquido o si es de un dia anterior.
 2. Elige el medio nuevo. Para un pago mixto pulsa Agregar otro medio de pago y reparte los montos (deben sumar el total). Si habra efectivo, anota con cuanto paga para calcular el vuelto.
 3. Por cada parte digital (Yape, Plin o Transferencia) es obligatorio subir la captura: Tomar foto (camara) o Galeria. La tarjeta no pide captura. Si la captura no se lee bien, el sistema pide otra: "La captura de YAPE no se lee bien. Toma otra foto, por favor."
 4. Pulsa Solicitar a Caja. Tu lo solicitas y Caja lo valida: hasta entonces el pedido sigue con el medio original, el boton Entregar pedido queda bloqueado con el aviso "Esperando que Caja valide el pago…" y solo puede haber una solicitud pendiente por pedido.
 5. El estado se ve en vivo y llega por notificacion: Caja aprobo (cobra con el medio nuevo), Caja rechazo (cobra con el medio original; veras el motivo) o Caja autorizo la entrega sin validar el pago (entregas; la captura queda pendiente de revision en Caja).
 6. El efectivo que rindes en caja sigue el medio final aprobado: si pasa de efectivo a Yape ya no rindes ese efectivo; si pasa de Yape a efectivo se suma; en pago mixto solo rindes la parte en efectivo.
+7. Si cambias a tarjeta, o a Yape, Plin o transferencia sin captura legible, Caja recibe una alerta VERIFICAR COBRO y la resuelve (Confirmar, Corregir medio o Rechazar). Mientras esta abierta solo debes entregar el efectivo seguro; si Caja rechaza, ese monto vuelve a ser efectivo que debes entregar.
+Si cambias a tarjeta, o a Yape, Plin o transferencia sin captura legible, Caja recibe una alerta VERIFICAR COBRO y la resuelve (Confirmar, Corregir medio o Rechazar). Mientras esta abierta tu efectivo a entregar es solo el efectivo seguro; si Caja rechaza, ese monto vuelve a ser efectivo que debes entregar.
 Ver tambien: [[caja]]
 
 ## Como se hace: Entregar un pedido paso a paso

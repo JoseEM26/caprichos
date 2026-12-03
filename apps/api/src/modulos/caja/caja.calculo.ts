@@ -221,11 +221,10 @@ export function efectivoDelRepartidor(p: {
   cobros: { anulado_en: Date | null; total?: unknown }[];
   /** Plan de pago (pago dividido o cambio de cobro aprobado en la puerta): cuenta solo su renglón EFECTIVO */
   planPago?: { medio: string; monto: unknown }[] | null;
-  /** Alertas «VERIFICAR COBRO»: mientras estén PENDIENTES su monto sigue siendo deuda del repartidor (no baja hasta que Caja resuelva) */
+  /** Alertas «VERIFICAR COBRO»: ya NO retienen deuda (decisión 03/12): el efectivo a entregar es solo el seguro. Se resuelven antes de cerrar. */
   verificaciones?: { estado?: string; monto: unknown }[] | null;
 }): number {
-  const retenido = (p.verificaciones ?? []).filter((v) => (v.estado ?? 'PENDIENTE') === 'PENDIENTE').reduce((a, v) => a + aCentimos(v.monto), 0);
-  return efectivoBase(p) + retenido;
+  return efectivoBase(p);
 }
 
 function efectivoBase(p: {

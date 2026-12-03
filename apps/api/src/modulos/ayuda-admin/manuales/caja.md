@@ -108,6 +108,13 @@ Antes: [[mensajes]]
 Despues: [[cocina]]
 Ver tambien: [[cierre]]
 
+## Como se hace: Resolver una alerta VERIFICAR COBRO (delivery)
+1. En Pedidos aparece la banda VERIFICAR COBRO cuando un repartidor cobro con tarjeta, o con Yape, Plin o transferencia sin captura legible. Cada fila dice quien, cuanto y desde hace cuanto.
+2. Confirmar: escribe el numero de lote u operacion del POS o de la captura. Corregir medio: elige el medio real. Rechazar: ese cobro no existio y el monto vuelve a efectivo que el repartidor debe entregar.
+3. El monto cuenta en el cierre en su medio y se muestra aparte como Por verificar. No se exige como efectivo al repartidor mientras la alerta esta abierta.
+4. No puedes cerrar la caja con alertas sin resolver ni verificar tu propio cobro. Si el pedido se anula, la alerta se cierra sola.
+5. Anular un cobro: la devolucion sale por el mismo medio con que pago el cliente; otro medio solo lo autoriza el administrador.
+
 ## Como se hace: Anular un pedido o un cobro
 1. Solo Caja o el Administrador anulan pedidos (ni cocina, ni mozo, ni supervisor). Abrir el pedido que se desea anular y pulsar el boton Anular pedido (o Anular cobro si ya fue cobrado).
 2. Seleccionar uno de los motivos rapidos (Cliente no recibio, Pedido duplicado, El cliente desistio, Error al digitar, Falta un insumo, No contesta) o escribir el motivo con al menos 5 caracteres.

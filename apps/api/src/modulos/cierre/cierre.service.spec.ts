@@ -168,6 +168,7 @@ describe('CierreService', () => {
     };
 
     prismaMock = {
+      cobroVerificacion: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]) },
       caja: {
         findFirst: jest.fn().mockResolvedValue(mockCajaAbierta),
         findUnique: jest.fn().mockResolvedValue(mockCajaAbierta),

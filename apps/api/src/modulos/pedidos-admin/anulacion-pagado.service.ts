@@ -99,6 +99,14 @@ export class AnulacionPagadoService {
         mensaje: 'El cobro de este pedido pertenece a una caja ya cerrada: pide al administrador que lo anule.',
       });
     }
+    // Decisión 03/12: se devuelve por el mismo medio con que se pagó; otro medio solo lo autoriza el administrador
+    const mediosPagados = (cobro?.pagos ?? []).map((x) => (x.medio || '').trim().toUpperCase());
+    if (mediosPagados.length > 0 && !mediosPagados.includes(medio) && !tieneRol(usuario, 'ADMIN')) {
+      throw new ConflictException({
+        codigo: 'DEVOLUCION_OTRO_MEDIO',
+        mensaje: `El cliente pagó con ${[...new Set(mediosPagados)].join(' / ')}: la devolución sale por el mismo medio. Para devolver por otro, pide al administrador.`,
+      });
+    }
     // Efectivo que sale de la caja de hoy y que el cobro anulado no cubre (el efectivo del propio cobro ya sale del arqueo al anularlo)
     const efectivoCobroC = (cobro?.pagos ?? [])
       .filter((p) => (p.medio || '').trim().toUpperCase() === 'EFECTIVO')

@@ -1,10 +1,13 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { obtenerFechaHoraLima } from '../local/local.util';
 import { PrismaService } from '../../comun/prisma/prisma.service';
 import { EventosGateway } from '../../comun/socket/eventos.gateway';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { UsuarioAutenticado } from '../acceso/acceso.tipos';
 import { aCentimos, bloquearCaja, cobroVigente, enPesos } from '../caja/caja.calculo';
 import { PlanPagoItem } from '../pedidos/pago-plan.service';
+import { PuntosService } from '../clientes/puntos.service';
+import { cerrarValidarPagoDePedido } from '../chatbot/conversacion/validar-pago-salida.util';
 import { AjustarPagoService } from './ajustar-pago.service';
 import { nombresDePartes } from './devolucion-pedido.util';
 import { ACCIONES_VERIFICACION, ResolverVerificacionDto } from './dto/resolver-verificacion.dto';
@@ -25,6 +28,7 @@ export class VerificarCobroService {
     private readonly auditoria: AuditoriaService,
     private readonly ajustar: AjustarPagoService,
     @Optional() private readonly eventosGateway?: EventosGateway,
+    @Optional() private readonly puntosService?: PuntosService,
   ) {}
 
   /** Alertas pendientes (banda de Caja y detalle del cierre). */
@@ -116,6 +120,8 @@ export class VerificarCobroService {
       });
     }
 
+    if (accion !== 'RECHAZAR') await this.asentarCobroDigital(pedidoId, partyId);
+
     await this.auditoria.registrar({
       categoria: 'CAMBIO',
       modulo: 'caja',
@@ -132,6 +138,49 @@ export class VerificarCobroService {
     this.eventosGateway?.emitirAdmin('pedido:pago', { id: pedidoId.toString(), codigo: pedido.codigo, pago_estado: pedido.pago_estado, cambio: 'cobro_verificado' });
     this.eventosGateway?.emitirAdmin('cobro-verificar:resuelto', { id: String(id), pedidoId: String(pedidoId), estado: NOMBRE_ESTADO[accion] });
     return { ok: true, id: String(id), estado: NOMBRE_ESTADO[accion], medioFinal: medioReal, resueltoPor: nombre };
+  }
+
+  /**
+   * Un delivery cuyo repartidor cobró SOLO con tarjeta/digital no trae efectivo, así que la liquidación no lo toca (SIN_EFECTIVO_PENDIENTE):
+   * al resolver la alerta, Caja asienta ese cobro digital en la caja abierta (una sola vez: solo si no hay cobro vigente).
+   * Si queda efectivo en el plan, el pedido sigue pendiente de liquidar (la liquidación lo cierra y no cuenta lo digital dos veces).
+   */
+  private async asentarCobroDigital(pedidoId: bigint, partyId: bigint) {
+    const hecho = await this.prisma.$transaction(async (tx) => {
+      const p = await tx.pedido.findUnique({
+        where: { id: pedidoId },
+        include: { planPago: true, cobros: { where: { anulado_en: null }, select: { id: true } } },
+      });
+      if (!p || p.modalidad !== 'DELIVERY' || p.estado !== 'ENTREGADO' || p.cobros.length > 0 || p.pago_estado === 'PAGADO') return false;
+      const plan = p.planPago.length > 0 ? p.planPago.map((f) => ({ medio: String(f.medio).toUpperCase(), monto: f.monto })) : [{ medio: String(p.pago_metodo ?? '').toUpperCase(), monto: p.total }];
+      const digitales = plan.filter((f) => f.medio && f.medio !== 'EFECTIVO' && f.medio !== 'MIXTO' && aCentimos(f.monto) > 0);
+      if (digitales.length === 0) return false;
+      const { fechaIso } = obtenerFechaHoraLima();
+      const caja = await tx.caja.findUnique({ where: { fecha: new Date(`${fechaIso}T00:00:00.000Z`) } });
+      const abierta = caja ? await bloquearCaja(tx, caja.id) : null;
+      if (!abierta || abierta.estado !== 'ABIERTA') return false;
+      await tx.cobro.create({
+        data: {
+          pedido_id: pedidoId,
+          caja_id: abierta.id,
+          total: enPesos(digitales.reduce((t, f) => t + aCentimos(f.monto), 0)),
+          credito_personal: false,
+          cobrado_por: partyId,
+          pagos: { create: digitales.map((f) => ({ medio: f.medio, monto: enPesos(aCentimos(f.monto)), propina: 0 })) },
+        },
+      });
+      const hayEfectivo = plan.some((f) => f.medio === 'EFECTIVO' && aCentimos(f.monto) > 0);
+      if (!hayEfectivo) await tx.pedido.update({ where: { id: pedidoId }, data: { pago_estado: 'PAGADO', liquidado_en: new Date() } });
+      return !hayEfectivo;
+    });
+    if (hecho) {
+      await cerrarValidarPagoDePedido(this.prisma, pedidoId, 'Caja verificó el cobro del repartidor', this.eventosGateway);
+      try {
+        await this.puntosService?.acumularPorPedido(pedidoId);
+      } catch {
+        // los puntos no deshacen la verificación (se reintenta en el siguiente cobro)
+      }
+    }
   }
 
   /** Plan vigente del pedido (cobro, plan o medio único) con el renglón del medio declarado pasado al medio real. */
@@ -174,7 +223,11 @@ export class VerificarCobroService {
     for (const x of cobro.pagos as any[]) {
       if (x.origen === 'CULQI') continue;
       if (x.medio === de && a !== 'EFECTIVO') await tx.cobroPago.update({ where: { id: x.id }, data: { medio: a } });
-      else if ((x.medio === de && a === 'EFECTIVO') || (x.medio === 'EFECTIVO' && ped?.liquidado_en)) await tx.cobroPago.delete({ where: { id: x.id } });
+      else if (x.medio === de && a === 'EFECTIVO') await tx.cobroPago.delete({ where: { id: x.id } });
+    }
+    // Rechazado tras liquidar: ese monto era efectivo que el repartidor nunca entregó (la liquidación no lo exigió). Vuelve a ser su deuda.
+    if (a === 'EFECTIVO' && ped?.liquidado_en) {
+      await tx.pedido.update({ where: { id: pedidoId }, data: { liquidado_en: null, pago_estado: 'PENDIENTE' } });
     }
     const quedan = await tx.cobroPago.findMany({ where: { cobro_id: cobro.id } });
     if (quedan.length === 0) await tx.cobro.update({ where: { id: cobro.id }, data: { anulado_en: new Date() } });

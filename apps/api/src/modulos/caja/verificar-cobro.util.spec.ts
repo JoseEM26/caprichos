@@ -30,13 +30,13 @@ describe('efectivoDelRepartidor con alertas pendientes', () => {
     expect(efectivoDelRepartidor(base)).toBe(0);
     expect(efectivoDelRepartidor({ ...base, verificaciones: [] })).toBe(0);
   });
-  it('con alerta PENDIENTE la deuda no baja; resuelta, deja de sumar', () => {
-    expect(efectivoDelRepartidor({ ...base, verificaciones: [{ estado: 'PENDIENTE', monto: 40 }] })).toBe(4000);
+  it('con alerta PENDIENTE ya no retiene deuda (decisión 03/12); resuelta tampoco', () => {
+    expect(efectivoDelRepartidor({ ...base, verificaciones: [{ estado: 'PENDIENTE', monto: 40 }] })).toBe(0);
     expect(efectivoDelRepartidor({ ...base, verificaciones: [{ estado: 'CONFIRMADO', monto: 40 }] })).toBe(0);
   });
-  it('mixto: efectivo del plan + parte retenida, sin contar dos veces', () => {
+  it('mixto: solo el efectivo del plan, la parte con alerta no se exige', () => {
     const p = { ...base, pago_metodo: 'MIXTO', planPago: [{ medio: 'TARJETA', monto: 30 }, { medio: 'EFECTIVO', monto: 10 }], verificaciones: [{ estado: 'PENDIENTE', monto: 30 }] };
-    expect(efectivoDelRepartidor(p)).toBe(4000);
+    expect(efectivoDelRepartidor(p)).toBe(1000);
   });
 });
 
