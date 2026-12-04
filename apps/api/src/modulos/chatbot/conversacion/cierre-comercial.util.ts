@@ -305,6 +305,69 @@ export function validarYCorregirPreciosIa(
   return { texto: textoIa, corregido: false };
 }
 
+const REGEX_MENCION_PRECIO = /[sS]\/\.?\s*(\d+(?:[.,]\d{1,2})?)|(\d+(?:[.,]\d{1,2})?)\s*soles?\b/g;
+const PALABRAS_MONTO_NO_CARTA = /env[ií]o|delivery|m[ií]nimo|gratis/i;
+
+/**
+ * Red de seguridad sobre precios: todo monto de la respuesta de la IA debe existir en la carta
+ * (base, tamaños, extras de opciones) o en las ofertas. Lo que no existe se reemplaza por una frase segura.
+ * Los montos junto a envío, delivery, mínimo o gratis no son de la carta y no se validan.
+ */
+export function validarPreciosContraCarta(
+  textoIa: string,
+  categoriasCarta: any[] = [],
+  ofertas: any[] = [],
+  cartaUrl?: string | null,
+): { texto: string; corregido: boolean } {
+  if (!textoIa) return { texto: textoIa, corregido: false };
+
+  const validos = new Set<number>();
+  const agregar = (valor: unknown) => {
+    const monto = redondearMonto(Number(valor ?? 0));
+    if (monto > 0) validos.add(monto);
+  };
+  for (const cat of categoriasCarta || []) {
+    for (const prod of cat?.productos || []) {
+      agregar(prod.precio);
+      for (const t of prod.tamanos || []) agregar(t.precio);
+      for (const g of prod.grupos || []) {
+        for (const o of g.opciones || []) agregar(o.precioExtra);
+      }
+    }
+  }
+  for (const o of ofertas || []) {
+    for (const cp of o.combosPrecio || []) agregar(cp.precio);
+    if (o.descuentoTipo === 'MONTO' || o.descuentoTipo === 'MONTO_FIJO') agregar(o.descuentoValor);
+  }
+  if (validos.size === 0) return { texto: textoIa, corregido: false };
+
+  const frase = cartaUrl
+    ? `el precio exacto lo ves en nuestra carta virtual ${cartaUrl}`
+    : 'el precio exacto lo ves en nuestra carta virtual';
+
+  const regex = new RegExp(REGEX_MENCION_PRECIO.source, 'g');
+  const menciones: RegExpExecArray[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(textoIa)) !== null) menciones.push(m);
+
+  let salida = '';
+  let desde = 0;
+  let corregido = false;
+  menciones.forEach((mencion, i) => {
+    const inicio = mencion.index;
+    const fin = inicio + mencion[0].length;
+    const monto = redondearMonto(parseFloat(String(mencion[1] ?? mencion[2]).replace(',', '.')));
+    const previa = textoIa.slice(Math.max(desde, inicio - 30), inicio);
+    const posterior = textoIa.slice(fin, Math.min(menciones[i + 1]?.index ?? textoIa.length, fin + 12));
+    if (validos.has(monto) || PALABRAS_MONTO_NO_CARTA.test(previa + posterior)) return;
+    salida += textoIa.slice(desde, inicio) + frase;
+    desde = fin;
+    corregido = true;
+  });
+
+  return corregido ? { texto: salida + textoIa.slice(desde), corregido } : { texto: textoIa, corregido };
+}
+
 /**
  * Genera el cierre comercial con botones y frase rotativa para WhatsApp.
  */

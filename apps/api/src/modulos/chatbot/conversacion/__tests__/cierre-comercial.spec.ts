@@ -16,6 +16,7 @@ import {
   InfoProductoCierre,
 } from '../cierre-comercial.util';
 import { redondearMonto } from '@caprichos/compartido';
+import { validarPreciosContraCarta } from '../cierre-comercial.util';
 import { ContextoConversacion } from '../tipos-conversacion';
 
 describe('Cierre Comercial Determinista y Promociones (cta-bot)', () => {
@@ -535,5 +536,66 @@ describe('Cierre Comercial Determinista y Promociones (cta-bot)', () => {
         titulo: 'Volver al menú',
       });
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 12. Red de precios contra la carta (multi-producto, sin producto y formatos)
+// ---------------------------------------------------------------------------
+describe('12. validarPreciosContraCarta', () => {
+  const carta = [
+    {
+      nombre: 'Bebidas',
+      productos: [
+        {
+          nombre: 'Frappé Oreo',
+          precio: 14.5,
+          tamanos: [{ nombre: 'Grande', precio: 16.5 }],
+          grupos: [{ nombre: 'Extras', opciones: [{ nombre: 'Crema', precioExtra: 2 }] }],
+        },
+        { nombre: 'Chicha Morada', precio: 8 },
+      ],
+    },
+  ];
+  const ofertas = [{ tipo: 'COMBO', combosPrecio: [{ tamanoNombre: 'Familiar', precio: 45 }] }];
+  const frase = 'el precio exacto lo ves en nuestra carta virtual';
+
+  it('corrige un precio inventado en una respuesta con varios productos', () => {
+    const res = validarPreciosContraCarta('El Frappé cuesta S/ 14.50 y la Chicha S/ 9.00.', carta, ofertas);
+
+    expect(res.corregido).toBe(true);
+    expect(res.texto).not.toContain('S/ 9.00');
+    expect(res.texto).toContain('S/ 14.50');
+    expect(res.texto).toContain(frase);
+  });
+
+  it('no toca un precio válido de tamaño ni de opción extra', () => {
+    const texto = 'El Frappé en Grande sale S/ 16.50 y la crema extra S/ 2.';
+    const res = validarPreciosContraCarta(texto, carta, ofertas);
+
+    expect(res.corregido).toBe(false);
+    expect(res.texto).toBe(texto);
+  });
+
+  it('valida el formato «18 soles» igual que «S/ 18»', () => {
+    expect(validarPreciosContraCarta('La chicha vale 18 soles.', carta, ofertas).corregido).toBe(true);
+    const ok = validarPreciosContraCarta('La chicha vale 8 soles.', carta, ofertas);
+    expect(ok.corregido).toBe(false);
+    expect(ok.texto).toBe('La chicha vale 8 soles.');
+  });
+
+  it('acepta el precio de un combo de oferta y rechaza un total calculado', () => {
+    expect(validarPreciosContraCarta('El combo familiar es S/ 45.', carta, ofertas).corregido).toBe(false);
+    expect(validarPreciosContraCarta('El combo familiar sale a S/ 40.', carta, ofertas).corregido).toBe(true);
+  });
+
+  it('no marca montos de envío, mínimo ni gratis', () => {
+    const texto = 'El envío cuesta S/ 5 y el pedido mínimo es S/ 20.';
+    expect(validarPreciosContraCarta(texto, carta, ofertas)).toEqual({ texto, corregido: false });
+  });
+
+  it('incluye la carta web en la frase de reemplazo cuando se conoce', () => {
+    const res = validarPreciosContraCarta('Cuesta S/ 99.', carta, ofertas, 'https://caprichos.pe/carta');
+    expect(res.texto).toContain(`${frase} https://caprichos.pe/carta`);
   });
 });

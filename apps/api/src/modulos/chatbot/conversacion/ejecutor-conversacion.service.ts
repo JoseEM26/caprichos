@@ -38,6 +38,7 @@ import {
   generarCierreComercial,
   adjuntarCierreComercial,
   validarYCorregirPreciosIa,
+  validarPreciosContraCarta,
   limpiarFrasesPasivasIa,
 } from './cierre-comercial.util';
 import { obtenerFechaLimaActual, resolverFechaEntradaReserva } from './flujos/reserva/flujo-reserva';
@@ -2663,7 +2664,12 @@ export class EjecutorConversacionService {
                   productoConcreto,
                   contexto.cartaUrlPublica,
                 );
-                textoRespuesta = validacion.texto;
+                textoRespuesta = validarPreciosContraCarta(
+                  validacion.texto,
+                  contexto.categoriasCarta || [],
+                  contexto.ofertas || [],
+                  contexto.cartaUrlPublica,
+                ).texto;
 
                 const oferta = buscarOfertaParaProducto(
                   productoConcreto,
@@ -2694,10 +2700,20 @@ export class EjecutorConversacionService {
                   funcionesActivas: contexto.funcionesActivas,
                   indiceVariante: Number(conversacion.id || 0),
                 });
-                textoRespuesta = limpiarFrasesPasivasIa(textoRespuesta);
+                textoRespuesta = validarPreciosContraCarta(
+                  limpiarFrasesPasivasIa(textoRespuesta),
+                  contexto.categoriasCarta || [],
+                  contexto.ofertas || [],
+                  contexto.cartaUrlPublica,
+                ).texto;
                 botonesEnvio = cierre.botones;
               } else {
-                textoRespuesta = limpiarFrasesPasivasIa(textoRespuesta);
+                textoRespuesta = validarPreciosContraCarta(
+                  limpiarFrasesPasivasIa(textoRespuesta),
+                  contexto.categoriasCarta || [],
+                  contexto.ofertas || [],
+                  contexto.cartaUrlPublica,
+                ).texto;
                 if (resIa.quierePedir) {
                   botonesEnvio = BOTONES_IA_CON_PEDIDO;
                 }

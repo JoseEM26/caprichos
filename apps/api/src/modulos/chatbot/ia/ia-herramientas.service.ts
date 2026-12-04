@@ -18,6 +18,9 @@ import { leerConfigEta } from '../../repartos/eta-entrega';
 import { obtenerFechaHoraLima } from '../../local/local.util';
 import { leerConfigProgramados } from '../../pedidos/programado.util';
 
+/** Tope de productos que devuelve buscarEnCarta (más no cabe en el contexto de la IA). */
+const LIMITE_PRODUCTOS_CARTA = 15;
+
 /** Reglas reales de pago y entrega (las que aplica el sistema): la IA no puede afirmar otras. */
 export const POLITICAS_DE_PAGO = {
   delivery: 'En delivery se puede pagar en efectivo al recibir (el cliente indica con cuánto paga para el vuelto) o con tarjeta en el POS del repartidor. También puede pagar por adelantado con Yape, Plin o transferencia.',
@@ -35,6 +38,27 @@ const MEDIOS_AL_RECIBIR = ['EFECTIVO', 'TARJETA'];
 function saboresAgotadosDe(p: any): { saboresAgotados?: string[] } {
   const agotados = (p.sabores || []).filter((s: any) => s.disponible === false).map((s: any) => s.nombre);
   return agotados.length ? { saboresAgotados: agotados } : {};
+}
+
+/** Precios y alcance reales de una promo, solo los que trae la oferta (nunca se calculan). */
+function datosPreciosPromo(o: any): Record<string, unknown> {
+  const datos: Record<string, unknown> = {};
+  const alcance = o.productoNombre || o.categoriaNombre;
+  if (alcance) datos.alcance = alcance;
+  if (o.alcanceTamanoNombre) datos.tamanoAlcance = o.alcanceTamanoNombre;
+  if (o.tipo === 'LLEVA_PAGA') {
+    if (o.lleva != null) datos.lleva = Number(o.lleva);
+    if (o.paga != null) datos.paga = Number(o.paga);
+  }
+  if (o.tipo === 'DESCUENTO' && o.descuentoValor != null) {
+    datos.descuentoTipo = o.descuentoTipo;
+    datos.descuentoValor = Number(o.descuentoValor);
+  }
+  const combos: any[] = o.combosPrecio || [];
+  if (combos.length) {
+    datos.combosPrecio = combos.map((cp) => ({ tamano: cp.tamanoNombre, precio: Number(cp.precio) }));
+  }
+  return datos;
 }
 
 /** Stock al momento de un producto: cuántos quedan, hasta cuándo está agotado y qué sabores hay. */
@@ -367,6 +391,7 @@ export class IaHerramientasService {
     const catBuscada = normalizar(categoria || '');
 
     const productosEncontrados: any[] = [];
+    let truncado = false;
 
     for (const cat of carta) {
       const catNorm = normalizar(cat.nombre);
@@ -384,6 +409,10 @@ export class IaHerramientasService {
           : false;
 
         if (coincideNombre || coincideDesc || (!textoBuscado && catBuscada)) {
+          if (productosEncontrados.length >= LIMITE_PRODUCTOS_CARTA) {
+            truncado = true;
+            break;
+          }
           productosEncontrados.push({
             nombre: prod.nombre,
             categoria: cat.nombre,
@@ -411,17 +440,19 @@ export class IaHerramientasService {
             ),
           });
         }
-
-        if (productosEncontrados.length >= 8) break; // Máximo 8 productos para no inflar tokens
       }
 
-      if (productosEncontrados.length >= 8) break;
+      if (truncado) break;
     }
 
+    const notaBase = 'Todos los productos son de la carta real. No escribas instrucciones de compra ni cierres.';
     return {
       total: productosEncontrados.length,
       productos: productosEncontrados,
-      nota: 'Todos los productos son de la carta real. No escribas instrucciones de compra ni cierres.',
+      truncado,
+      nota: truncado
+        ? `${notaBase} Hay más productos; no inventes precios de los que no aparecen, pide al cliente precisar.`
+        : notaBase,
     };
   }
 
@@ -535,6 +566,7 @@ export class IaHerramientasService {
         tipo: o.tipo,
         beneficio: o.descripcion || `Descuento especial en ${o.nombre}`,
         disponibleHoy: true,
+        ...datosPreciosPromo(o),
       }));
     // Promos que NO valen por WhatsApp: se nombran y se manda a la carta; nunca se ofrecen ni se prometen por el chat
     const fuera = ofertasFueraDeWhatsapp((await this.ofertasService.listarOfertas(undefined, true)) ?? []);
