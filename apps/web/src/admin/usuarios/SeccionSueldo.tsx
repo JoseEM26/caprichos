@@ -1,8 +1,10 @@
 import { MutableRefObject, useEffect, useState } from 'react';
 import { Boton } from '../../comun/Boton';
+import { ErrorApi } from '../../comun/api';
 import { ETIQUETA_METODO, guardarSueldo, MEDIOS_PAGO, MetodoValorHora, Modalidad, obtenerSueldo, SueldoHistorial, soles, sueldoEquivalente } from '../asistencia/planillaApi';
 
 const DIAS_DESCANSO: Array<[number, string]> = [[1, 'Lun'], [2, 'Mar'], [3, 'Mié'], [4, 'Jue'], [5, 'Vie'], [6, 'Sáb'], [0, 'Dom']];
+const fechaCorta = (iso: string) => iso.split('-').reverse().join('/');
 const ordenar = (a: number[]) => Array.from(new Set(a)).sort((x, y) => x - y);
 
 const ENTRADA = { minHeight: 44, width: '100%', boxSizing: 'border-box', borderRadius: 8, border: '1.5px solid var(--cp-line)', padding: '0 8px' } as const;
@@ -23,6 +25,8 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [vigenteDesde, setVigenteDesde] = useState('');
+  /** El servidor avisó: el período anterior sigue sin pagar y el cambio rige solo desde `desde`. */
+  const [aviso, setAviso] = useState<{ desde: string; anteriorDesde: string; anteriorHasta: string } | null>(null);
   const [historial, setHistorial] = useState<SueldoHistorial[]>([]);
   // Foto de lo guardado para saber si hay cambios sin guardar
   const [base, setBase] = useState('');
@@ -72,10 +76,11 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
     : !Number.isFinite(he) || he < 1 || he > 744 ? 'Las horas extra desde deben estar entre 1 y 744.'
       : Math.round(he * 10) / 10 !== he ? 'Las horas extra desde admiten un solo decimal (por ejemplo 240 o 48,5).' : null;
 
-  const guardar = async (): Promise<boolean> => {
+  const guardar = async (confirmado: { vigenteDesde?: string; soloDesdeHoy?: boolean } = {}): Promise<boolean> => {
     if (errorExtra) { setMsg({ ok: false, texto: errorExtra }); return false; }
     setGuardando(true);
     setMsg(null);
+    setAviso(null);
     try {
       await guardarSueldo(Number(partyId), modalidad, n, {
         metodo,
@@ -86,7 +91,8 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
         descansosPagados: sinUmbral ? [] : ordenar(descansos),
         pagoCelular: pagoCelular.trim(),
         pagoMedio,
-        ...(vigenteDesde ? { vigenteDesde } : {}),
+        ...(confirmado.vigenteDesde || vigenteDesde ? { vigenteDesde: confirmado.vigenteDesde ?? vigenteDesde } : {}),
+        ...(confirmado.soloDesdeHoy ? { soloDesdeHoy: true } : {}),
       });
       setVigenteDesde('');
       setBase(JSON.stringify([modalidad, monto, metodo, diasMes, horasDia, tarifa, horasExtra, ordenar(descansos), pagoCelular, pagoMedio, '']));
@@ -94,6 +100,13 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
       setMsg({ ok: true, texto: 'Sueldo guardado.' });
       return true;
     } catch (e) {
+      if (e instanceof ErrorApi && e.codigo === 'PERIODO_ANTERIOR_ABIERTO') {
+        const d = (e.detalles ?? {}) as { desde?: string; anteriorDesde?: string; anteriorHasta?: string };
+        if (d.desde && d.anteriorDesde && d.anteriorHasta) {
+          setAviso({ desde: d.desde, anteriorDesde: d.anteriorDesde, anteriorHasta: d.anteriorHasta });
+          return false;
+        }
+      }
       setMsg({ ok: false, texto: (e as any)?.message || 'No se pudo guardar el sueldo.' });
       return false;
     } finally {
@@ -108,6 +121,17 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
       return guardar();
     };
   }
+
+  const avisoPeriodoAnterior = aviso && (
+    <div role="alert" style={{ border: '1.5px solid var(--cp-orange)', borderRadius: 10, padding: 10, display: 'grid', gap: 8, fontSize: 13 }}>
+      <strong>Este cambio rige desde el {fechaCorta(aviso.desde)}.</strong>
+      <span>El período anterior ({fechaCorta(aviso.anteriorDesde)} al {fechaCorta(aviso.anteriorHasta)}) todavía no está pagado y seguiría con la regla anterior. ¿Lo aplicas también a ese período?</span>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        <Boton onClick={() => { void guardar({ vigenteDesde: aviso.anteriorDesde }); }}>Sí, aplicar también al período anterior</Boton>
+        <Boton variante="secundario" onClick={() => { void guardar({ soloDesdeHoy: true }); }}>No, solo desde el {fechaCorta(aviso.desde)}</Boton>
+      </div>
+    </div>
+  );
 
   return (
     <fieldset style={{ border: '1px solid var(--cp-line)', borderRadius: 12, padding: 12, display: 'grid', gap: 10, margin: 0 }}>
@@ -227,6 +251,7 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
         </Boton>
         {sucio && <small style={{ marginLeft: 8, color: 'var(--cp-rust)', fontWeight: 700 }}>Cambios sin guardar</small>}
       </div>
+      {avisoPeriodoAnterior}
       {msg && <div role={msg.ok ? 'status' : 'alert'} style={{ fontWeight: 700, fontSize: 13, color: msg.ok ? 'var(--cp-green)' : 'var(--cp-rust)' }}>{msg.texto}</div>}
     </fieldset>
   );

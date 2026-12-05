@@ -181,7 +181,7 @@ export class PlanillaService {
 
   async guardarSueldo(
     partyId: number,
-    dto: { modalidad: Modalidad; monto: number; vigenteDesde?: string; metodo?: MetodoValorHora; diasMes?: number | null; horasDia?: number | null; tarifaHora?: number | null; horasExtraDesde?: number | null; descansosPagados?: number[]; pagoCelular?: string | null; pagoMedio?: string | null },
+    dto: { modalidad: Modalidad; monto: number; vigenteDesde?: string; metodo?: MetodoValorHora; diasMes?: number | null; horasDia?: number | null; tarifaHora?: number | null; horasExtraDesde?: number | null; descansosPagados?: number[]; pagoCelular?: string | null; pagoMedio?: string | null; soloDesdeHoy?: boolean },
     usuario: UsuarioAutenticado,
     ip?: string,
     ahora = new Date(),
@@ -218,9 +218,10 @@ export class PlanillaService {
     // Sin fecha: rige desde el inicio del período abierto (no desde hoy: si no, la semana en curso mezclaba la tarifa vieja
     // en los días anteriores y parecía que el cambio no se guardaba). Nunca antes del día siguiente al último período pagado.
     let desde = dto.vigenteDesde ? fechaValida(dto.vigenteDesde) : DESDE_SIEMPRE;
+    let trasPagado = '';
     if (!dto.vigenteDesde && antes) {
       const ultimoPagado = await this.prisma.planillaPeriodo.findFirst({ where: { party_id: id, estado: 'PAGADO' }, orderBy: { hasta: 'desc' } });
-      const trasPagado = ultimoPagado ? sumarDias(isoDe(ultimoPagado.hasta), 1) : '';
+      trasPagado = ultimoPagado ? sumarDias(isoDe(ultimoPagado.hasta), 1) : '';
       const inicio = periodoDe(dto.modalidad, hoy).desde;
       desde = trasPagado > inicio ? trasPagado : inicio;
       if (desde > hoy) desde = hoy;
@@ -242,6 +243,15 @@ export class PlanillaService {
         throw new ConflictException({ codigo: 'PERIODO_PAGADO', mensaje: 'Hay un período pagado desde esa fecha. Elige una fecha posterior al último período pagado o reábrelo (con motivo).' });
       }
       const filas = await this.prisma.sueldoVigencia.findMany({ where: { party_id: id }, orderBy: { vigente_desde: 'asc' } });
+      // Sin fecha, el cambio rige desde el período de hoy. Si el período anterior sigue sin pagar, no se decide en silencio:
+      // se avisa y la pantalla pregunta (aplicar también desde ese período, o solo desde hoy con `soloDesdeHoy`).
+      if (!dto.vigenteDesde && !dto.soloDesdeHoy && antes) {
+        const previo = periodoDe(dto.modalidad, sumarDias(periodoDe(dto.modalidad, hoy).desde, -1));
+        const teniaSueldo = filas.length === 0 || filas.some((f) => isoDe(f.vigente_desde) <= previo.hasta);
+        if (teniaSueldo && previo.hasta >= trasPagado && previo.hasta < desde) {
+          throw new ConflictException({ codigo: 'PERIODO_ANTERIOR_ABIERTO', mensaje: 'El período anterior todavía no está pagado y seguiría con la regla anterior.', desde, anteriorDesde: previo.desde, anteriorHasta: previo.hasta });
+        }
+      }
       // Persona con sueldo anterior al historial: primero se guarda lo que tenía «desde siempre» (para no perderlo)
       if (antes && filas.length === 0) {
         await this.prisma.sueldoVigencia.create({ data: { party_id: id, vigente_desde: fechaDb(DESDE_SIEMPRE), modalidad: antes.modalidad, monto_semanal: antes.monto_semanal, monto_mensual: antes.monto_mensual,

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { SeccionSueldo } from '../SeccionSueldo';
+import { ErrorApi } from '../../../comun/api';
 
 const m = vi.hoisted(() => ({ obtener: vi.fn(), guardar: vi.fn() }));
 vi.mock('../../asistencia/planillaApi', async (orig) => ({ ...(await orig<any>()), obtenerSueldo: m.obtener, guardarSueldo: m.guardar }));
@@ -170,5 +171,27 @@ describe('SeccionSueldo: días de descanso pagados', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Guardar sueldo' }));
     await waitFor(() => expect(m.guardar).toHaveBeenCalled());
     expect(m.guardar.mock.calls[0][3].descansosPagados).toEqual([]);
+  });
+
+  it('si el período anterior sigue sin pagar, pregunta y reenvía con la fecha de ese período o con soloDesdeHoy', async () => {
+    const aviso = new ErrorApi('PERIODO_ANTERIOR_ABIERTO', 'abierto', 409, { desde: '2026-12-01', anteriorDesde: '2026-11-01', anteriorHasta: '2026-11-30' });
+    m.obtener.mockResolvedValue({ sueldo: null });
+    m.guardar.mockRejectedValueOnce(aviso).mockResolvedValue({});
+    render(<SeccionSueldo partyId="7" />);
+    fireEvent.change(await screen.findByLabelText(/Monto/), { target: { value: '100' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar sueldo' }));
+    expect(await screen.findByText(/Este cambio rige desde el 01\/12\/2026/)).toBeInTheDocument();
+    expect(screen.getByText(/01\/11\/2026 al 30\/11\/2026/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Sí, aplicar también al período anterior/ }));
+    await waitFor(() => expect(m.guardar).toHaveBeenCalledTimes(2));
+    expect(m.guardar.mock.calls[1][3].vigenteDesde).toBe('2026-11-01');
+    expect(screen.queryByText(/Este cambio rige desde/)).toBeNull();
+
+    m.guardar.mockReset().mockRejectedValueOnce(aviso).mockResolvedValue({});
+    fireEvent.change(screen.getByLabelText(/Monto/), { target: { value: '200' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar sueldo' }));
+    fireEvent.click(await screen.findByRole('button', { name: /No, solo desde el 01\/12\/2026/ }));
+    await waitFor(() => expect(m.guardar).toHaveBeenCalledTimes(2));
+    expect(m.guardar.mock.calls[1][3].soloDesdeHoy).toBe(true);
   });
 });

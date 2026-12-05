@@ -23,6 +23,8 @@ export class SueldoDto {
   /** Dato personal de pago: solo ADMIN. */
   @IsOptional() @IsString() @MaxLength(20) pagoCelular?: string | null;
   @IsOptional() @IsIn(['YAPE', 'PLIN', 'TRANSFERENCIA', 'EFECTIVO', '']) pagoMedio?: string | null;
+  /** Confirma que el cambio rige solo desde el período de hoy (el período anterior sin pagar sigue con la regla anterior). */
+  @IsOptional() @IsBoolean() soloDesdeHoy?: boolean;
 }
 
 export class PlanillaFechaDto {

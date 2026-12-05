@@ -685,12 +685,29 @@ describe('neto con todos los descuentos, sin doble descuento', () => {
   it('sin fecha, el sueldo nuevo rige desde el inicio del período abierto (no desde hoy) y nunca antes de lo pagado', async () => {
     // AHORA = sábado 05/12: la semana va del lunes 30/11 al domingo 06/12
     const m = montar({ sueldo: { metodo_valor_hora: 'DIAS_HORAS' } });
-    await m.svc.guardarSueldo(7, { modalidad: 'SEMANAL', monto: 400 }, ADMIN, undefined, AHORA);
+    await m.svc.guardarSueldo(7, { modalidad: 'SEMANAL', monto: 400, soloDesdeHoy: true }, ADMIN, undefined, AHORA);
     expect(m.vigencias.map((v) => v.vigente_desde.toISOString().slice(0, 10))).toEqual(['1900-01-01', '2026-11-30']);
     const m2 = montar({ sueldo: { metodo_valor_hora: 'DIAS_HORAS' } });
     m2.periodos.push({ id: 98n, party_id: LUIS, estado: 'PAGADO', desde: d('2026-11-25'), hasta: d('2026-12-01') });
     await m2.svc.guardarSueldo(7, { modalidad: 'SEMANAL', monto: 400 }, ADMIN, undefined, AHORA);
     expect(m2.vigencias.map((v) => v.vigente_desde.toISOString().slice(0, 10))).toEqual(['1900-01-01', '2026-12-02']);
+  });
+
+  it('sin fecha, si el período anterior sigue sin pagar avisa (PERIODO_ANTERIOR_ABIERTO) y no guarda nada; con la fecha de ese período o soloDesdeHoy sí guarda', async () => {
+    const m = montar({ sueldo: { metodo_valor_hora: 'DIAS_HORAS' } });
+    await expect(m.svc.guardarSueldo(7, { modalidad: 'MENSUAL', monto: 1500 }, ADMIN, undefined, AHORA))
+      .rejects.toMatchObject({ response: { codigo: 'PERIODO_ANTERIOR_ABIERTO', desde: '2026-12-01', anteriorDesde: '2026-11-01', anteriorHasta: '2026-11-30' } });
+    expect(m.vigencias).toHaveLength(0);
+    await m.svc.guardarSueldo(7, { modalidad: 'MENSUAL', monto: 1500, vigenteDesde: '2026-11-01' }, ADMIN, undefined, AHORA);
+    expect(m.vigencias.map((v) => v.vigente_desde.toISOString().slice(0, 10))).toEqual(['1900-01-01', '2026-11-01']);
+    const q = montar({ sueldo: { metodo_valor_hora: 'DIAS_HORAS' } });
+    await q.svc.guardarSueldo(7, { modalidad: 'MENSUAL', monto: 1500, soloDesdeHoy: true }, ADMIN, undefined, AHORA);
+    expect(q.vigencias.map((v) => v.vigente_desde.toISOString().slice(0, 10))).toEqual(['1900-01-01', '2026-12-01']);
+    // período anterior ya pagado: no hay nada que preguntar
+    const p = montar({ sueldo: { metodo_valor_hora: 'DIAS_HORAS' } });
+    p.periodos.push({ id: 97n, party_id: LUIS, estado: 'PAGADO', desde: d('2026-11-01'), hasta: d('2026-11-30') });
+    await p.svc.guardarSueldo(7, { modalidad: 'MENSUAL', monto: 1500 }, ADMIN, undefined, AHORA);
+    expect(p.vigencias.map((v) => v.vigente_desde.toISOString().slice(0, 10))).toEqual(['1900-01-01', '2026-12-01']);
   });
 
   it('horas extra desde X (modo planilla): el exceso sobre el umbral lleva el recargo y el resultado lo expone; sin umbral queda igual', async () => {

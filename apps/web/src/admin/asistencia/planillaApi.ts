@@ -279,6 +279,8 @@ export interface DatosSueldoExtra {
   descansosPagados?: number[];
   pagoCelular?: string | null;
   pagoMedio?: string | null;
+  /** Confirma que el cambio rige solo desde el período de hoy (el anterior sin pagar sigue con la regla anterior). */
+  soloDesdeHoy?: boolean;
 }
 export const guardarSueldo = (partyId: number, modalidad: Modalidad, monto: number, extra: DatosSueldoExtra = {}) =>
   api.put(`/admin/planilla/sueldo/${partyId}`, { modalidad, monto, ...extra });
