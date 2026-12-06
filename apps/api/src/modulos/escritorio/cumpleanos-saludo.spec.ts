@@ -47,7 +47,7 @@ describe('Saludo de cumpleaños', () => {
     const r = await servicio.saludar('20', true, usuario, undefined, ahora);
     expect(r).toEqual({ canal: 'SISTEMA', enviado: true });
     expect(mensajes.enviar).toHaveBeenCalledWith('77', expect.stringContaining('Rosa'), usuario, undefined);
-    expect(mensajes.enviar.mock.calls[0][1]).toContain('cortesía');
+    expect(mensajes.enviar.mock.calls[0][1]).toContain('frappe');
     const audit = JSON.stringify(auditoria.registrar.mock.calls[0][0], (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
     expect(audit).toContain('SALUDO_CUMPLEANOS');
     expect(audit).not.toContain('987654321');
@@ -81,7 +81,7 @@ describe('Saludo de cumpleaños', () => {
     const r: any = await servicio.saludar('20', true, usuario, undefined, ahora);
     const texto = decodeURIComponent(r.url);
     expect(texto).toContain('Se acerca tu cumpleaños (mañana)');
-    expect(texto).toContain('válida solo ese día');
+    expect(texto).toContain('válido solo ese día');
     const { servicio: s2 } = montar({ cumple: { dia: 12, mes: 12 }, telefono: '987654321' });
     expect(decodeURIComponent(((await s2.saludar('20', false, usuario, undefined, ahora)) as any).url)).toContain('el sáb 12 dic');
   });
@@ -103,7 +103,7 @@ describe('Saludo de cumpleaños', () => {
     const { servicio } = montar({ telefono: '987654321', parametros: { cumple_saludo_texto: 'Hola {nombre}, feliz día' } });
     const r: any = await servicio.saludar('20', false, usuario, undefined, ahora);
     expect(decodeURIComponent(r.url)).toContain('Hola Rosa, feliz día');
-    expect(SALUDO_CORTESIA_POR_DEFECTO).toContain('bebida');
+    expect(SALUDO_CORTESIA_POR_DEFECTO).toContain('frappe');
   });
 
   it('guardar textos exige {nombre} y máximo 600 caracteres', async () => {

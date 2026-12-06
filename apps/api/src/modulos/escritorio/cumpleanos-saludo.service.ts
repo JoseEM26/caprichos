@@ -24,12 +24,12 @@ export const LARGO_MAX_SALUDO = 600;
 export const SALUDO_POR_DEFECTO =
   '¡Hola {nombre}! Feliz cumpleaños de parte de todo el equipo de Caprichos. Que tengas un día muy bonito, lleno de cosas dulces. ¡Un abrazo!';
 export const SALUDO_CORTESIA_POR_DEFECTO =
-  '¡Hola {nombre}! Feliz cumpleaños de parte de todo el equipo de Caprichos. Hoy, por tu día, puedes recoger en Caprichos una cortesía: cualquier bebida de la carta, válida solo hoy, presentando tu documento. ¡Te esperamos!';
+  '¡Hola {nombre}! Feliz cumpleaños de parte de todo el equipo de Caprichos. Hoy, por tu día, te regalamos un capricho de cumpleaños ✨: un frappe de 16 oz + 1 dona o galleta de cualquier sabor, válido solo hoy, presentando tu documento. ¡Te esperamos!';
 
 export const ANTICIPADO_POR_DEFECTO =
   '¡Hola {nombre}! Se acerca tu cumpleaños ({cuando}) y desde ya todo el equipo de Caprichos te manda un abrazo y los mejores deseos. ¡Que lo disfrutes mucho!';
 export const ANTICIPADO_CORTESIA_POR_DEFECTO =
-  '¡Hola {nombre}! Se acerca tu cumpleaños ({cuando}) y desde ya todo el equipo de Caprichos te manda un abrazo. El día de tu cumpleaños te esperamos con una cortesía: cualquier bebida de la carta, válida solo ese día, presentando tu documento.';
+  '¡Hola {nombre}! Se acerca tu cumpleaños ({cuando}) y desde ya todo el equipo de Caprichos te manda un abrazo. El día de tu cumpleaños te esperamos con un capricho ✨: un frappe de 16 oz + 1 dona o galleta de cualquier sabor, válido solo ese día, presentando tu documento.';
 
 /** Texto guardado en la tabla parametro, o el de por defecto si está vacío o no es texto. */
 export function textoSaludo(valor: unknown, defecto: string): string {

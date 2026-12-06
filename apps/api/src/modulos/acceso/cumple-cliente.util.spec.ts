@@ -91,3 +91,19 @@ describe('clientesQueCumplenHoyVisibles', () => {
     expect((await clientesQueCumplenHoyVisibles(prisma, undefined, [1n])).size).toBe(0);
   });
 });
+
+describe('diasParaCumpleanos', () => {
+  const { diasParaCumpleanos } = require('../../comun/fechas-lima');
+  it('hoy 0, mañana 1, a 7 días 7; más lejos o ya pasado: null; sin dato: null', () => {
+    expect(diasParaCumpleanos(5, 12, '2026-12-05')).toBe(0);
+    expect(diasParaCumpleanos(6, 12, '2026-12-05')).toBe(1);
+    expect(diasParaCumpleanos(12, 12, '2026-12-05')).toBe(7);
+    expect(diasParaCumpleanos(13, 12, '2026-12-05')).toBeNull();
+    expect(diasParaCumpleanos(4, 12, '2026-12-05')).toBeNull();
+    expect(diasParaCumpleanos(null, 12, '2026-12-05')).toBeNull();
+  });
+  it('cruza el fin de año y el 29/02 se celebra el 28/02 en año no bisiesto', () => {
+    expect(diasParaCumpleanos(2, 1, '2026-12-30')).toBe(3);
+    expect(diasParaCumpleanos(29, 2, '2027-02-27')).toBe(1);
+  });
+});

@@ -225,6 +225,8 @@ export interface Pedido {
   total_con_extras?: number | null;
   /** El cliente del pedido cumple años hoy (solo quien da cortesías lo recibe como true) */
   clienteCumpleHoy?: boolean;
+  /** 1 a 7 días para su cumpleaños (solo quien da cortesías). */
+  clienteCumpleEnDias?: number;
   /** Cobro por mozo (envío a Caja): null si no lo envió o el pedido ya está PAGADO */
   cobroMozo?: {
     en: string;

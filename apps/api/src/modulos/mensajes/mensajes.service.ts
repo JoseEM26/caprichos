@@ -23,7 +23,10 @@ import { esErrorVentana24h, mapearErrorWhatsApp } from './utilidades/error-whats
 import { separarDetalleTecnico } from '../chatbot/utilidades/meta-errores.util';
 import { EditarNombreContactoDto } from './dto/mensajes.dto';
 import { MATRIZ } from '../acceso/permisos';
-import { esCumpleHoy, puedeVerCumpleClientes } from '../acceso/cumple-cliente.util';
+import { diasParaCumple, puedeVerCumpleClientes } from '../acceso/cumple-cliente.util';
+
+/** 1 a 7 días para el cumpleaños; undefined si es hoy, está lejos o no hay dato. */
+const enDiasFuturos = (d: number | null): number | undefined => (d && d > 0 ? d : undefined);
 import { BOTONES_PAGO_RECHAZADO, TEXTOS_PAGO } from '../chatbot/conversacion/flujos/pago/textos-pago';
 import { TEXTOS_CAMBIOS } from '../chatbot/conversacion/flujos/cambios/textos-cambios';
 import { NumerosWhatsappService } from '../chatbot/servicios/numeros-whatsapp.service';
@@ -485,7 +488,7 @@ export class MensajesService {
       this.ultimosMensajesPorChat(items.filter((f) => !f.c.mensajes).map((f) => f.c.id), 1),
       this.nombresDe(items.map((f) => f.c.atendido_por)),
       Promise.all(items.map(async (f) => [f.c.telefono, await this.numeros?.motivoOmision(f.c.telefono)] as const)).then((e) => new Map(e)),
-      items.some((f) => esCumpleHoy(f.c.party?.persona)) ? puedeVerCumpleClientes(this.prisma, usuario) : false,
+      items.some((f) => diasParaCumple(f.c.party?.persona) !== null) ? puedeVerCumpleClientes(this.prisma, usuario) : false,
     ]);
     // Quién escribió el último mensaje nuestro (nombre de pila) y cómo va su envío (✓ / ✓✓ / ✓✓ azul), solo de la página mostrada
     const ultimos = items.map((f) => (f.c.mensajes ? f.ult : completos.get(f.c.id)?.[0] ?? f.ult)).filter((m) => m?.direccion === 'SALE');
@@ -541,7 +544,8 @@ export class MensajesService {
         atiende: f.atiende,
         bloqueoSpam: f.bloqueoSpam,
         /** El cliente del chat cumple años hoy (solo para quien da cortesías; si no, false). */
-        cumpleHoy: verCumples && esCumpleHoy(c.party?.persona),
+        cumpleHoy: verCumples && diasParaCumple(c.party?.persona) === 0,
+        cumpleEnDias: verCumples ? enDiasFuturos(diasParaCumple(c.party?.persona)) : undefined,
         numeroBloqueado: motivosNumero.get(c.telefono) === 'DESTINO_BLOQUEADO',
         numeroPropio: motivosNumero.get(c.telefono) === 'DESTINO_NUMERO_PROPIO',
         pos: f.pos,
@@ -839,7 +843,11 @@ export class MensajesService {
       nombre_contacto: c.nombre_contacto,
       nombre_editado: c.nombre_editado,
       /** El cliente del chat cumple años hoy (solo para quien da cortesías; si no, false). */
-      cumpleHoy: esCumpleHoy(c.party?.persona) && (await puedeVerCumpleClientes(this.prisma, usuario)),
+      ...(await (async () => {
+        const d = diasParaCumple(c.party?.persona);
+        const ve = d !== null && (await puedeVerCumpleClientes(this.prisma, usuario));
+        return { cumpleHoy: ve && d === 0, cumpleEnDias: ve ? enDiasFuturos(d) : undefined };
+      })()),
       modalidad: pedido ? MODALIDADES[pedido.modalidad] ?? pedido.modalidad : null,
       estado,
       urgente: c.urgente,

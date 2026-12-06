@@ -174,7 +174,7 @@ function EditorMensajeSaludo() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 6 }}>
         <p style={{ margin: 0, fontSize: 12, color: '#2C4C5D' }}>Usa {'{nombre}'} para poner el nombre de pila del cliente.</p>
         {campo('Saludo normal', 'saludo', 'Sin cortesía.')}
-        {campo('Saludo con cortesía', 'saludoCortesia', 'Con la cortesía de cumpleaños (bebida de la carta, válida solo hoy).')}
+        {campo('Saludo con cortesía', 'saludoCortesia', 'Con la cortesía de cumpleaños (frappe de 16 oz + dona o galleta, válido solo hoy).')}
         <p style={{ margin: 0, fontSize: 12, color: '#2C4C5D' }}>
           Para saludar con anticipación (hasta 7 días antes) usa también {'{cuando}'}: pone «mañana» o «el mié 9 dic».
         </p>

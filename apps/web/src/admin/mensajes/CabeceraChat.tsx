@@ -51,7 +51,7 @@ export function CabeceraChat({ detalle, puedeDesbloquear, puedeBloquearNumero, o
           {etiqueta}
         </span>
         <span className="msg-chip">{textoDueno}</span>
-        <InsigniaCumpleHoy visible={detalle.cumpleHoy} id={`detalle-${detalle.id}`} />
+        <InsigniaCumpleHoy visible={detalle.cumpleHoy} enDias={detalle.cumpleEnDias} id={`detalle-${detalle.id}`} />
         <InsigniaPos pos={detalle.pos} id={`detalle-${detalle.id}`} enlace />
         {detalle.estado === 'atendido' && detalle.atendidoPor && (
           <span className="msg-chip" data-testid="atendido-por-detalle">

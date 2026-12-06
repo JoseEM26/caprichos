@@ -449,9 +449,9 @@ export function ListaChats({
                         </span>
                       ) : null}
                     </span>
-                    {(visiblesChips.length > 0 || c.pos || c.cumpleHoy) && (
+                    {(visiblesChips.length > 0 || c.pos || c.cumpleHoy || c.cumpleEnDias) && (
                       <span className="msg-chips" title={ocultas || undefined}>
-                        <InsigniaCumpleHoy visible={c.cumpleHoy} id={c.id} />
+                        <InsigniaCumpleHoy visible={c.cumpleHoy} enDias={c.cumpleEnDias} id={c.id} />
                         <InsigniaPos pos={c.pos} id={c.id} />
                         {visiblesChips.map((x) => (
                           <span key={x.id} className="msg-chip" data-testid={`${x.id}-${c.id}`} style={x.estilo} title={x.texto}>

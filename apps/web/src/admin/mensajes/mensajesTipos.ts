@@ -93,6 +93,7 @@ export interface ChatResumen {
   bloqueoSpam?: BloqueoSpam | null;
   /** El cliente del chat cumple años hoy (solo quien da cortesías lo recibe como true). */
   cumpleHoy?: boolean;
+  cumpleEnDias?: number;
   /** Lista manual de números bloqueados / número del propio negocio: no se les envía nada. */
   numeroBloqueado?: boolean;
   numeroPropio?: boolean;
@@ -177,6 +178,7 @@ export interface DetalleConversacion {
   motivoDerivacion?: string | null;
   bloqueoSpam?: BloqueoSpam | null;
   cumpleHoy?: boolean;
+  cumpleEnDias?: number;
   numeroBloqueado?: boolean;
   numeroPropio?: boolean;
   voucher?: import('../vouchers/tipos').VoucherResumenChat | null;

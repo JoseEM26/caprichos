@@ -29,6 +29,22 @@ export function esCumpleanosHoy(dia: number | null | undefined, mes: number | nu
 }
 
 /**
+ * Días que faltan para el próximo cumpleaños dia/mes (0 = hoy), solo si son `maxDias` o menos; si no, null.
+ * Mismo criterio que esCumpleanosHoy para el 29/02. `hoy` es AAAA-MM-DD (día de Lima).
+ */
+export function diasParaCumpleanos(dia: number | null | undefined, mes: number | null | undefined, hoy: string, maxDias = 7): number | null {
+  if (!dia || !mes) return null;
+  const [y, m, d] = hoy.split('-').map(Number);
+  const base = Date.UTC(y, m - 1, d);
+  const bisiesto = (a: number) => (a % 4 === 0 && a % 100 !== 0) || a % 400 === 0;
+  const ocurre = (a: number) => Date.UTC(a, mes - 1, mes === 2 && dia === 29 && !bisiesto(a) ? 28 : dia);
+  let f = ocurre(y);
+  if (f < base) f = ocurre(y + 1);
+  const dias = Math.round((f - base) / 86400000);
+  return dias <= maxDias ? dias : null;
+}
+
+/**
  * «Pedido vivo de hoy»: filtro Prisma único para los tableros de hoy (cocina, despacho, alertas, contadores).
  * Un pedido de días anteriores sin terminar NO se ve en esos tableros: queda en la lista de «sin terminar» del cierre.
  */
