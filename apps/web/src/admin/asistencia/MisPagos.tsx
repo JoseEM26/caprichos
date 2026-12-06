@@ -223,7 +223,7 @@ export function MisPagos() {
             <Fila titulo="Horas trabajadas" detalle={p.horas?.trabajadasMin != null ? `(${horasMin(p.horas.trabajadasMin)})` : undefined} monto={s(trabajado)} signo="+" />
             <Fila titulo="Horas extra aprobadas" detalle={p.horas?.extraAprobadaMin != null ? `(${horasMin(p.horas.extraAprobadaMin)})` : undefined} monto={s(p.ganado?.extras)} signo="+" />
             <DesgloseUmbral d={p.horas} />
-            <LineaDescansos dias={p.horas?.descansosPagadosDias} min={p.horas?.descansosPagadosMin} monto={p.ganado?.descansos} />
+            <LineaDescansos dias={p.horas?.descansosPagadosDias} min={p.horas?.descansosPagadosMin} fijo={p.horas?.descansosFijos} monto={p.ganado?.descansos} />
             {p.horas?.umbralExtraHoras == null && (p.horas?.extraPendienteMin ?? 0) > 0 && <p className="as-ayuda">Extras pendientes de aprobar: {horasMin(p.horas?.extraPendienteMin)} (aún no se suman).</p>}
             {(p.horas?.extraRechazadaMin ?? 0) > 0 && <p className="as-ayuda">Extras rechazadas: {horasMin(p.horas?.extraRechazadaMin)}.</p>}
             {(p.ganado?.bonos ?? 0) > 0 && (

@@ -18,6 +18,9 @@ export class SueldoDto {
   @IsOptional() @Type(() => Number) @IsNumber({ maxDecimalPlaces: 1 }) @Min(1) @Max(744) horasExtraDesde?: number | null;
   /** Modo planilla: días de la semana (0 = domingo a 6) que se pagan aunque no se trabajen; sin repetir; [] = ninguno. */
   @IsOptional() @IsArray() @ArrayMaxSize(7) @ArrayUnique() @IsInt({ each: true }) @Min(0, { each: true }) @Max(6, { each: true }) descansosPagados?: number[];
+  /** Modo planilla: descanso FIJO por período (como el Excel): N días × H horas, se paga aunque no se trabaje. Reemplaza a los días de la semana. null = quitar. */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(31) descansoFijoDias?: number | null;
+  @IsOptional() @Type(() => Number) @IsNumber({ maxDecimalPlaces: 1 }) @Min(0) @Max(24) descansoFijoHoras?: number | null;
   /** TARIFA_HORA: monto fijo por hora. */
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(10_000) tarifaHora?: number | null;
   /** Dato personal de pago: solo ADMIN. */

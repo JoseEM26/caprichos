@@ -747,6 +747,27 @@ describe('neto con todos los descuentos, sin doble descuento', () => {
     expect([vacio.resultado.pagoDescansos, vacio.resultado.ganado]).toEqual([0, 650]);
   });
 
+  it('descanso fijo (como el Excel): N días × H horas por período a valor hora, reemplaza a los días de la semana, exige umbral y suma al neto', async () => {
+    const m = montar({ sueldo: { metodo_valor_hora: 'TARIFA_HORA', tarifa_hora: 20, horas_extra_desde: 20, descansos_pagados: [0], descanso_fijo_dias: 4, descanso_fijo_horas: 8 } });
+    const r = await m.svc.detalle(7, '2026-11-15', [], AHORA);
+    // 4 × 8 h × 20 = 640 (no los 5 domingos): ganado = 600 + recargo 50 + 640
+    expect(r.resultado.descansosFijos).toEqual({ dias: 4, horas: 8 });
+    expect([r.resultado.descansosPagadosDias, r.resultado.descansosPagadosMin, r.resultado.pagoDescansos, r.resultado.ganado]).toEqual([[], 1920, 640, 1290]);
+    expect(r.movimientos.filter((x: any) => x.concepto.startsWith('Descanso pagado'))).toEqual([expect.objectContaining({ monto: 640, fecha: null })]);
+    const sinUmbral = await montar({ sueldo: { metodo_valor_hora: 'TARIFA_HORA', tarifa_hora: 20, descanso_fijo_dias: 4, descanso_fijo_horas: 8 } }).svc.detalle(7, '2026-11-15', [], AHORA);
+    expect([sinUmbral.resultado.descansosFijos, sinUmbral.resultado.pagoDescansos]).toEqual([null, 0]);
+  });
+
+  it('descanso fijo: se guarda con vigencia, se lee, y días sin horas (o al revés) se rechaza', async () => {
+    const m = montar({ sueldo: { metodo_valor_hora: 'DIAS_HORAS', horas_extra_desde: 240 } });
+    await expect(m.svc.guardarSueldo(7, { modalidad: 'MENSUAL', monto: 1000, descansoFijoDias: 4, vigenteDesde: '2026-11-10' }, ADMIN, undefined, AHORA)).rejects.toMatchObject({ response: { codigo: 'DESCANSO_FIJO_INCOMPLETO' } });
+    await m.svc.guardarSueldo(7, { modalidad: 'MENSUAL', monto: 1000, descansoFijoDias: 4, descansoFijoHoras: 8, vigenteDesde: '2026-11-10' }, ADMIN, undefined, AHORA);
+    expect(m.vigencias.map((v) => [v.descanso_fijo_dias ?? null, v.descanso_fijo_horas === undefined || v.descanso_fijo_horas === null ? null : Number(v.descanso_fijo_horas)])).toEqual([[null, null], [4, 8]]);
+    const q = montar({ sueldo: { metodo_valor_hora: 'DIAS_HORAS', horas_extra_desde: 240, descanso_fijo_dias: 4, descanso_fijo_horas: 8 } });
+    await q.svc.guardarSueldo(7, { modalidad: 'MENSUAL', monto: 1000, descansoFijoDias: null, descansoFijoHoras: null, vigenteDesde: '2026-11-20' }, ADMIN, undefined, AHORA);
+    expect(q.vigencias.map((v) => v.descanso_fijo_dias ?? null)).toEqual([4, null]);
+  });
+
   it('descansos pagados: se guarda con vigencia (cuenta como cambio de cifras), se lee y [] los borra; Mis pagos los expone', async () => {
     const m = montar({ sueldo: { metodo_valor_hora: 'DIAS_HORAS', horas_extra_desde: 240 } });
     await m.svc.guardarSueldo(7, { modalidad: 'MENSUAL', monto: 1000, descansosPagados: [6, 0], vigenteDesde: '2026-11-10' }, ADMIN, undefined, AHORA);

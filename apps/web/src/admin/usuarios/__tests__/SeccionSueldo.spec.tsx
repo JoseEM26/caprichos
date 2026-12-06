@@ -194,4 +194,21 @@ describe('SeccionSueldo: días de descanso pagados', () => {
     await waitFor(() => expect(m.guardar).toHaveBeenCalledTimes(2));
     expect(m.guardar.mock.calls[1][3].soloDesdeHoy).toBe(true);
   });
+
+  it('descanso fijo: manda días y horas al guardar (con «Horas extra desde»), y vacío manda null', async () => {
+    m.obtener.mockResolvedValue({ sueldo: null });
+    render(<SeccionSueldo partyId="7" />);
+    fireEvent.change(await screen.findByLabelText(/Monto/), { target: { value: '2000' } });
+    fireEvent.change(screen.getByLabelText('Horas extra desde (por período)'), { target: { value: '240' } });
+    fireEvent.change(screen.getByLabelText('Descanso fijo: días por período'), { target: { value: '4' } });
+    fireEvent.change(screen.getByLabelText('Horas por día de descanso'), { target: { value: '8' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar sueldo' }));
+    await waitFor(() => expect(m.guardar).toHaveBeenCalled());
+    expect([m.guardar.mock.calls[0][3].descansoFijoDias, m.guardar.mock.calls[0][3].descansoFijoHoras]).toEqual([4, 8]);
+    fireEvent.change(screen.getByLabelText('Descanso fijo: días por período'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Horas por día de descanso'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar sueldo' }));
+    await waitFor(() => expect(m.guardar).toHaveBeenCalledTimes(2));
+    expect([m.guardar.mock.calls[1][3].descansoFijoDias, m.guardar.mock.calls[1][3].descansoFijoHoras]).toEqual([null, null]);
+  });
 });

@@ -19,6 +19,9 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
   const [tarifa, setTarifa] = useState('');
   const [horasExtra, setHorasExtra] = useState('');
   const [descansos, setDescansos] = useState<number[]>([]);
+  // Descanso fijo por período (como el Excel): N días × H horas; vacío = se usan los días de la semana
+  const [fijoDias, setFijoDias] = useState('');
+  const [fijoHoras, setFijoHoras] = useState('');
   const [pagoCelular, setPagoCelular] = useState('');
   const [pagoMedio, setPagoMedio] = useState('');
   const [celularGuardado, setCelularGuardado] = useState('');
@@ -45,12 +48,14 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
         setTarifa(r.sueldo.tarifaHora ? String(r.sueldo.tarifaHora) : '');
         setHorasExtra(r.sueldo.horasExtraDesde ? String(r.sueldo.horasExtraDesde) : '');
         setDescansos(ordenar(r.sueldo.descansosPagados ?? []));
+        setFijoDias(r.sueldo.descansoFijoDias ? String(r.sueldo.descansoFijoDias) : '');
+        setFijoHoras(r.sueldo.descansoFijoHoras ? String(r.sueldo.descansoFijoHoras) : '');
         setPagoCelular(r.pago?.celular ?? '');
         setPagoMedio(r.pago?.medio ?? '');
         setModalidad(r.sueldo.modalidad);
         setMonto(String(r.sueldo.modalidad === 'SEMANAL' ? r.sueldo.semanal : r.sueldo.mensual));
         setBase(JSON.stringify([r.sueldo.modalidad, String(r.sueldo.modalidad === 'SEMANAL' ? r.sueldo.semanal : r.sueldo.mensual), r.sueldo.metodo ?? 'PROGRAMADAS',
-          r.sueldo.diasMes ? String(r.sueldo.diasMes) : '', r.sueldo.horasDia ? String(r.sueldo.horasDia) : '', r.sueldo.tarifaHora ? String(r.sueldo.tarifaHora) : '', r.sueldo.horasExtraDesde ? String(r.sueldo.horasExtraDesde) : '', ordenar(r.sueldo.descansosPagados ?? []), r.pago?.celular ?? '', r.pago?.medio ?? '', '']));
+          r.sueldo.diasMes ? String(r.sueldo.diasMes) : '', r.sueldo.horasDia ? String(r.sueldo.horasDia) : '', r.sueldo.tarifaHora ? String(r.sueldo.tarifaHora) : '', r.sueldo.horasExtraDesde ? String(r.sueldo.horasExtraDesde) : '', ordenar(r.sueldo.descansosPagados ?? []), r.sueldo.descansoFijoDias ? String(r.sueldo.descansoFijoDias) : '', r.sueldo.descansoFijoHoras ? String(r.sueldo.descansoFijoHoras) : '', r.pago?.celular ?? '', r.pago?.medio ?? '', '']));
       })
       .catch(() => undefined);
     return () => { vivo = false; };
@@ -67,7 +72,7 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
   // Referencia: lo mismo que calcula el servidor (mensual ÷ días ÷ horas)
   const vhRef = metodo === 'DIAS_HORAS' && eq ? eq.mensual / (Number(diasMes) > 0 ? Number(diasMes) : 24) / (Number(horasDia) > 0 ? Number(horasDia) : 9) : null;
 
-  const actual = JSON.stringify([modalidad, monto, metodo, diasMes, horasDia, tarifa, horasExtra, ordenar(descansos), pagoCelular, pagoMedio, vigenteDesde]);
+  const actual = JSON.stringify([modalidad, monto, metodo, diasMes, horasDia, tarifa, horasExtra, ordenar(descansos), fijoDias, fijoHoras, pagoCelular, pagoMedio, vigenteDesde]);
   const sucio = actual !== base;
 
   const sinUmbral = horasExtra.trim() === '';
@@ -89,13 +94,15 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
         tarifaHora: porHora ? t : null,
         horasExtraDesde: horasExtra.trim() === '' ? null : he,
         descansosPagados: sinUmbral ? [] : ordenar(descansos),
+        descansoFijoDias: sinUmbral || !fijoDias ? null : Number(fijoDias),
+        descansoFijoHoras: sinUmbral || !fijoHoras ? null : Number(fijoHoras),
         pagoCelular: pagoCelular.trim(),
         pagoMedio,
         ...(confirmado.vigenteDesde || vigenteDesde ? { vigenteDesde: confirmado.vigenteDesde ?? vigenteDesde } : {}),
         ...(confirmado.soloDesdeHoy ? { soloDesdeHoy: true } : {}),
       });
       setVigenteDesde('');
-      setBase(JSON.stringify([modalidad, monto, metodo, diasMes, horasDia, tarifa, horasExtra, ordenar(descansos), pagoCelular, pagoMedio, '']));
+      setBase(JSON.stringify([modalidad, monto, metodo, diasMes, horasDia, tarifa, horasExtra, ordenar(descansos), fijoDias, fijoHoras, pagoCelular, pagoMedio, '']));
       obtenerSueldo(Number(partyId)).then((r) => setHistorial(r.historial ?? [])).catch(() => undefined);
       setMsg({ ok: true, texto: 'Sueldo guardado.' });
       return true;
@@ -173,6 +180,15 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
           ))}
         </div>
         <small style={{ fontWeight: 400, color: 'var(--cp-soft)' }}>{sinUmbral ? 'Primero indica «Horas extra desde».' : 'Solo para personal en planilla (con «Horas extra desde»). Esos días se pagan aunque no se trabajen, con las horas de su turno.'}</small>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 8 }}>
+          <label style={{ flex: '1 1 140px', fontSize: 12, fontWeight: 700 }}>Descanso fijo: días por período
+            <input type="number" inputMode="numeric" min="0" max="31" step="1" value={fijoDias} aria-label="Descanso fijo: días por período" onChange={(e) => setFijoDias(e.target.value)} style={ENTRADA} />
+          </label>
+          <label style={{ flex: '1 1 140px', fontSize: 12, fontWeight: 700 }}>Horas por día de descanso
+            <input type="number" inputMode="decimal" min="0" max="24" step="0.5" value={fijoHoras} aria-label="Horas por día de descanso" onChange={(e) => setFijoHoras(e.target.value)} style={ENTRADA} />
+          </label>
+        </div>
+        <small style={{ fontWeight: 400, color: 'var(--cp-soft)' }}>Como el Excel: por ejemplo 4 días de 8 h al mes, sin importar cuántos domingos tenga. Si lo llenas, se usa este y no los días marcados arriba. Vacío = no se usa.</small>
       </fieldset>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
         <label style={{ flex: '1 1 140px', fontSize: 12, fontWeight: 700 }}>

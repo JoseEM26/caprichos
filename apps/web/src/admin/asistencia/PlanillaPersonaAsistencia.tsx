@@ -110,7 +110,7 @@ export function PestanaAsistencia({ c, diaInicial }: { c: CtlPlanilla; diaInicia
         <Fila t="Faltas del período" v={String(faltas)} />
       </ul>
 
-      <LineaDescansos dias={r.descansosPagadosDias} min={r.descansosPagadosMin} monto={r.pagoDescansos} />
+      <LineaDescansos dias={r.descansosPagadosDias} min={r.descansosPagadosMin} fijo={r.descansosFijos} monto={r.pagoDescansos} />
       {r.umbralExtraHoras != null ? <DesgloseUmbral d={r} /> : <ResumenExtraSemanas dias={dias} />}
 
       <Plegable titulo="Penalidad por tardanza" resumen={c.penal > 0 ? `− ${soles(c.penal)}` : 'Sin penalidad'} abierta={c.penal > 0}>

@@ -14,7 +14,15 @@ export function fechasCortas(dias: string[]): string {
 }
 
 /** «Descansos pagados: 5 días (35.00 h) → S/ 291.55»; sin descansos no pinta nada. */
-export function LineaDescansos({ dias, min, monto }: { dias?: string[]; min?: number; monto?: number }) {
+export function LineaDescansos({ dias, min, monto, fijo }: { dias?: string[]; min?: number; monto?: number; fijo?: { dias: number; horas: number } | null }) {
+  if (fijo) {
+    return (
+      <div data-testid="linea-descansos">
+        <p style={{ margin: '4px 0' }}>Descansos pagados: {fijo.dias} {fijo.dias === 1 ? 'día' : 'días'} de {fijo.horas} h ({((min ?? 0) / 60).toFixed(2)} h) → {soles(monto ?? 0)}</p>
+        <p className="as-ayuda">Descanso fijo del período. Se paga aunque no se haya trabajado.</p>
+      </div>
+    );
+  }
   if (!dias || dias.length === 0) return null;
   return (
     <div data-testid="linea-descansos">

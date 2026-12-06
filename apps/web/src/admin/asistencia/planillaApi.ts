@@ -21,6 +21,9 @@ export interface SueldoPersona {
   horasExtraDesde?: number | null;
   /** Días de la semana (0 = domingo) que se pagan aunque no se trabajen; solo con horasExtraDesde. */
   descansosPagados?: number[];
+  /** Descanso fijo por período (N días × H horas, como el Excel); reemplaza a los días de la semana. */
+  descansoFijoDias?: number | null;
+  descansoFijoHoras?: number | null;
 }
 
 /** Dato personal de pago (solo ADMIN). */
@@ -195,6 +198,7 @@ export interface DetallePlanilla {
     recargoExtra?: number;
     descansosPagadosDias?: string[];
     descansosPagadosMin?: number;
+    descansosFijos?: { dias: number; horas: number } | null;
     pagoDescansos?: number;
     valorHora: number;
     pagoTrabajado: number;
@@ -277,6 +281,8 @@ export interface DatosSueldoExtra {
   tarifaHora?: number | null;
   horasExtraDesde?: number | null;
   descansosPagados?: number[];
+  descansoFijoDias?: number | null;
+  descansoFijoHoras?: number | null;
   pagoCelular?: string | null;
   pagoMedio?: string | null;
   /** Confirma que el cambio rige solo desde el período de hoy (el anterior sin pagar sigue con la regla anterior). */

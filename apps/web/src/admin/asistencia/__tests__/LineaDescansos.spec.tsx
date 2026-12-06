@@ -15,6 +15,11 @@ describe('LineaDescansos', () => {
     expect(screen.getByText(/Descansos pagados: 4 días \(35\.00 h\) → S\/\s?291\.55/)).toBeInTheDocument();
     expect(screen.getByText(/8, 15, 22 y 29 nov/)).toBeInTheDocument();
   });
+  it('descanso fijo: «4 días de 8 h» y la nota de que es fijo', () => {
+    render(<LineaDescansos dias={[]} min={1920} monto={266.67} fijo={{ dias: 4, horas: 8 }} />);
+    expect(screen.getByText(/Descansos pagados: 4 días de 8 h \(32\.00 h\) → S\/\s?266\.67/)).toBeInTheDocument();
+    expect(screen.getByText(/Descanso fijo del período/)).toBeInTheDocument();
+  });
   it('sin descansos (ausente o vacío) no pinta nada', () => {
     const { container, rerender } = render(<LineaDescansos />);
     expect(container).toBeEmptyDOMElement();
