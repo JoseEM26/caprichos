@@ -82,6 +82,7 @@ export function PlanillaPersona({ partyId, fecha, seccion, onSeccion, onFecha, v
   const [borradorSucio, setBorradorSucio] = useState(false);
   const [pendienteIr, setPendienteIr] = useState<FilaPlanilla | null>(null);
   const [fallo, setFallo] = useState<string | null>(null);
+  const [sinSueldo, setSinSueldo] = useState(false);
   // checks del pago (consumos, cuotas y descuentos personalizados) viven en el servidor; aquí solo cuál se está guardando
   const [guardando, setGuardando] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -115,11 +116,12 @@ export function PlanillaPersona({ partyId, fecha, seccion, onSeccion, onFecha, v
     const vigente = nueva();
     try {
       const r = await detallePlanilla(partyId, fecha);
-      if (vigente()) { tieneD.current = true; setD(r); setFallo(null); }
+      if (vigente()) { tieneD.current = true; setD(r); setFallo(null); setSinSueldo(false); }
     } catch (e) {
       if (!vigente()) return;
       const m = mensajeDe(e, 'No pudimos cargar el detalle.');
       setFallo(m);
+      setSinSueldo((e as any)?.codigo === 'SIN_SUELDO');
       if (tieneD.current) onError(m); // sin datos todavía, el error se muestra en la propia página con «Reintentar»
     }
   }, [partyId, fecha, onError, nueva]);
@@ -205,7 +207,9 @@ export function PlanillaPersona({ partyId, fecha, seccion, onSeccion, onFecha, v
     return (
       <div className="pp-pagina">
         <Boton type="button" variante="secundario" onClick={volver}>← Volver a la planilla</Boton>
-        {fallo ? <EstadoError titulo="No pudimos abrir la planilla" mensaje={fallo} alReintentar={() => void cargar()} /> : <Cargando mensaje="Cargando planilla" />}
+        {sinSueldo
+          ? <EstadoError titulo="Esta persona no tiene sueldo configurado" mensaje="No entra en la planilla hasta que se le configure el sueldo (Usuarios › Editar › Sueldo)." />
+          : fallo ? <EstadoError titulo="No pudimos abrir la planilla" mensaje={fallo} alReintentar={() => void cargar()} /> : <Cargando mensaje="Cargando planilla" />}
       </div>
     );
   }

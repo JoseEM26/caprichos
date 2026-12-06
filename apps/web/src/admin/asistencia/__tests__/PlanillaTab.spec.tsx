@@ -638,6 +638,21 @@ describe('PlanillaTab: pasar de persona dentro del detalle', () => {
     expect(nav().getByText('2 de 3')).toBeInTheDocument();
   });
 
+  it('los vecinos saltan a las personas sin sueldo: no hay planilla que abrir', async () => {
+    listar.mockResolvedValue({ fecha: 'x', filas: [lista[0], { partyId: 99, nombre: 'Sin Sueldo', rol: 'MOZO', sueldo: null, sinSueldo: true }, lista[1], lista[2]] });
+    montar('/?persona=8&desde=2026-11-01');
+    await screen.findByTestId('pagina-planilla-persona');
+    expect(nav().getByText('1 de 3')).toBeInTheDocument();
+    expect(nav().getByRole('button', { name: 'Siguiente: Beto Sol' })).toBeEnabled();
+  });
+
+  it('abrir a alguien sin sueldo (enlace directo) explica que no tiene sueldo, sin «Reintentar»', async () => {
+    detalle.mockRejectedValue(Object.assign(new Error('Esa persona todavía no tiene sueldo configurado'), { codigo: 'SIN_SUELDO' }));
+    montar('/?persona=99&desde=2026-11-01');
+    expect(await screen.findByText('Esta persona no tiene sueldo configurado')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+  });
+
   it('en el último, el siguiente queda deshabilitado; el anterior lleva a la vecina de arriba', async () => {
     montar('/?persona=7&desde=2026-11-01');
     await screen.findByTestId('pagina-planilla-persona');

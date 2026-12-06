@@ -143,12 +143,14 @@ export function PlanillaTab({ onError, onOk }: { onError: Avisar; onOk: Avisar }
 
   if (personaParam > 0) {
     // vecinas en la lista visible (con búsqueda, filtros y orden); cambiar de persona solo toca ?persona= (replace)
-    const posicion = visibles.findIndex((f) => f.partyId === personaParam);
+    // Solo las personas con sueldo: una sin sueldo no tiene planilla que abrir (la lista las marca «Sin sueldo»)
+    const conSueldo = visibles.filter((f) => f.sueldo);
+    const posicion = conSueldo.findIndex((f) => f.partyId === personaParam);
     const vecinos = posicion < 0 ? undefined : {
       posicion: posicion + 1,
-      total: visibles.length,
-      anterior: posicion > 0 ? visibles[posicion - 1] : null,
-      siguiente: posicion < visibles.length - 1 ? visibles[posicion + 1] : null,
+      total: conSueldo.length,
+      anterior: posicion > 0 ? conSueldo[posicion - 1] : null,
+      siguiente: posicion < conSueldo.length - 1 ? conSueldo[posicion + 1] : null,
     };
     return (
       <PlanillaPersona
