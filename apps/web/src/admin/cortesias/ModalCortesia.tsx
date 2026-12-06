@@ -1,19 +1,22 @@
 import { useState } from 'react';
 import { Boton } from '../../comun/Boton';
 import { MOTIVOS_CORTESIA, errorDatosCortesia, DatosCortesia } from './cortesiasApi';
+import { NotaCumpleanosPrevio } from './NotaCumpleanosPrevio';
 import '../cierre/pendientes-cierre.css';
 
 export interface ModalCortesiaProps {
   titulo: string;
   /** Línea o producto que se regala, para que quede claro qué se marca. */
   resumen?: string;
+  /** Pedido al que pertenece la línea: con «Cumpleaños» avisa si ya recibió una cortesía este año. */
+  pedidoId?: string;
   /** Devuelve la promesa del guardado; si falla con ErrorApi se muestra su mensaje. */
   alConfirmar: (datos: DatosCortesia) => Promise<void>;
   alCerrar: () => void;
 }
 
 /** Motivo (obligatorio) y nota (obligatoria con «Otro»). Sin código de supervisor: queda auditada. */
-export function ModalCortesia({ titulo, resumen, alConfirmar, alCerrar }: ModalCortesiaProps) {
+export function ModalCortesia({ titulo, resumen, pedidoId, alConfirmar, alCerrar }: ModalCortesiaProps) {
   const [motivo, setMotivo] = useState('');
   const [nota, setNota] = useState('');
   const [enviando, setEnviando] = useState(false);
@@ -72,6 +75,7 @@ export function ModalCortesia({ titulo, resumen, alConfirmar, alCerrar }: ModalC
               </label>
             ))}
           </fieldset>
+          {motivo === 'CUMPLEANOS' && pedidoId && <NotaCumpleanosPrevio pedidoId={pedidoId} />}
 
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <span style={{ fontWeight: 800 }}>{motivo === 'OTRO' ? 'Nota (obligatoria)' : 'Nota (opcional)'}</span>

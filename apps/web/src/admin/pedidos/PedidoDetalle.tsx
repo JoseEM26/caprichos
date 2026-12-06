@@ -27,6 +27,7 @@ import { useAvisoCobroPendiente } from './avisoCobroPendiente';
 import { esDeliveryContraEntrega } from './mediosPago';
 import { estadoCreditoPersonal } from './creditoPersonal';
 import { InsigniaModalidad } from './InsigniaModalidad';
+import { InsigniaCumpleHoy } from '../../comun/InsigniaCumpleHoy';
 import { BloqueParaCuando, BloqueServicioEncargo } from './ProgramadoDetalle';
 import { InsigniaMesa } from './InsigniaMesa';
 import { esCerrado } from './estadosCaja';
@@ -387,6 +388,7 @@ export function PedidoDetalle({ pedido, alActualizar, alRepetir, alEditar, alAgr
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                 {pedido.mesa_nombre && (esMesa || /^en espera/i.test(pedido.mesa_nombre)) && <InsigniaMesa mesaNombre={pedido.mesa_nombre} grande />}
                 <h2 className="dp-nombre">{pedido.cliente_nombre?.trim() || 'Cliente'}</h2>
+                <InsigniaCumpleHoy visible={pedido.clienteCumpleHoy} id={`detalle-${pedido.id}`} />
                 <InsigniaModalidad modalidad={pedido.modalidad} mesaNombre={pedido.mesa_nombre} />
               </div>
               <div className="dp-meta">
@@ -686,6 +688,7 @@ export function PedidoDetalle({ pedido, alActualizar, alRepetir, alEditar, alAgr
 
       {lineaCortesia && (
         <ModalCortesia
+          pedidoId={String(pedido.id)}
           titulo={`Dar como cortesía: ${lineaCortesia.nombre}`}
           resumen={`Pedido ${pedido.codigo}. La línea pasa a S/ 0.00 y el total del pedido baja.`}
           alCerrar={() => setLineaCortesia(null)}

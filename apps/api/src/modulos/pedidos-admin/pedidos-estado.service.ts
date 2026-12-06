@@ -38,6 +38,7 @@ import { PrismaService } from '../../comun/prisma/prisma.service';
 import { inicioEspera } from '../../comun/inicio-espera';
 import { RedisService } from '../../comun/redis/redis.service';
 import { esSoloMozo, puedeAnularPedido, rolesDelUsuario } from '../acceso/roles-usuario';
+import { clientesQueCumplenHoyVisibles } from '../acceso/cumple-cliente.util';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { EventosGateway } from '../../comun/socket/eventos.gateway';
 import { esPedidoLocalSinCaptura, exigirComprobanteDigital, mediosQueExigenCodigo, voucherCubreMedio } from '../caja/comprobante-pago.util';
@@ -439,6 +440,8 @@ export class PedidosEstadoService {
     const cobrosMozo = await this.cobrosMozoDe(todos);
     const pagosOnline = await pagosOnlineDe(this.prisma, todos.map((p) => p.id), !usuarioActual || !esSoloMozo(usuarioActual));
     const ajustes = await ajustesPendientesUbicacion(this.prisma, todos.map((p) => p.id));
+    // Marca «Cumple hoy» de cada cliente: solo quien da cortesías, una consulta para toda la página
+    const cumplenHoy = await clientesQueCumplenHoyVisibles(this.prisma, usuarioActual, todos.map((p) => p.party_id));
     // Columnas de Caja: quién tomó el pedido (mozo/cajero) y quién lo cobró
     const nombres = await nombresDePersonas(
       this.prisma,
@@ -493,6 +496,7 @@ export class PedidosEstadoService {
         ...resumenExtras(p),
         cobro_vigente_id: cobroVigenteId,
         cobroMozo: cobrosMozo.get(String(p.id)) ?? null,
+        clienteCumpleHoy: !!p.party_id && cumplenHoy.has(String(p.party_id)),
         ajusteUbicacionPendiente: ajustes.get(String(p.id)) ?? null,
         comprobante_doc: esAdmin ? p.comprobante_doc : enmascararDni(p.comprobante_doc || ''),
         minutosEspera,
@@ -1125,6 +1129,8 @@ export class PedidosEstadoService {
     const fidelidad = await fidelidadParaTicket(this.prisma, pedido, enmascarar(pedido.cliente_telefono));
 
     const cobroMozo = (await this.cobrosMozoDe([pedido])).get(String(pedido.id)) ?? null;
+    // Marca «Cumple hoy» del cliente: solo quien da cortesías; solo un booleano
+    const clienteCumpleHoy = (await clientesQueCumplenHoyVisibles(this.prisma, usuarioActual, [pedido.party_id])).size > 0;
     const ajusteUbicacionPendiente = (await ajustesPendientesUbicacion(this.prisma, [pedido.id])).get(String(pedido.id)) ?? null;
 
     // Quién hizo qué: una sola línea de tiempo del pedido y la ficha de cada cortesía (en vez de auditoría por producto)
@@ -1181,6 +1187,7 @@ export class PedidosEstadoService {
       puntos,
       fidelidad,
       cobro_vigente_id: cobroVigenteId,
+      clienteCumpleHoy,
       cobroMozo,
       comprobante_doc: esAdmin
         ? pedido.comprobante_doc

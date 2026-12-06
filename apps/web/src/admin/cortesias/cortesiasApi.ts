@@ -64,6 +64,11 @@ export const cortesiasApi = {
     return api.post('/admin/cortesias', datos);
   },
 
+  /** ¿El cliente del pedido ya recibió una cortesía de cumpleaños este año? Solo informa, no bloquea. */
+  cumpleanosPrevia(pedidoId: string) {
+    return api.get<{ yaRecibio: boolean; fecha: string | null }>(`/admin/cortesias/cumpleanos-previa?pedidoId=${encodeURIComponent(pedidoId)}`);
+  },
+
   /** Anula una cortesía por separado: devuelve el stock. Motivo obligatorio. */
   anular(id: string, motivo: string) {
     return api.post(`/admin/cortesias/${id}/anular`, { motivo });

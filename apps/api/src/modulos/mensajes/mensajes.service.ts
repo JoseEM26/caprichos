@@ -23,6 +23,7 @@ import { esErrorVentana24h, mapearErrorWhatsApp } from './utilidades/error-whats
 import { separarDetalleTecnico } from '../chatbot/utilidades/meta-errores.util';
 import { EditarNombreContactoDto } from './dto/mensajes.dto';
 import { MATRIZ } from '../acceso/permisos';
+import { esCumpleHoy, puedeVerCumpleClientes } from '../acceso/cumple-cliente.util';
 import { BOTONES_PAGO_RECHAZADO, TEXTOS_PAGO } from '../chatbot/conversacion/flujos/pago/textos-pago';
 import { TEXTOS_CAMBIOS } from '../chatbot/conversacion/flujos/cambios/textos-cambios';
 import { NumerosWhatsappService } from '../chatbot/servicios/numeros-whatsapp.service';
@@ -361,8 +362,8 @@ export class MensajesService {
   private static readonly SELECCION_LISTA = {
     id: true, telefono: true, estado: true, duenio: true, urgente: true, tomado_por: true, atendido_en: true, atendido_por: true,
     visto_en: true, marcado_no_visto: true, ultima_actividad: true, motivo_derivacion: true, nombre_contacto: true,
-    nombre_editado: true, identificador_tipo: true, flujo: true, celular_vinculado: true,
-    party: { select: { persona: { select: { nombres: true, apellidos: true } } } },
+    nombre_editado: true, identificador_tipo: true, flujo: true, celular_vinculado: true, party_id: true,
+    party: { select: { persona: { select: { nombres: true, apellidos: true, cumple_dia: true, cumple_mes: true } } } },
   } as const;
 
   /** Tamaño de página de la lista de chats. */
@@ -479,11 +480,12 @@ export class MensajesService {
   }
 
   /** Completa con lo costoso (texto del último mensaje, quién archivó, estado del número) SOLO los chats que se van a mostrar. */
-  private async filasDe(items: FilaClasificada[], claves: Map<bigint, string>) {
-    const [completos, quienes, motivosNumero] = await Promise.all([
+  private async filasDe(items: FilaClasificada[], claves: Map<bigint, string>, usuario?: UsuarioAutenticado) {
+    const [completos, quienes, motivosNumero, verCumples] = await Promise.all([
       this.ultimosMensajesPorChat(items.filter((f) => !f.c.mensajes).map((f) => f.c.id), 1),
       this.nombresDe(items.map((f) => f.c.atendido_por)),
       Promise.all(items.map(async (f) => [f.c.telefono, await this.numeros?.motivoOmision(f.c.telefono)] as const)).then((e) => new Map(e)),
+      items.some((f) => esCumpleHoy(f.c.party?.persona)) ? puedeVerCumpleClientes(this.prisma, usuario) : false,
     ]);
     // Quién escribió el último mensaje nuestro (nombre de pila) y cómo va su envío (✓ / ✓✓ / ✓✓ azul), solo de la página mostrada
     const ultimos = items.map((f) => (f.c.mensajes ? f.ult : completos.get(f.c.id)?.[0] ?? f.ult)).filter((m) => m?.direccion === 'SALE');
@@ -538,6 +540,8 @@ export class MensajesService {
         /** Quién atiende: BOT, PERSONA (panel) o WHATSAPP_BUSINESS (una persona desde la app; el bot calla). */
         atiende: f.atiende,
         bloqueoSpam: f.bloqueoSpam,
+        /** El cliente del chat cumple años hoy (solo para quien da cortesías; si no, false). */
+        cumpleHoy: verCumples && esCumpleHoy(c.party?.persona),
         numeroBloqueado: motivosNumero.get(c.telefono) === 'DESTINO_BLOQUEADO',
         numeroPropio: motivosNumero.get(c.telefono) === 'DESTINO_NUMERO_PROPIO',
         pos: f.pos,
@@ -567,7 +571,7 @@ export class MensajesService {
     filtro: FiltroChat = 'todos',
     q = '',
     pos?: FiltroPos,
-    opciones: { cursor?: string; limite?: number; dia?: string; soloBloqueados?: boolean } = {},
+    opciones: { cursor?: string; limite?: number; dia?: string; soloBloqueados?: boolean; usuario?: UsuarioAutenticado } = {},
   ) {
     const todas: any[] = await this.prisma.conversacion.findMany({
       orderBy: [{ ultima_actividad: 'desc' }, { id: 'desc' }],
@@ -596,7 +600,7 @@ export class MensajesService {
     const restantes = cursor ? ordenados.filter((f) => claves.get(f.c.id)! > cursor) : ordenados;
     const pagina = restantes.slice(0, limite);
     const hayMas = restantes.length > limite;
-    const chats = await this.filasDe(pagina, claves);
+    const chats = await this.filasDe(pagina, claves, opciones.usuario);
     return {
       conteos,
       dias,
@@ -621,7 +625,7 @@ export class MensajesService {
     filtro: FiltroChat = 'todos',
     q = '',
     pos?: FiltroPos,
-    opciones: { hasta?: string; dia?: string; soloBloqueados?: boolean } = {},
+    opciones: { hasta?: string; dia?: string; soloBloqueados?: boolean; usuario?: UsuarioAutenticado } = {},
   ) {
     let n: bigint;
     try {
@@ -635,7 +639,7 @@ export class MensajesService {
     const dia = this.diaPedido(opciones.dia);
     if (!this.pasaFiltros(f, filtro, q, pos, opciones.soloBloqueados) || (dia && f.dia !== dia)) return { chat: null, dentro: false };
     const clave = this.claveOrden(f, filtro);
-    const [chat] = await this.filasDe([f], new Map([[f.c.id, clave]]));
+    const [chat] = await this.filasDe([f], new Map([[f.c.id, clave]]), opciones.usuario);
     return { chat, dentro: !opciones.hasta || clave <= opciones.hasta };
   }
 
@@ -834,6 +838,8 @@ export class MensajesService {
       identificador_tipo: c.identificador_tipo,
       nombre_contacto: c.nombre_contacto,
       nombre_editado: c.nombre_editado,
+      /** El cliente del chat cumple años hoy (solo para quien da cortesías; si no, false). */
+      cumpleHoy: esCumpleHoy(c.party?.persona) && (await puedeVerCumpleClientes(this.prisma, usuario)),
       modalidad: pedido ? MODALIDADES[pedido.modalidad] ?? pedido.modalidad : null,
       estado,
       urgente: c.urgente,

@@ -1,3 +1,5 @@
+jest.mock('../../comun/socket/eventos.gateway', () => ({ EventosGateway: class {} }));
+
 import { EscritorioOperativoService } from './escritorio-operativo.service';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -8,7 +10,7 @@ function montar(personas: any[], parametro: unknown = null) {
     parametro: { findUnique: jest.fn(async () => (parametro === null ? null : { valor: parametro })) },
     userAccount: { findMany },
   };
-  return { svc: new EscritorioOperativoService(prisma), findMany };
+  return { svc: new EscritorioOperativoService(prisma, {} as any), findMany };
 }
 const p = (nombres: string, apellidos: string | null, dia: number, mes: number) => ({ nombres, apellidos, cumple_dia: dia, cumple_mes: mes });
 

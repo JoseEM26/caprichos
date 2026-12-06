@@ -4,6 +4,7 @@ import { horaListaChat } from './fechasChat';
 import { diaDeChat, encabezadoDia, FiltroDia, textoVacioDia } from './diasBandeja';
 import { MenuFilaChat } from './MenuFilaChat';
 import { InsigniaPos } from './InsigniaPos';
+import { InsigniaCumpleHoy } from '../../comun/InsigniaCumpleHoy';
 import { ChatResumen, FiltroChat, FiltroPos, RespuestaListarChats } from './mensajesTipos';
 import { SIN_RESPUESTA_MIN_VISIBLE, obtenerColorAvatar, obtenerIniciales } from './utilidadesChat';
 
@@ -448,8 +449,9 @@ export function ListaChats({
                         </span>
                       ) : null}
                     </span>
-                    {(visiblesChips.length > 0 || c.pos) && (
+                    {(visiblesChips.length > 0 || c.pos || c.cumpleHoy) && (
                       <span className="msg-chips" title={ocultas || undefined}>
+                        <InsigniaCumpleHoy visible={c.cumpleHoy} id={c.id} />
                         <InsigniaPos pos={c.pos} id={c.id} />
                         {visiblesChips.map((x) => (
                           <span key={x.id} className="msg-chip" data-testid={`${x.id}-${c.id}`} style={x.estilo} title={x.texto}>

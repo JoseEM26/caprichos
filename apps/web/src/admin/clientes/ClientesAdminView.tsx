@@ -16,6 +16,8 @@ import { InsigniaGasta, InsigniaVerificacion } from './InsigniasVerificacion';
 import { BarraFiltros, FiltroCombo } from '../../comun/FiltroCombo';
 import { Paginacion } from '../../comun/Paginacion';
 import { useSesion } from '../../comun/sesion';
+import { Pestanas } from '../../comun/ModalConPestanas';
+import { ListaCumpleanosClientes } from '../escritorio/ListaCumpleanosClientes';
 import type { ParticipanteSorteo } from './sorteos/SorteoEnVivo';
 // Pantalla del sorteo en su propio trozo del bundle: solo se descarga al abrirla
 const SorteoEnVivo = lazy(() => import('./sorteos/SorteoEnVivo').then((m) => ({ default: m.SorteoEnVivo })));
@@ -212,7 +214,32 @@ function Dato({ titulo, children }: { titulo: string; children: React.ReactNode 
   );
 }
 
+/** Vista principal: pestañas «Clientes» y «Cumpleaños de hoy» (solo con cortesias/dar y clientes/ver). */
+/** Cumpleaños de hoy: quien da cortesías y ve clientes. Sin sesión (pruebas o fuera de provider), no. */
+function usePuedeCumplesClientes(): boolean {
+  try {
+    const { tiene } = useSesion();
+    return tiene('cortesias/dar') && tiene('clientes/ver');
+  } catch {
+    return false;
+  }
+}
+
 export function ClientesAdminView() {
+  const puedeCumples = usePuedeCumplesClientes();
+  if (!puedeCumples) return <ListadoClientes />;
+  return (
+    <Pestanas
+      etiqueta="Vista de clientes"
+      pestanas={[
+        { id: 'clientes', etiqueta: 'Clientes', contenido: <ListadoClientes /> },
+        { id: 'cumples', etiqueta: 'Cumpleaños de hoy', contenido: <ListaCumpleanosClientes compacto /> },
+      ]}
+    />
+  );
+}
+
+function ListadoClientes() {
   const esAdmin = useEsAdmin();
   const [clientes, setClientes] = useState<ClienteItem[]>([]);
   const [cargando, setCargando] = useState(true);

@@ -10,6 +10,7 @@ import { canalLabel, ChipCobroMozo } from './PedidosAdminView';
 import { InsigniaDireccionEditada } from './InsigniaDireccionEditada';
 import { InsigniaCambioCobro } from './PanelCambioCobro';
 import { BotonCambiarPago } from './CambiarPago';
+import { InsigniaCumpleHoy } from '../../comun/InsigniaCumpleHoy';
 import { EtiquetaCajaCerrada } from './BannerCajaCerrada';
 import { esCerrado, estadoVisual } from './estadosCaja';
 import type { AccionCaja } from './accionesCaja';
@@ -26,11 +27,12 @@ const hora = (iso: string) =>
   new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' });
 
 /** Nombre del cliente (es lo único que se acorta); la mesa va en su propia insignia. */
-export function NombreCliente({ pedido }: { pedido: Pick<Pedido, 'cliente_nombre'> }) {
+export function NombreCliente({ pedido }: { pedido: Pick<Pedido, 'cliente_nombre' | 'clienteCumpleHoy' | 'id'> }) {
   const nombre = pedido.cliente_nombre?.trim() || 'Cliente';
   return (
     <h3 className="cj-pc-nombre cj2-nombre" title={nombre}>
       {nombre}
+      <InsigniaCumpleHoy visible={pedido.clienteCumpleHoy} id={`nombre-${pedido.id}`} />
     </h3>
   );
 }

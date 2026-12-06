@@ -1,12 +1,18 @@
-import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { AccesoGuard } from '../acceso/acceso.guard';
 import { Permiso } from '../acceso/permiso.decorator';
 import { EscritorioOperativoService } from './escritorio-operativo.service';
+import { CumpleanosSaludoService } from './cumpleanos-saludo.service';
+
+const esAdmin = (req: any): boolean => (req?.usuario?.roles ?? [req?.usuario?.rol]).includes('ADMIN');
 
 @Controller('admin/escritorio')
 @UseGuards(AccesoGuard)
 export class EscritorioOperativoController {
-  constructor(private readonly escritorio: EscritorioOperativoService) {}
+  constructor(
+    private readonly escritorio: EscritorioOperativoService,
+    private readonly saludo: CumpleanosSaludoService,
+  ) {}
 
   /** Escritorio del personal (todo rol salvo ADMIN): conteos y horarios, sin dinero, solo los bloques que su permiso alcanza. */
   @Get('mio')
@@ -32,5 +38,27 @@ export class EscritorioOperativoController {
   @Permiso('clientes', 'ver')
   cumpleanosClientes(@Req() req: any, @Query('dias') dias?: string) {
     return this.escritorio.cumpleanosClientes(req.usuario, dias ? Number(dias) : undefined);
+  }
+
+  /** Textos del saludo de cumpleaños (saludo y saludo con cortesía). Solo ADMIN. */
+  @Get('cumpleanos-clientes/mensaje')
+  leerMensajeCumpleanos(@Req() req: any) {
+    if (!esAdmin(req)) throw new ForbiddenException({ codigo: 'SOLO_ADMIN', mensaje: 'Solo un administrador puede ver o cambiar este mensaje' });
+    return this.saludo.leerTextos();
+  }
+
+  /** Guarda los textos del saludo de cumpleaños. Solo ADMIN. */
+  @Put('cumpleanos-clientes/mensaje')
+  guardarMensajeCumpleanos(@Req() req: any, @Body() body: { saludo?: string; saludoCortesia?: string }) {
+    if (!esAdmin(req)) throw new ForbiddenException({ codigo: 'SOLO_ADMIN', mensaje: 'Solo un administrador puede ver o cambiar este mensaje' });
+    return this.saludo.guardarTextos(body);
+  }
+
+  /** Saluda a un cliente que cumple hoy: por WhatsApp si hay ventana abierta, si no con un enlace wa.me. */
+  @Post('cumpleanos-clientes/:partyId/saludo')
+  @Permiso('cortesias', 'dar')
+  saludar(@Param('partyId') partyId: string, @Body() body: { conCortesia?: boolean }, @Req() req: any) {
+    const ip = (req.ip || req.headers?.['x-forwarded-for']) as string | undefined;
+    return this.saludo.saludar(partyId, body?.conCortesia === true, req.usuario, ip);
   }
 }

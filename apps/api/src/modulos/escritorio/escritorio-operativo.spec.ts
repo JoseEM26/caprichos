@@ -1,3 +1,5 @@
+jest.mock('../../comun/socket/eventos.gateway', () => ({ EventosGateway: class {} }));
+
 import { MATRIZ, ROLES } from '../acceso/permisos';
 import { EscritorioOperativoService } from './escritorio-operativo.service';
 
@@ -38,7 +40,7 @@ function montar(filasPedidos: Array<{ estado: string; n: number }>, caja: { esta
       findMany: jest.fn(async () => [{ insumo: { nombre: 'Leche' } }, { insumo: { nombre: 'Azúcar' } }]),
     },
   };
-  return { service: new EscritorioOperativoService(prisma), prisma };
+  return { service: new EscritorioOperativoService(prisma, {} as any), prisma };
 }
 
 const FILAS = [

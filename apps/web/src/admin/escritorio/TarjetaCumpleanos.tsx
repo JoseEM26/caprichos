@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../../comun/api';
 import { useSesion } from '../../comun/sesion';
 import { Pestanas } from '../../comun/ModalConPestanas';
+import { ListaCumpleanosClientes } from './ListaCumpleanosClientes';
 
 interface Cumple {
   nombre: string;
@@ -10,10 +11,6 @@ interface Cumple {
   fecha: string;
   enDias: number;
   etiqueta: string;
-  /** Solo clientes: celular enmascarado y si se puede felicitar sin costo (ventana de 24 h abierta). */
-  celular?: string | null;
-  ventanaAbierta?: boolean;
-  chatCelular?: string | null;
 }
 interface RespuestaCumples {
   ventanaDias: number;
@@ -28,7 +25,7 @@ const PERIODOS: { id: Periodo; texto: string; dias: number; vacio: string }[] = 
   { id: '30', texto: 'Este mes', dias: 30, vacio: 'Sin cumpleaños en los próximos 30 días' },
 ];
 
-function Lista({ ruta, clientes }: { ruta: string; clientes?: boolean }) {
+function Lista({ ruta }: { ruta: string }) {
   const { tiene } = useSesion();
   const navigate = useNavigate();
   const [datos, setDatos] = useState<RespuestaCumples | null>(null);
@@ -85,32 +82,16 @@ function Lista({ ruta, clientes }: { ruta: string; clientes?: boolean }) {
                 style={{ fontSize: 14, color: '#0B2C3E', padding: '8px 10px', borderRadius: 10, background: hoy ? '#FBF4EC' : 'transparent', border: hoy ? '1px solid #D99E39' : '1px solid transparent' }}
               >
                 <b>{hoy ? '🎉 ' : ''}{c.nombre}</b>{' '}
-                <span style={{ color: '#2C4C5D' }}>· {clientes ? c.celular ?? 'sin celular' : c.rol}</span>
+                <span style={{ color: '#2C4C5D' }}>· {c.rol}</span>
                 <div style={{ fontSize: 13, color: hoy ? '#0B2C3E' : '#2C4C5D', fontWeight: hoy ? 700 : 400 }}>
                   {hoy ? '¡Hoy cumple años!' : c.etiqueta} · {c.fecha}
                 </div>
-                {clientes && hoy && (
-                  c.ventanaAbierta && c.chatCelular ? (
-                    <a
-                      href={`/admin/mensajes?telefono=${c.chatCelular}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, marginTop: 6, padding: '0 14px', borderRadius: 12, background: '#2F7A45', color: '#FFFFFF', fontWeight: 800, textDecoration: 'none' }}
-                    >
-                      Felicitar por WhatsApp
-                    </a>
-                  ) : (
-                    <div style={{ fontSize: 12, color: '#2C4C5D', marginTop: 4 }}>
-                      No se puede felicitar sin costo: no hay un chat abierto en las últimas 24 horas.
-                    </div>
-                  )
-                )}
               </li>
             );
           })}
         </ul>
       )}
-      {!clientes && puedeEditar && (datos.sinFecha ?? 0) > 0 && (
+      {puedeEditar && (datos.sinFecha ?? 0) > 0 && (
         <button
           type="button"
           onClick={() => navigate('/admin/usuarios')}
@@ -125,8 +106,8 @@ function Lista({ ruta, clientes }: { ruta: string; clientes?: boolean }) {
 
 /**
  * «Cumpleaños»: equipo (ADMIN y SUPERVISOR, permiso escritorio/cumpleanos) y clientes (quien ve clientes),
- * en pestañas, con Hoy / 7 días / Este mes. Nunca muestra edad ni fecha completa. Los clientes llevan el
- * celular enmascarado y «Felicitar por WhatsApp» solo si ya hay un chat abierto (sin plantilla de pago).
+ * en pestañas, con Hoy / 7 días / Este mes. Nunca muestra edad ni fecha completa. La pestaña de clientes
+ * es ListaCumpleanosClientes (saludo a quien cumple hoy).
  */
 export function TarjetaCumpleanos() {
   const { tiene } = useSesion();
@@ -135,7 +116,7 @@ export function TarjetaCumpleanos() {
   if (!equipo && !clientes) return null;
 
   const tEquipo = <Lista ruta="/admin/escritorio/cumpleanos?dias=60" />;
-  const tClientes = <Lista ruta="/admin/escritorio/cumpleanos-clientes?dias=31" clientes />;
+  const tClientes = <ListaCumpleanosClientes />;
 
   return (
     <section aria-labelledby="cumples-titulo" style={{ background: '#FFFFFF', border: '1px solid #E3D6C6', borderRadius: 16, padding: '16px 18px' }}>

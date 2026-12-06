@@ -53,11 +53,11 @@ export class MensajesController {
 
   @Get('conversaciones')
   @Permiso('mensajes', 'ver')
-  listar(@Query() f: ListarConversacionesDto, @Res({ passthrough: true }) res: Response) {
+  listar(@Query() f: ListarConversacionesDto, @Res({ passthrough: true }) res: Response, @Req() req: any) {
     return conServerTiming(
       res,
       'conversaciones',
-      () => this.mensajes.listar(f.filtro, f.q, f.pos, { cursor: f.cursor, limite: f.limite, dia: f.dia, soloBloqueados: !!f.soloBloqueados }),
+      () => this.mensajes.listar(f.filtro, f.q, f.pos, { cursor: f.cursor, limite: f.limite, dia: f.dia, soloBloqueados: !!f.soloBloqueados, usuario: req.usuario }),
       (r) => r.chats.length,
     );
   }
@@ -72,9 +72,9 @@ export class MensajesController {
   /** Una fila de la lista con los mismos filtros que `listar` (actualización en vivo de un chat). */
   @Get('conversaciones/:id/fila')
   @Permiso('mensajes', 'ver')
-  fila(@Param('id') id: string, @Query() f: ListarConversacionesDto, @Res({ passthrough: true }) res: Response) {
+  fila(@Param('id') id: string, @Query() f: ListarConversacionesDto, @Res({ passthrough: true }) res: Response, @Req() req: any) {
     return conServerTiming(res, 'conversaciones/:id/fila', () =>
-      this.mensajes.fila(id, f.filtro, f.q, f.pos, { hasta: f.hasta, dia: f.dia, soloBloqueados: !!f.soloBloqueados }),
+      this.mensajes.fila(id, f.filtro, f.q, f.pos, { hasta: f.hasta, dia: f.dia, soloBloqueados: !!f.soloBloqueados, usuario: req.usuario }),
     );
   }
 

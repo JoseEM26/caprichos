@@ -4,6 +4,7 @@ import { catalogoApi, ProductoAdmin } from '../catalogo/catalogoApi';
 import type { Pedido } from '../pedidos/pedidosApi';
 import { SelectorProductoCortesia, productoAgotado } from './SelectorProductoCortesia';
 import { SelectorPedidoCortesia } from './SelectorPedidoCortesia';
+import { NotaCumpleanosPrevio } from './NotaCumpleanosPrevio';
 import { MOTIVOS_CORTESIA, cortesiasApi, errorDatosCortesia } from './cortesiasApi';
 import '../cierre/pendientes-cierre.css';
 import './cortesia-pasos.css';
@@ -242,6 +243,7 @@ export function RegistrarCortesiaModal({ alCerrar, alRegistrar }: RegistrarCorte
             <>
               <h3 className="cpx-h">{PASOS[2]}</h3>
               <SelectorPedidoCortesia seleccionado={pedidoRef} alElegir={setPedidoRef} alError={setError} />
+              {motivo === 'CUMPLEANOS' && pedidoRef && <NotaCumpleanosPrevio pedidoId={pedidoRef.id} />}
             </>
           )}
 

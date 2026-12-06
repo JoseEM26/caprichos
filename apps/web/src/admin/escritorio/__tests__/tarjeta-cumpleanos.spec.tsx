@@ -64,9 +64,10 @@ describe('Cumpleaños en el escritorio', () => {
     expect(await screen.findByText('Rosa Lima', { exact: false })).toBeInTheDocument();
     expect(get).toHaveBeenCalledWith(expect.stringContaining('cumpleanos-clientes'));
     expect(screen.getByText(/9•• ••• 321/)).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: 'Felicitar por WhatsApp' })).toHaveLength(1);
-    expect(screen.getByRole('link', { name: 'Felicitar por WhatsApp' })).toHaveAttribute('href', '/admin/mensajes?telefono=900000321');
-    expect(screen.getByText(/no hay un chat abierto en las últimas 24 horas/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Felicitar por WhatsApp' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/No se puede felicitar sin costo/)).not.toBeInTheDocument();
+    // Sin cortesias/dar no hay botón de saludo (eso lo prueba listaCumpleanosClientes.spec.tsx)
+    expect(screen.queryByRole('button', { name: 'Enviar saludo' })).not.toBeInTheDocument();
   });
 
   it('estado vacío', async () => {

@@ -223,6 +223,8 @@ export interface Pedido {
   extras?: ResumenExtra[];
   /** Total del pedido más sus extras vigentes; null si no tiene extras */
   total_con_extras?: number | null;
+  /** El cliente del pedido cumple años hoy (solo quien da cortesías lo recibe como true) */
+  clienteCumpleHoy?: boolean;
   /** Cobro por mozo (envío a Caja): null si no lo envió o el pedido ya está PAGADO */
   cobroMozo?: {
     en: string;

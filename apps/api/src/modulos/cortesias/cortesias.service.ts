@@ -3,7 +3,9 @@ import { PrismaService } from '../../comun/prisma/prisma.service';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { UsuarioAutenticado } from '../acceso/acceso.tipos';
 import { controlaPorSabor, descontarVentaProductos, devolverCortesiaProductos, validarSaboresLinea } from '../stock/producto-controlado';
-import { etiquetaMotivo, validarMotivoCortesia } from './cortesia.tipos';
+import { avisoCumpleanosRepetido, etiquetaMotivo, validarMotivoCortesia } from './cortesia.tipos';
+import { partyClienteDelPedido, CANALES_CLIENTE_EN_PARTY } from '../clientes/cliente-del-pedido';
+import { diaCalendarioLima, finDiaLimaIso, hoyLimaIso, inicioDiaLimaIso } from '../../comun/fechas-lima';
 import { FilaCortesia, resumenCortesias } from './cortesias-informe';
 import { FiltroCortesiasDto, RegistrarCortesiaDto } from './dto/cortesias.dto';
 import { totalPedido } from '../../comun/total-pedido';
@@ -39,7 +41,7 @@ export class CortesiasService {
 
     const referencia = await this.prisma.pedido.findUnique({
       where: { id: this.id(dto.pedidoReferenciaId, 'PEDIDO_REFERENCIA_INVALIDO') },
-      select: { id: true, codigo: true },
+      select: { id: true, codigo: true, canal: true, party_id: true, cliente_party_id: true },
     });
     if (!referencia) {
       throw new NotFoundException({ codigo: 'PEDIDO_REFERENCIA_NO_ENCONTRADO', mensaje: 'No encontramos el pedido de referencia' });
@@ -78,6 +80,9 @@ export class CortesiasService {
     const unidadesStock = unidades * cantidad;
     const valorLista = Number((precioBase * cantidad).toFixed(2));
     const porId = usuario.partyId;
+    // Solo aviso: el cumpleaños repetido no bloquea
+    const clienteRef = partyClienteDelPedido(referencia);
+    const repetida = motivo === 'CUMPLEANOS' && clienteRef ? await this.cortesiaCumpleanosPrevia(clienteRef, ahora) : null;
 
     return this.prisma.$transaction(async (tx) => {
       const cortesia = await tx.cortesia.create({
@@ -120,13 +125,13 @@ export class CortesiasService {
           accion: 'REGISTRAR_SEPARADA',
           entidad: 'cortesia',
           entidadId: cortesia.id,
-          despues: { producto: producto.nombre, cantidad, valorLista, motivo, pedidoReferencia: referencia.codigo, nota },
+          despues: { producto: producto.nombre, cantidad, valorLista, motivo, pedidoReferencia: referencia.codigo, nota, ...(repetida ? { repetidaEnAnio: true } : {}) },
           partyId: porId,
           ip,
         },
         tx,
       );
-      return { id: cortesia.id.toString(), valorLista, cantidad, referencia: referencia.codigo };
+      return { id: cortesia.id.toString(), valorLista, cantidad, referencia: referencia.codigo, aviso: repetida ? avisoCumpleanosRepetido(repetida) : null };
     });
   }
 
@@ -257,6 +262,9 @@ export class CortesiasService {
       const totalNuevo = totalPedido({ subtotal: subtotalNuevo, descuento: pedido.descuento, envio: pedido.envio, puntosCanjeados: pedido.puntos_canjeados });
       const delta = Number((totalNuevo - Number(pedido.total)).toFixed(2));
       const porId = usuario.partyId;
+      // Solo aviso: el cumpleaños repetido no bloquea
+      const clienteDelPedido = partyClienteDelPedido(pedido);
+      const repetida = motivo === 'CUMPLEANOS' && clienteDelPedido ? await this.cortesiaCumpleanosPrevia(clienteDelPedido, new Date(), tx) : null;
       if (totalNuevo <= 0 && Number(pedido.propina ?? 0) > 0) {
         // Quedaría PAGADO sin cobro y la propina se perdería
         throw new ConflictException({ codigo: 'CORTESIA_CON_PROPINA', mensaje: 'El pedido tiene propina: no se puede dejar todo en cortesía. Registra la cortesía por separado' });
@@ -294,17 +302,64 @@ export class CortesiasService {
           entidad: 'pedido',
           entidadId: pedido.id,
           antes: { total: Number(pedido.total), linea: linea.nombre, subtotalLinea: valorLista },
-          despues: { total: totalNuevo, motivo, nota, cortesiaId: cortesia.id.toString() },
+          despues: { total: totalNuevo, motivo, nota, cortesiaId: cortesia.id.toString(), ...(repetida ? { repetidaEnAnio: true } : {}) },
           partyId: porId,
           ip,
         },
         tx,
       );
-      return { cortesiaId: cortesia.id.toString(), subtotal: subtotalNuevo, total: totalNuevo, valorLista };
+      return {
+        cortesiaId: cortesia.id.toString(),
+        subtotal: subtotalNuevo,
+        total: totalNuevo,
+        valorLista,
+        aviso: repetida ? avisoCumpleanosRepetido(repetida) : null,
+      };
     });
     // Todo cortesía y sin envío: el pedido nace pagado sin cobro, así que sus insumos se descuentan aquí (idempotente)
     if (resultado.total <= 0) await this.stock?.descontarPorPedidoSeguro(pedidoId, usuario.partyId);
     return resultado;
+  }
+
+  /**
+   * Última cortesía de cumpleaños (no anulada) de este año (calendario de Lima) dada a pedidos de este cliente,
+   * como día AAAA-MM-DD, o null. Sirve para avisar, no para bloquear.
+   */
+  async cortesiaCumpleanosPrevia(partyId: bigint, ahora: Date = new Date(), db: any = this.prisma): Promise<string | null> {
+    const anio = hoyLimaIso(ahora).slice(0, 4);
+    const pedidoDelCliente = {
+      OR: [
+        { cliente_party_id: partyId },
+        { cliente_party_id: null, party_id: partyId, canal: { in: CANALES_CLIENTE_EN_PARTY } },
+      ],
+    };
+    const previa = await db.cortesia.findFirst({
+      where: {
+        motivo: 'CUMPLEANOS',
+        anulada_en: null,
+        creado_en: { gte: inicioDiaLimaIso(`${anio}-01-01`), lte: finDiaLimaIso(`${anio}-12-31`) },
+        OR: [
+          { pedido: pedidoDelCliente },
+          { pedidoReferencia: pedidoDelCliente },
+          { pedidoLinea: { pedido: pedidoDelCliente } },
+        ],
+      },
+      orderBy: { creado_en: 'desc' },
+      select: { creado_en: true },
+    });
+    return previa ? diaCalendarioLima(previa.creado_en) : null;
+  }
+
+  /** Para la pantalla de cortesías: ¿el cliente del pedido ya recibió su cortesía de cumpleaños este año? Sin cliente, no. */
+  async cumpleanosPreviaDelPedido(pedidoIdRaw: string, ahora: Date = new Date()): Promise<{ yaRecibio: boolean; fecha: string | null }> {
+    const pedido = await this.prisma.pedido.findUnique({
+      where: { id: this.id(pedidoIdRaw, 'ID_INVALIDO') },
+      select: { canal: true, party_id: true, cliente_party_id: true },
+    });
+    if (!pedido) throw new NotFoundException({ codigo: 'PEDIDO_NO_ENCONTRADO', mensaje: 'Pedido no encontrado' });
+    const cliente = partyClienteDelPedido(pedido);
+    const fecha = cliente ? await this.cortesiaCumpleanosPrevia(cliente, ahora) : null;
+    return { yaRecibio: fecha !== null, fecha };
   }
 
   /** Listado con filtros de fecha (día de Lima), motivo y producto, con el resumen del informe. */

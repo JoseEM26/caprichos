@@ -1,3 +1,5 @@
+jest.mock('../../comun/socket/eventos.gateway', () => ({ EventosGateway: class {} }));
+
 import { EscritorioOperativoService, proximosCumpleanos } from './escritorio-operativo.service';
 import { esCumpleanosHoy } from '../../comun/fechas-lima';
 
@@ -29,7 +31,7 @@ describe('Cumpleaños: hoy y próximos (zona Lima, 29 de febrero)', () => {
     const prisma: any = {
       userAccount: { findMany: jest.fn(async () => [{ rol: 'MOZO', party: { persona: { nombres: 'Ana Maria', apellidos: 'Gil', cumple_dia: 12, cumple_mes: 11 } } }]) },
     };
-    const r = await new EscritorioOperativoService(prisma).cumpleanos(7, new Date('2026-11-13T02:00:00Z'));
+    const r = await new EscritorioOperativoService(prisma, {} as any).cumpleanos(7, new Date('2026-11-13T02:00:00Z'));
     expect(r.proximos[0]).toMatchObject({ nombre: 'Ana Gil', enDias: 0 });
   });
 });
@@ -43,14 +45,15 @@ describe('Cumpleaños de clientes', () => {
       userAccountPermiso: { findMany: jest.fn(async () => []) },
       partyRole: {
         findMany: jest.fn(async () => [
-          { party: { persona: { nombres: 'Rosa Elena', apellidos: 'Lima', cumple_dia: 12, cumple_mes: 11 }, cuentaCliente: { telefono: '987654321' } } },
-          { party: { persona: { nombres: 'Sin Chat', apellidos: null, cumple_dia: 14, cumple_mes: 11 }, cuentaCliente: { telefono: '911222333' } } },
+          { party: { id: 20n, persona: { nombres: 'Rosa Elena', apellidos: 'Lima', cumple_dia: 12, cumple_mes: 11 }, cuentaCliente: { telefono: '987654321' } } },
+          { party: { id: 21n, persona: { nombres: 'Sin Chat', apellidos: null, cumple_dia: 14, cumple_mes: 11 }, cuentaCliente: { telefono: '911222333' } } },
         ]),
       },
       conversacion: { findMany: jest.fn(async () => [{ id: 5n, telefono: '51987654321' }]) },
       whatsappMensaje: { findMany: jest.fn(async () => (entrante ? [{ conversacion_id: 5n }] : [])) },
     };
-    return new EscritorioOperativoService(prisma);
+    const cortesias: any = { cortesiaCumpleanosPrevia: jest.fn(async () => null) };
+    return new EscritorioOperativoService(prisma, cortesias);
   }
   const admin: any = { partyId: 1n, rol: 'ADMIN', roles: ['ADMIN'] };
 

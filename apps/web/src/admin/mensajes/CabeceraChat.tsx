@@ -2,6 +2,7 @@ import { InsigniaBloqueoSpam } from './BloqueoSpam';
 import { BotonBloquearNumero, InsigniaNumeroBloqueado } from './NumeroBloqueado';
 import { horaListaChat } from './fechasChat';
 import { InsigniaPos } from './InsigniaPos';
+import { InsigniaCumpleHoy } from '../../comun/InsigniaCumpleHoy';
 import { DetalleConversacion } from './mensajesTipos';
 import { MenuChat, MenuChatProps } from './MenuChat';
 import { ESTADOS_BG, ESTADOS_LABEL, esUsuarioWhatsApp, formatearNumeroReceptor, obtenerColorAvatar, obtenerIniciales } from './utilidadesChat';
@@ -50,6 +51,7 @@ export function CabeceraChat({ detalle, puedeDesbloquear, puedeBloquearNumero, o
           {etiqueta}
         </span>
         <span className="msg-chip">{textoDueno}</span>
+        <InsigniaCumpleHoy visible={detalle.cumpleHoy} id={`detalle-${detalle.id}`} />
         <InsigniaPos pos={detalle.pos} id={`detalle-${detalle.id}`} enlace />
         {detalle.estado === 'atendido' && detalle.atendidoPor && (
           <span className="msg-chip" data-testid="atendido-por-detalle">

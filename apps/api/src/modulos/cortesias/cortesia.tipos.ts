@@ -25,6 +25,11 @@ export function etiquetaMotivo(codigo: string): string {
   return [...MOTIVOS_CORTESIA, ...MOTIVOS_CORTESIA_ANTERIORES].find((m) => m.codigo === codigo)?.etiqueta ?? codigo;
 }
 
+/** Aviso (no bloquea) cuando el cliente ya recibió una cortesía de cumpleaños este año. `fecha` es AAAA-MM-DD (día de Lima). */
+export function avisoCumpleanosRepetido(fecha: string): string {
+  return `Ya recibió su cortesía de cumpleaños este año, el ${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`;
+}
+
 /** Quién puede dar cortesías según la matriz de permisos (cortesias/dar): ADMIN, SUPERVISOR, Caja y Mozo; es libre, queda auditada. */
 export function puedeDarCortesia(usuario: { rol: string; roles?: string[] } | undefined): boolean {
   return rolesDelUsuario(usuario).some((r) => (MATRIZ[r] ?? []).includes('cortesias/dar'));

@@ -25,6 +25,13 @@ export class CortesiasController {
     return this.cortesias.anular(id, dto.motivo, req.usuario, ip);
   }
 
+  /** ¿El cliente del pedido ya recibió una cortesía de cumpleaños este año? Solo informa (la pantalla avisa). */
+  @Get('cumpleanos-previa')
+  @Permiso('cortesias', 'dar')
+  async cumpleanosPrevia(@Query('pedidoId') pedidoId: string) {
+    return this.cortesias.cumpleanosPreviaDelPedido(pedidoId);
+  }
+
   /** Listado y resumen de cortesías (el mismo que el informe «Cortesías»). */
   @Get()
   @Permiso('cortesias', 'ver')

@@ -5,6 +5,8 @@ import { esCumpleanosHoy, horaLimaEntera } from '../../comun/fechas-lima';
 import { ROLES } from '../acceso/permisos';
 import { permisosDeCuenta } from '../acceso/roles-usuario';
 import type { UsuarioAutenticado } from '../acceso/acceso.tipos';
+import { CortesiasService } from '../cortesias/cortesias.service';
+import { chatsDeClientes, ClienteChat } from './cumpleanos-chat';
 
 /** Estados de pedido que todavía no llegaron al cliente (NUEVO = por confirmar). */
 const NO_ENTREGADOS = ['NUEVO', 'COLA', 'PREPARANDO', 'LISTO', 'EN_CAMINO'];
@@ -76,7 +78,10 @@ export function proximosCumpleanos(
  */
 @Injectable()
 export class EscritorioOperativoService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cortesias: CortesiasService,
+  ) {}
 
   /** Permisos efectivos de la cuenta (unión de roles y extras) y respuesta del escritorio. */
   async mio(usuario: UsuarioAutenticado, ahora: Date = new Date()) {
@@ -257,8 +262,9 @@ export class EscritorioOperativoService {
 
   /**
    * Cumpleaños de CLIENTES (solo con permiso clientes/ver). Sin edad ni fecha completa; celular enmascarado.
-   * «Felicitar» solo se ofrece si ya hay un chat con ventana de 24 h abierta (así no se paga una plantilla de Meta);
-   * el celular completo sale únicamente en ese caso y a quien tiene mensajes/ver, para abrir el chat.
+   * El chat se une por party_id (sirve con número oculto) o por teléfono. `puedeSaludar`: es hoy y hay chat abierto
+   * o celular. `cortesiaEsteAnio`: ya tiene una cortesía de cumpleaños este año (solo se calcula para quien cumple hoy).
+   * El celular completo sale solo si hay ventana abierta y a quien tiene mensajes/ver, para abrir el chat.
    */
   async cumpleanosClientes(usuario: UsuarioAutenticado, dias?: number, ahora: Date = new Date()) {
     const ventana = Number.isFinite(dias) && (dias as number) >= 1 ? Math.min(Math.floor(dias as number), 60) : 31;
@@ -267,46 +273,47 @@ export class EscritorioOperativoService {
     const puedeChat = permisos.has('mensajes/ver') || (usuario.roles ?? [usuario.rol]).includes('ADMIN');
     const roles = await this.prisma.partyRole.findMany({
       where: { rol: 'CLIENTE', hasta: null, party: { persona: { cumple_dia: { not: null }, cumple_mes: { not: null } } } },
-      select: { party: { select: { persona: { select: { nombres: true, apellidos: true, cumple_dia: true, cumple_mes: true } }, cuentaCliente: { select: { telefono: true } } } } },
+      select: {
+        party: {
+          select: { id: true, persona: { select: { nombres: true, apellidos: true, cumple_dia: true, cumple_mes: true } }, cuentaCliente: { select: { telefono: true } } },
+        },
+      },
     });
     const base: { nombre: string; rol: string; dia: number; mes: number }[] = [];
-    const celulares: (string | null)[] = [];
+    const clientes: ClienteChat[] = [];
     for (const r of roles) {
       const p = r.party.persona;
       if (!p?.cumple_dia || !p.cumple_mes) continue;
       const nombre = [p.nombres.trim().split(/\s+/)[0], (p.apellidos ?? '').trim().split(/\s+/)[0]].filter(Boolean).join(' ');
-      base.push({ nombre, rol: String(celulares.length), dia: p.cumple_dia, mes: p.cumple_mes });
-      celulares.push(r.party.cuentaCliente?.telefono ?? null);
+      // rol guarda el índice en `clientes` para volver a unir el resultado de proximosCumpleanos
+      base.push({ nombre, rol: String(clientes.length), dia: p.cumple_dia, mes: p.cumple_mes });
+      clientes.push({ partyId: r.party.id, telefono: r.party.cuentaCliente?.telefono ?? null });
     }
     const proximos = proximosCumpleanos(base, diaLima(ahora), ventana, TOPE_LISTA_CUMPLES);
-    const tels = proximos.map((c) => celulares[Number(c.rol)]).filter((t): t is string => !!t);
-    const convs = tels.length
-      ? await this.prisma.conversacion.findMany({ where: { telefono: { in: tels.map((t) => `51${t}`) } }, select: { id: true, telefono: true } })
-      : [];
-    const abiertas = convs.length
-      ? await this.prisma.whatsappMensaje.findMany({
-          where: { conversacion_id: { in: convs.map((c) => c.id) }, direccion: 'ENTRANTE', creado_en: { gte: new Date(ahora.getTime() - 24 * 3600000) } },
-          select: { conversacion_id: true },
-          distinct: ['conversacion_id'],
-        })
-      : [];
-    const conVentana = new Set(abiertas.map((m) => m.conversacion_id?.toString()));
+    const chats = await chatsDeClientes(this.prisma, clientes, ahora);
     return {
       ventanaDias: ventana,
-      proximos: proximos.map((c) => {
-        const tel = celulares[Number(c.rol)];
-        const conv = tel ? convs.find((v) => v.telefono === `51${tel}`) : undefined;
-        const abierta = !!conv && conVentana.has(conv.id.toString());
-        return {
-          nombre: c.nombre,
-          fecha: c.fecha,
-          enDias: c.enDias,
-          etiqueta: c.etiqueta,
-          celular: tel ? `${tel[0]}•• ••• ${tel.slice(-3)}` : null,
-          ventanaAbierta: abierta,
-          chatCelular: abierta && puedeChat ? tel : null,
-        };
-      }),
+      proximos: await Promise.all(
+        proximos.map(async (c) => {
+          const cli = clientes[Number(c.rol)];
+          const chat = chats.get(String(cli.partyId)) ?? { conversacionId: null, ventanaAbierta: false };
+          const hoy = c.enDias === 0;
+          const tel = cli.telefono;
+          return {
+            nombre: c.nombre,
+            fecha: c.fecha,
+            enDias: c.enDias,
+            etiqueta: c.etiqueta,
+            partyId: String(cli.partyId),
+            conversacionId: chat.conversacionId,
+            celular: tel ? `${tel[0]}•• ••• ${tel.slice(-3)}` : null,
+            ventanaAbierta: chat.ventanaAbierta,
+            chatCelular: chat.ventanaAbierta && puedeChat ? tel : null,
+            puedeSaludar: hoy && (chat.ventanaAbierta || !!tel),
+            cortesiaEsteAnio: hoy ? !!(await this.cortesias.cortesiaCumpleanosPrevia(cli.partyId, ahora)) : false,
+          };
+        }),
+      ),
     };
   }
 }
