@@ -70,6 +70,7 @@ interface EstadoFiltros {
   conPuntos: string;
   sinCompraDias: string;
   cumpleMes: boolean;
+  cumple: string;
   canal: string;
   alcance: Alcance;
   orden: string;
@@ -94,6 +95,7 @@ const SIN_FILTROS: EstadoFiltros = {
   conPuntos: 'todos',
   sinCompraDias: '',
   cumpleMes: false,
+  cumple: 'todos',
   canal: 'todos',
   alcance: 'todos',
   orden: 'reciente',
@@ -126,6 +128,7 @@ function aFiltrosApi(f: EstadoFiltros, busqueda: string): FiltrosClientes {
     conPuntos: f.conPuntos === 'si' || f.conPuntos === 'no' ? f.conPuntos : undefined,
     sinCompraDias: num(f.sinCompraDias),
     cumpleMes: f.cumpleMes || undefined,
+    cumple: f.cumple === 'hoy' || f.cumple === 'semana' ? f.cumple : undefined,
     canal: f.canal !== 'todos' ? (f.canal as FiltrosClientes['canal']) : undefined,
     alcance: f.alcance !== 'todos' ? f.alcance : undefined,
     orden: f.orden !== 'reciente' ? (f.orden as FiltrosClientes['orden']) : undefined,
@@ -214,7 +217,7 @@ function Dato({ titulo, children }: { titulo: string; children: React.ReactNode 
   );
 }
 
-/** Vista principal: pestañas «Clientes» y «Cumpleaños de hoy» (solo con cortesias/dar y clientes/ver). */
+/** Vista principal: pestañas «Clientes» y «Cumpleaños» (solo con cortesias/dar y clientes/ver). */
 /** Cumpleaños de hoy: quien da cortesías y ve clientes. Sin sesión (pruebas o fuera de provider), no. */
 function usePuedeCumplesClientes(): boolean {
   try {
@@ -233,7 +236,7 @@ export function ClientesAdminView() {
       etiqueta="Vista de clientes"
       pestanas={[
         { id: 'clientes', etiqueta: 'Clientes', contenido: <ListadoClientes /> },
-        { id: 'cumples', etiqueta: 'Cumpleaños de hoy', contenido: <ListaCumpleanosClientes compacto /> },
+        { id: 'cumples', etiqueta: 'Cumpleaños', contenido: <ListaCumpleanosClientes compacto /> },
       ]}
     />
   );
@@ -360,6 +363,7 @@ function ListadoClientes() {
     if (f.sinCompraDias) l.push({ id: 'dormidos', texto: `Sin comprar hace más de ${f.sinCompraDias} días`, quitar: { sinCompraDias: '' } });
     if (f.alcance !== 'todos') l.push({ id: 'alcance', texto: ALCANCES[f.alcance].etiqueta, quitar: { alcance: 'todos' } });
     if (f.cumpleMes) l.push({ id: 'cumple', texto: 'Cumplen años este mes', quitar: { cumpleMes: false } });
+    if (f.cumple !== 'todos') l.push({ id: 'cumple-pronto', texto: f.cumple === 'hoy' ? 'Cumplen años hoy' : 'Cumplen años en 7 días', quitar: { cumple: 'todos' } });
     if (f.canal !== 'todos') l.push({ id: 'canal', texto: `Canal: ${CANALES[f.canal]}`, quitar: { canal: 'todos' } });
     return l;
   }, [f, busqueda]);
@@ -372,7 +376,7 @@ function ListadoClientes() {
   const numFiltrosPanel = [
     f.tipo !== 'Todos', f.credito !== 'Todos', f.registro !== 'Todos', f.verif !== 'todos', f.gasta !== 'Todos',
     Boolean(f.desde || f.hasta), Boolean(f.consumoMin || f.consumoMax), Boolean(f.puntosMin || f.puntosMax),
-    f.conPuntos !== 'todos', Boolean(f.sinCompraDias), f.cumpleMes, f.canal !== 'todos',
+    f.conPuntos !== 'todos', Boolean(f.sinCompraDias), f.cumpleMes, f.cumple !== 'todos', f.canal !== 'todos',
     recurrenciaActual === 'otra',
   ].filter(Boolean).length;
 
@@ -622,6 +626,12 @@ function ListadoClientes() {
                 valor={f.conPuntos}
                 opciones={[{ valor: 'todos', etiqueta: 'Todos' }, { valor: 'si', etiqueta: 'Con puntos' }, { valor: 'no', etiqueta: 'Sin puntos' }]}
                 alCambiar={(v) => cambiar({ conPuntos: v })}
+              />
+              <FiltroCombo
+                etiqueta="Cumpleaños"
+                valor={f.cumple}
+                opciones={[{ valor: 'todos', etiqueta: 'Todos' }, { valor: 'hoy', etiqueta: 'Hoy' }, { valor: 'semana', etiqueta: 'Próximos 7 días' }]}
+                alCambiar={(v) => cambiar({ cumple: v })}
               />
               <FiltroCombo
                 etiqueta="Canal"

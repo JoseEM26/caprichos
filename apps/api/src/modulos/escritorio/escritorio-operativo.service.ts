@@ -29,6 +29,7 @@ const TOPE_CUMPLES = 6;
 const TOPE_LISTA_CUMPLES = 100;
 const TOPE_BANNER_HOY = 5;
 const VENTANA_POR_DEFECTO = 60;
+const DIAS_ANTICIPO_SALUDO = 7; // igual que DIAS_ANTICIPO de cumpleanos-saludo.service
 
 const esBisiesto = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
 
@@ -309,7 +310,7 @@ export class EscritorioOperativoService {
             celular: tel ? `${tel[0]}•• ••• ${tel.slice(-3)}` : null,
             ventanaAbierta: chat.ventanaAbierta,
             chatCelular: chat.ventanaAbierta && puedeChat ? tel : null,
-            puedeSaludar: hoy && (chat.ventanaAbierta || !!tel),
+            puedeSaludar: c.enDias <= DIAS_ANTICIPO_SALUDO && (chat.ventanaAbierta || !!tel),
             cortesiaEsteAnio: hoy ? !!(await this.cortesias.cortesiaCumpleanosPrevia(cli.partyId, ahora)) : false,
           };
         }),

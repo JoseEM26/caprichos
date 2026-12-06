@@ -299,6 +299,23 @@ describe('ClientesService', () => {
       it('cumpleaños este mes (Lima)', async () => {
         expect(await nombres({ cumpleMes: 'si' })).toEqual(['Recurrente']);
       });
+      it('cumpleaños hoy y en los próximos 7 días (Lima)', async () => {
+        const en = (n: number) => {
+          const [y, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date()).split('-').map(Number);
+          const f = new Date(Date.UTC(y, m - 1, d + n));
+          return { dia: f.getUTCDate(), mes: f.getUTCMonth() + 1 };
+        };
+        const q = (id: number, nombre: string, c: { dia: number; mes: number }) => {
+          const r: any = rol(id, nombre, `90000000${id}`);
+          r.party.persona.cumple_dia = c.dia;
+          r.party.persona.cumple_mes = c.mes;
+          return r;
+        };
+        prismaMock.partyRole.findMany = jest.fn().mockResolvedValue([q(1, 'Hoy', en(0)), q(2, 'Manana', en(1)), q(3, 'Siete', en(7)), q(4, 'Ocho', en(8)), q(5, 'Ayer', en(-1))]);
+        prismaMock.pedido.groupBy = jest.fn(async () => []);
+        expect(await nombres({ cumple: 'hoy' })).toEqual(['Hoy']);
+        expect((await nombres({ cumple: 'semana' })).sort()).toEqual(['Hoy', 'Manana', 'Siete']);
+      });
       it('ordena por más compras, consumo, puntos, última compra y nombre', async () => {
         expect(await nombres({ orden: 'pedidos' })).toEqual(['Frecuente', 'Recurrente', 'Nuevo', 'Sin']);
         expect(await nombres({ orden: 'consumo' })).toEqual(['Frecuente', 'Recurrente', 'Nuevo', 'Sin']);

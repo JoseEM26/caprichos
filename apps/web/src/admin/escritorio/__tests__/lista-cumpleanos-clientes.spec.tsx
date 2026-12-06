@@ -24,6 +24,8 @@ function sesion(permisos: string[], usuario: any = { rol: 'CAJERO', roles: ['CAJ
   vi.spyOn(sesionModulo, 'useSesion').mockReturnValue({ tiene: (p: string) => permisos.includes(p), usuario } as any);
 }
 
+const TEXTOS = { anticipado: 'Se acerca ({cuando}) {nombre}', anticipadoCortesia: 'Se acerca ({cuando}) {nombre}, cortesía' };
+
 describe('ListaCumpleanosClientes: saludo a quien cumple hoy', () => {
   beforeEach(() => vi.restoreAllMocks());
   afterEach(() => vi.restoreAllMocks());
@@ -94,20 +96,20 @@ describe('ListaCumpleanosClientes: saludo a quien cumple hoy', () => {
     expect(await screen.findByText('Ya recibió su cortesía de cumpleaños este año.')).toBeInTheDocument();
   });
 
-  it('el editor del mensaje solo lo ve el ADMIN y guarda los dos textos', async () => {
+  it('el editor del mensaje solo lo ve el ADMIN y guarda los cuatro textos', async () => {
     sesion(['cortesias/dar'], { rol: 'ADMIN', roles: ['ADMIN'] });
     const get = vi.spyOn(api, 'get').mockImplementation(async (ruta: string) =>
-      ruta.endsWith('/mensaje') ? { saludo: 'Hola {nombre}', saludoCortesia: 'Hola {nombre}, cortesía' } : respuesta([]),
+      ruta.endsWith('/mensaje') ? { ...TEXTOS, saludo: 'Hola {nombre}', saludoCortesia: 'Hola {nombre}, cortesía' } : respuesta([]),
     );
-    const put = vi.spyOn(api, 'put').mockResolvedValue({ saludo: 'Hola {nombre}!', saludoCortesia: 'Hola {nombre}, cortesía' });
+    const put = vi.spyOn(api, 'put').mockResolvedValue({ ...TEXTOS, saludo: 'Hola {nombre}!', saludoCortesia: 'Hola {nombre}, cortesía' });
     render(<ListaCumpleanosClientes />);
     expect(await screen.findByText('Editar mensaje del saludo')).toBeInTheDocument();
     await waitFor(() => expect(get).toHaveBeenCalledWith('/admin/escritorio/cumpleanos-clientes/mensaje'));
     const textos = await screen.findAllByRole('textbox');
-    expect(textos).toHaveLength(2);
+    expect(textos).toHaveLength(4);
     fireEvent.change(textos[0], { target: { value: 'Hola {nombre}!' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
-    await waitFor(() => expect(put).toHaveBeenCalledWith('/admin/escritorio/cumpleanos-clientes/mensaje', { saludo: 'Hola {nombre}!', saludoCortesia: 'Hola {nombre}, cortesía' }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/admin/escritorio/cumpleanos-clientes/mensaje', { ...TEXTOS, saludo: 'Hola {nombre}!', saludoCortesia: 'Hola {nombre}, cortesía' }));
   });
 
   it('a quien no es ADMIN no le aparece el editor', async () => {

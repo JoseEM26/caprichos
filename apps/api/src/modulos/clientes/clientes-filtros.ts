@@ -38,6 +38,8 @@ export class FiltrosClientesDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(3650) sinCompraDias?: number;
   /** Cumpleaños en el mes actual (Lima) */
   @IsOptional() @IsIn(['si']) cumpleMes?: 'si';
+  /** Cumpleaños: hoy o en los próximos 7 días (Lima) */
+  @IsOptional() @IsIn(['hoy', 'semana']) cumple?: 'hoy' | 'semana';
   /** Solo cuentan los pedidos de ese canal */
   @IsOptional() @IsIn(['CARTA', 'WHATSAPP', 'CAJA', 'MOZO']) canal?: 'CARTA' | 'WHATSAPP' | 'CAJA' | 'MOZO';
   /**

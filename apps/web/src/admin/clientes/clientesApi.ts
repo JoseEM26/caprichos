@@ -31,6 +31,8 @@ export interface FiltrosClientes {
   /** Clientes dormidos: última compra hace más de N días */
   sinCompraDias?: number;
   cumpleMes?: boolean;
+  /** Cumpleaños hoy o en los próximos 7 días */
+  cumple?: 'hoy' | 'semana';
   canal?: 'CARTA' | 'WHATSAPP' | 'CAJA' | 'MOZO';
   /** Quiénes entran: todos, solo registrados (con contraseña) o solo de hoy (pedido de hoy, Lima) */
   alcance?: 'todos' | 'registrados' | 'hoy';
@@ -102,6 +104,7 @@ export function paramsClientes(filtros: FiltrosClientes = {}): URLSearchParams {
   for (const k of numeros) if (filtros[k] !== undefined && Number.isFinite(filtros[k])) params.set(k, String(filtros[k]));
   if (filtros.conPuntos) params.set('conPuntos', filtros.conPuntos);
   if (filtros.cumpleMes) params.set('cumpleMes', 'si');
+  if (filtros.cumple) params.set('cumple', filtros.cumple);
   if (filtros.canal) params.set('canal', filtros.canal);
   if (filtros.alcance && filtros.alcance !== 'todos') params.set('alcance', filtros.alcance);
   if (filtros.orden && filtros.orden !== 'reciente') params.set('orden', filtros.orden);

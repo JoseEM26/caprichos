@@ -49,7 +49,7 @@ export class EscritorioOperativoController {
 
   /** Guarda los textos del saludo de cumpleaños. Solo ADMIN. */
   @Put('cumpleanos-clientes/mensaje')
-  guardarMensajeCumpleanos(@Req() req: any, @Body() body: { saludo?: string; saludoCortesia?: string }) {
+  guardarMensajeCumpleanos(@Req() req: any, @Body() body: { saludo?: string; saludoCortesia?: string; anticipado?: string; anticipadoCortesia?: string }) {
     if (!esAdmin(req)) throw new ForbiddenException({ codigo: 'SOLO_ADMIN', mensaje: 'Solo un administrador puede ver o cambiar este mensaje' });
     return this.saludo.guardarTextos(body);
   }

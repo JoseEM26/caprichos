@@ -28,6 +28,7 @@ import { CELULAR_OTRA_PERSONA, partyDeCelular } from './celular-party.util';
 import { enmascararTelefono } from '../chatbot/utilidades/enmascarar.util';
 import { generarXlsx } from '../../comun/xlsx-simple';
 import { hoyLimaIso } from '../../comun/fechas-lima';
+import { proximosCumpleanos } from '../escritorio/escritorio-operativo.service';
 import { detalleCelularSorteo, mesLima, nombreParaSorteo, rangoPedidos, type FiltrosClientes } from './clientes-filtros';
 import { esAvatarPersonalizado } from './avatar-personalizado';
 import { type AvatarConfig, fotoMostrada, retratoDesdeDataUrl, validarAvatarConfig } from './avatar-config';
@@ -999,7 +1000,7 @@ export class ClientesService {
     const mesActual = mesLima();
     const ahoraMs = Date.now();
 
-    type Fila = { item: ClienteAdminListItem; apellidos: string | null; ultimaCompra: Date | null; cumpleMes: number | null; bloqueada: boolean };
+    type Fila = { item: ClienteAdminListItem; apellidos: string | null; ultimaCompra: Date | null; cumpleMes: number | null; cumpleDia: number | null; bloqueada: boolean };
     // Una persona, una fila: si tiene varios roles de cliente, cuenta el más reciente (la consulta va por id desc)
     const vistos = new Set<string>();
     const unicos = roles.filter((r) => {
@@ -1050,6 +1051,7 @@ export class ClientesService {
         apellidos: p.persona?.apellidos ?? null,
         ultimaCompra: hist?.ultima ?? null,
         cumpleMes: p.persona?.cumple_mes ?? null,
+        cumpleDia: p.persona?.cumple_dia ?? null,
         bloqueada: Boolean(cuenta && !cuenta.activo),
         item: {
           id,
@@ -1117,6 +1119,13 @@ export class ClientesService {
       filas = filas.filter((f) => f.ultimaCompra !== null && f.ultimaCompra.getTime() < corte);
     }
     if (filtros.cumpleMes === 'si') filas = filas.filter((f) => f.cumpleMes === mesActual);
+    if (filtros.cumple) {
+      const dias = filtros.cumple === 'hoy' ? 0 : 7;
+      const hoy = hoyLimaIso();
+      filas = filas.filter(
+        (f) => f.cumpleDia && f.cumpleMes && proximosCumpleanos([{ nombre: '', rol: '', dia: f.cumpleDia, mes: f.cumpleMes }], hoy, dias, 1).length > 0,
+      );
+    }
     // Con un canal elegido, solo quienes compraron por ese canal en el rango
     if (filtros.canal) filas = filas.filter((f) => f.item.pedidos > 0);
     // Un periodo (hoy, semana, mes o fechas propias) o «solo de hoy» deja solo a quienes compraron en ese rango

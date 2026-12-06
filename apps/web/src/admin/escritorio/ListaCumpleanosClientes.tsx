@@ -15,7 +15,7 @@ export interface ClienteCumple {
   ventanaAbierta: boolean;
   /** Celular completo: solo si hay ventana abierta y quien mira tiene mensajes/ver. */
   chatCelular: string | null;
-  /** Es hoy y hay chat abierto o celular registrado. */
+  /** Cumple hoy o en los próximos 7 días y hay chat abierto o celular registrado. */
   puedeSaludar: boolean;
   /** Ya recibió una cortesía de cumpleaños este año (solo se calcula para quien cumple hoy). */
   cortesiaEsteAnio: boolean;
@@ -29,6 +29,8 @@ interface RespuestaClientes {
 interface TextosSaludo {
   saludo: string;
   saludoCortesia: string;
+  anticipado: string;
+  anticipadoCortesia: string;
 }
 
 type Periodo = 'hoy' | '7' | '30';
@@ -173,6 +175,11 @@ function EditorMensajeSaludo() {
         <p style={{ margin: 0, fontSize: 12, color: '#2C4C5D' }}>Usa {'{nombre}'} para poner el nombre de pila del cliente.</p>
         {campo('Saludo normal', 'saludo', 'Sin cortesía.')}
         {campo('Saludo con cortesía', 'saludoCortesia', 'Con la cortesía de cumpleaños (bebida de la carta, válida solo hoy).')}
+        <p style={{ margin: 0, fontSize: 12, color: '#2C4C5D' }}>
+          Para saludar con anticipación (hasta 7 días antes) usa también {'{cuando}'}: pone «mañana» o «el mié 9 dic».
+        </p>
+        {campo('Saludo anticipado', 'anticipado', 'Antes del día, sin cortesía.')}
+        {campo('Saludo anticipado con cortesía', 'anticipadoCortesia', 'Antes del día, con la cortesía válida el día del cumpleaños.')}
         {error && <div role="alert" style={{ fontSize: 13, color: '#8A1C1C' }}>{error}</div>}
         {guardado && <div role="status" style={{ fontSize: 13, color: '#2F7A45', fontWeight: 700 }}>Mensaje guardado</div>}
         <button
@@ -256,7 +263,7 @@ export function ListaCumpleanosClientes({ compacto = false }: { compacto?: boole
                 <div style={{ fontSize: 13, color: hoy ? '#0B2C3E' : '#2C4C5D', fontWeight: hoy ? 700 : 400 }}>
                   {hoy ? '¡Hoy cumple años!' : c.etiqueta} · {c.fecha}
                 </div>
-                {hoy && puedeSaludar && (
+                {puedeSaludar && (
                   <SaludoCliente cliente={c} onListo={() => setRecargar((n) => n + 1)} />
                 )}
               </li>

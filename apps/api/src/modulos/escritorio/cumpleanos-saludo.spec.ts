@@ -10,13 +10,16 @@ const usuario: any = { partyId: 1n, rol: 'MOZO', roles: ['MOZO'] };
 
 function montar(opts: {
   cumpleHoy?: boolean;
+  cumple?: { dia: number; mes: number };
   esCliente?: boolean;
   telefono?: string | null;
   chat?: { id: bigint; telefono: string; party_id: bigint | null } | null;
   entrante?: boolean;
   parametros?: Record<string, unknown>;
 }) {
-  const persona = { nombres: 'Rosa Elena', cumple_dia: opts.cumpleHoy === false ? 1 : 5, cumple_mes: opts.cumpleHoy === false ? 1 : 12 };
+  const persona = opts.cumple
+    ? { nombres: 'Rosa Elena', cumple_dia: opts.cumple.dia, cumple_mes: opts.cumple.mes }
+    : { nombres: 'Rosa Elena', cumple_dia: opts.cumpleHoy === false ? 1 : 5, cumple_mes: opts.cumpleHoy === false ? 1 : 12 };
   const prisma: any = {
     partyRole: {
       findFirst: jest.fn(async () =>
@@ -73,6 +76,23 @@ describe('Saludo de cumpleaños', () => {
     await expect(servicio.saludar('20', false, usuario, undefined, ahora)).rejects.toMatchObject({ response: { codigo: 'NO_ES_CUMPLEANOS_HOY' } });
   });
 
+  it('permite saludar hasta 7 días antes con el texto anticipado, que dice cuándo es', async () => {
+    const { servicio } = montar({ cumple: { dia: 6, mes: 12 }, telefono: '987654321' });
+    const r: any = await servicio.saludar('20', true, usuario, undefined, ahora);
+    const texto = decodeURIComponent(r.url);
+    expect(texto).toContain('Se acerca tu cumpleaños (mañana)');
+    expect(texto).toContain('válida solo ese día');
+    const { servicio: s2 } = montar({ cumple: { dia: 12, mes: 12 }, telefono: '987654321' });
+    expect(decodeURIComponent(((await s2.saludar('20', false, usuario, undefined, ahora)) as any).url)).toContain('el sáb 12 dic');
+  });
+
+  it('no deja saludar con más de 7 días de anticipación ni si ya pasó', async () => {
+    for (const cumple of [{ dia: 13, mes: 12 }, { dia: 4, mes: 12 }]) {
+      const { servicio } = montar({ cumple });
+      await expect(servicio.saludar('20', false, usuario, undefined, ahora)).rejects.toMatchObject({ response: { codigo: 'NO_ES_CUMPLEANOS_HOY' } });
+    }
+  });
+
   it('valida que sea cliente y que el id sea numérico', async () => {
     const { servicio } = montar({ esCliente: false });
     await expect(servicio.saludar('20', false, usuario, undefined, ahora)).rejects.toBeInstanceOf(NotFoundException);
@@ -94,7 +114,7 @@ describe('Saludo de cumpleaños', () => {
     });
     expect(prisma.parametro.upsert).not.toHaveBeenCalled();
     await servicio.guardarTextos({ saludo: 'Hola {nombre}', saludoCortesia: 'Hola {nombre}, cortesía' });
-    expect(prisma.parametro.upsert).toHaveBeenCalledTimes(2);
+    expect(prisma.parametro.upsert).toHaveBeenCalledTimes(4);
   });
 });
 
