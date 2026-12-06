@@ -9,6 +9,7 @@ const miResumen = vi.fn();
 const miCalendario = vi.fn();
 const miPlanilla = vi.fn();
 const miInconsistencias = vi.fn();
+const jsqrMock = vi.fn();
 vi.mock('../miCalendarioApi', () => ({
   miCalendario: (...a: any[]) => miCalendario(...a),
   miPlanilla: (...a: any[]) => miPlanilla(...a),
@@ -26,9 +27,11 @@ vi.mock('../asistenciaApi', async (orig) => ({
   miPropinas: (...a: any[]) => miPropinas(...a),
   miResumen: (...a: any[]) => miResumen(...a),
 }));
-vi.mock('jsqr', () => ({ default: vi.fn().mockReturnValue(null) }));
+vi.mock('jsqr', () => ({ default: (...a: any[]) => jsqrMock(...a) }));
 
 import { MiAsistenciaView } from '../MiAsistenciaView';
+
+const CLAVE_AVANCE = 'caprichos.asistencia.avance';
 
 const base = {
   jornada: '2026-11-06',
@@ -45,6 +48,7 @@ const base = {
 };
 const gps = { coords: { latitude: -12, longitude: -77, accuracy: 7 } };
 const pista = { stop: vi.fn() };
+const MARCA_OK = { ok: true, mensaje: 'Marcaste tu entrada', marca: { estado: 'VALIDA' } };
 
 function prepararDispositivo(camara?: any) {
   (navigator as any).mediaDevices = {
@@ -66,28 +70,31 @@ function prepararDispositivo(camara?: any) {
 
 const pestana = (n: RegExp | string) => screen.getByRole('tab', { name: n });
 const paso = () => screen.getByTestId('ma-anuncio').textContent;
+const codigoInput = () => screen.getByLabelText(/código de 6 dígitos/);
+const botonMarcar = () => screen.getByRole('button', { name: 'Marcar con este código' });
 
-/** Llega hasta «Confirmar» con código escrito, GPS y selfie tomada. */
-async function hastaConfirmar() {
+/** Llega al paso del QR (el último) con acción elegida, GPS leído y selfie tomada. */
+async function hastaQr() {
   fireEvent.click(await screen.findByRole('button', { name: /^Entrada/ }));
-  fireEvent.change(screen.getByLabelText(/código de 6 dígitos/), { target: { value: '123456' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Tomar selfie' }));
-  await screen.findByTestId('resumen-marca');
+  await waitFor(() => expect(paso()).toBe('Paso 4 de 4: Escanea el QR para marcar'));
 }
 
 describe('Mi asistencia en pestañas', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
     window.history.replaceState(null, '', '/');
     miHoy.mockReset().mockResolvedValue(base);
     marcarAsistencia.mockReset();
     marcarManual.mockReset();
+    jsqrMock.mockReset().mockReturnValue(null);
     miPropinas.mockReset().mockResolvedValue([]);
     miResumen.mockReset().mockResolvedValue(null);
     miCalendario.mockReset().mockResolvedValue({ desde: '2026-11-01', hasta: '2026-11-30', dias: [] });
     miPlanilla.mockReset().mockResolvedValue({});
     miInconsistencias.mockReset().mockResolvedValue([]);
+    pista.stop.mockReset();
     prepararDispositivo();
   });
 
@@ -132,17 +139,16 @@ describe('Mi asistencia en pestañas', () => {
 
     it('conserva lo escrito y el paso del marcado al cambiar de pestaña', async () => {
       render(<MiAsistenciaView />);
-      fireEvent.click(await screen.findByRole('button', { name: /^Entrada/ }));
-      fireEvent.change(screen.getByLabelText(/código de 6 dígitos/), { target: { value: '654321' } });
+      await hastaQr();
+      fireEvent.change(codigoInput(), { target: { value: '654321' } });
       fireEvent.click(pestana('Calendario'));
       expect(screen.getAllByRole('tabpanel', { hidden: true })[0]).not.toBeVisible();
       fireEvent.click(pestana('Marcar'));
-      expect(screen.getByLabelText(/código de 6 dígitos/)).toHaveValue('654321');
+      expect(codigoInput()).toHaveValue('654321');
       expect(paso()).toContain('Escanea el QR');
     });
 
     it('apaga la cámara al salir de Marcar', async () => {
-      pista.stop.mockReset();
       render(<MiAsistenciaView />);
       fireEvent.click(await screen.findByRole('button', { name: /^Entrada/ }));
       await waitFor(() => expect((navigator as any).mediaDevices.getUserMedia).toHaveBeenCalled());
@@ -261,127 +267,120 @@ describe('Mi asistencia en pestañas', () => {
   });
 
   describe('asistente de marcado', () => {
-    it('muestra un solo paso a la vez, con «Paso N de 5», progreso y aria-current', async () => {
+    it('muestra un solo paso a la vez, con «Paso N de 4», progreso y aria-current', async () => {
       render(<MiAsistenciaView />);
       await screen.findByTestId('estado-hoy');
-      expect(paso()).toBe('Paso 1 de 5: ¿Qué estás haciendo?');
-      expect(screen.queryByRole('heading', { name: 'Escanea el QR' })).toBeNull();
+      expect(paso()).toBe('Paso 1 de 4: ¿Qué estás haciendo?');
+      expect(screen.queryByRole('heading', { name: 'Escanea el QR para marcar' })).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: /^Entrada/ }));
-      expect(paso()).toBe('Paso 2 de 5: Escanea el QR');
-      expect(screen.getByRole('progressbar')).toHaveAttribute('value', '2');
+      await waitFor(() => expect(paso()).toBe('Paso 3 de 4: Tu selfie'));
+      expect(screen.getByRole('progressbar')).toHaveAttribute('value', '3');
       const actual = within(screen.getByRole('list', { name: 'Pasos de la marca' })).getAllByRole('listitem').find((li) => li.getAttribute('aria-current') === 'step');
-      expect(actual).toHaveTextContent('QR');
-      expect(screen.queryByRole('heading', { name: 'Tu ubicación' })).toBeNull();
+      expect(actual).toHaveTextContent('Selfie');
+      expect(screen.queryByRole('heading', { name: 'Escanea el QR para marcar' })).toBeNull();
     });
 
-    it('recorre acción, QR, ubicación, selfie y confirmar, y registra', async () => {
-      marcarAsistencia.mockResolvedValue({ ok: true, mensaje: 'Marcaste tu entrada', marca: { estado: 'VALIDA' } });
+    it('recorre acción, ubicación, selfie y QR, y registra con el código escrito', async () => {
+      marcarAsistencia.mockResolvedValue(MARCA_OK);
       render(<MiAsistenciaView />);
-      await hastaConfirmar();
-      expect(paso()).toBe('Paso 5 de 5: Confirma tu marca');
-      const resumen = screen.getByTestId('resumen-marca');
-      expect(resumen).toHaveTextContent('Entrada');
-      expect(resumen).toHaveTextContent('± 7 m');
-      expect(within(resumen).getByAltText('Selfie de la marca')).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Confirmar marca' }));
+      await hastaQr();
+      fireEvent.change(codigoInput(), { target: { value: '123456' } });
+      fireEvent.click(botonMarcar());
       await waitFor(() => expect(marcarAsistencia).toHaveBeenCalled());
-      expect(marcarAsistencia.mock.calls[0][0]).toMatchObject({ tipo: 'ENTRADA', codigo: '123456', lat: -12, lng: -77, precision: 7 });
+      expect(marcarAsistencia.mock.calls[0][0]).toMatchObject({ tipo: 'ENTRADA', codigo: '123456', lat: -12, lng: -77, precision: 7, selfie: 'AAAA' });
       expect(await screen.findByText('Marca registrada')).toBeInTheDocument();
     });
 
-    it('Siguiente explica qué falta junto al campo, y se habilita al completarlo', async () => {
+    it('en el paso del QR explica qué falta y solo deja marcar con 6 dígitos (sin Siguiente)', async () => {
       render(<MiAsistenciaView />);
-      fireEvent.click(await screen.findByRole('button', { name: /^Entrada/ }));
-      const siguiente = screen.getByRole('button', { name: 'Siguiente' });
-      expect(siguiente).toBeDisabled();
-      expect(screen.getByTestId('ma-falta')).toHaveTextContent('Falta escanear el QR');
-      expect(siguiente).toHaveAttribute('aria-describedby', 'ma-falta');
-      expect(screen.getByLabelText(/código de 6 dígitos/)).toHaveAttribute('aria-describedby', 'ma-falta');
-      fireEvent.change(screen.getByLabelText(/código de 6 dígitos/), { target: { value: '12345' } });
-      expect(siguiente).toBeDisabled();
-      fireEvent.change(screen.getByLabelText(/código de 6 dígitos/), { target: { value: '123456' } });
-      expect(siguiente).toBeEnabled();
-      expect(screen.queryByTestId('ma-falta')).toBeNull();
+      await hastaQr();
+      expect(screen.queryByRole('button', { name: 'Siguiente' })).toBeNull();
+      expect(screen.getByTestId('ma-falta')).toHaveTextContent('Apunta al QR de la pantalla');
+      expect(codigoInput()).toHaveAttribute('aria-describedby', 'ma-falta');
+      fireEvent.change(codigoInput(), { target: { value: '12345' } });
+      expect(screen.queryByRole('button', { name: 'Marcar con este código' })).toBeNull();
+      fireEvent.change(codigoInput(), { target: { value: '123456' } });
+      expect(botonMarcar()).toBeEnabled();
+      expect(screen.getByTestId('ma-falta').textContent).toBe('');
     });
 
     it('Atrás no pierde el código, la ubicación ni la selfie', async () => {
       render(<MiAsistenciaView />);
-      await hastaConfirmar();
-      fireEvent.click(screen.getByRole('button', { name: 'Atrás' })); // selfie
-      expect(paso()).toBe('Paso 4 de 5: Tu selfie');
+      await hastaQr();
+      fireEvent.change(codigoInput(), { target: { value: '123456' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Atrás' })); // QR -> selfie
+      expect(paso()).toBe('Paso 3 de 4: Tu selfie');
       expect(screen.getByAltText('Selfie tomada')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Tomar selfie' })).toBeNull();
       const llamadasGps = vi.spyOn((navigator as any).geolocation, 'getCurrentPosition');
-      fireEvent.click(screen.getByRole('button', { name: 'Atrás' })); // ubicación
-      expect(paso()).toBe('Paso 3 de 5: Tu ubicación');
+      fireEvent.click(screen.getByRole('button', { name: 'Atrás' })); // selfie -> ubicación
+      expect(paso()).toBe('Paso 2 de 4: Tu ubicación');
       expect(screen.getByTestId('ubicacion-leida')).toHaveTextContent('7 m');
       expect(llamadasGps).not.toHaveBeenCalled(); // no vuelve a leer el GPS
-      fireEvent.click(screen.getByRole('button', { name: 'Atrás' })); // QR
-      expect(screen.getByLabelText(/código de 6 dígitos/)).toHaveValue('123456');
-      fireEvent.click(screen.getByRole('button', { name: 'Atrás' })); // acción
-      expect(paso()).toBe('Paso 1 de 5: ¿Qué estás haciendo?');
+      fireEvent.click(screen.getByRole('button', { name: 'Atrás' })); // ubicación -> acción
+      expect(paso()).toBe('Paso 1 de 4: ¿Qué estás haciendo?');
       expect(screen.getByRole('button', { name: /^Entrada/ })).toHaveAttribute('aria-pressed', 'true');
-      fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
-      expect(await screen.findByTestId('resumen-marca')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Siguiente' })); // -> ubicación (ya leída)
+      fireEvent.click(screen.getByRole('button', { name: 'Siguiente' })); // -> selfie (ya tomada)
+      fireEvent.click(screen.getByRole('button', { name: 'Siguiente' })); // -> QR
+      expect(paso()).toBe('Paso 4 de 4: Escanea el QR para marcar');
+      expect(codigoInput()).toHaveValue('123456');
+      expect(botonMarcar()).toBeEnabled();
     });
 
-    it('QR leído por la cámara: queda marcado y no reabre la cámara al volver', async () => {
-      const jsqr = (await import('jsqr')).default as any;
-      jsqr.mockReturnValue({ data: 'CAPRICHOS-ASIST:1:abc' });
+    it('leer un QR con la cámara en el último paso envía la marca sin pulsar nada más', async () => {
+      marcarAsistencia.mockResolvedValue(MARCA_OK);
+      jsqrMock.mockReturnValue({ data: 'CAPRICHOS-ASIST:1:abc' });
       render(<MiAsistenciaView />);
-      fireEvent.click(await screen.findByRole('button', { name: /^Entrada/ }));
-      await waitFor(() => expect(paso()).toBe('Paso 3 de 5: Tu ubicación'), { timeout: 2500 });
-      fireEvent.click(await screen.findByRole('button', { name: 'Tomar selfie' }));
-      fireEvent.click(await screen.findByRole('button', { name: 'Atrás' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Atrás' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Atrás' }));
-      expect(screen.getByTestId('qr-leido')).toBeInTheDocument();
-      jsqr.mockReturnValue(null);
+      await hastaQr();
+      await waitFor(() => expect(marcarAsistencia).toHaveBeenCalledWith(expect.objectContaining({
+        qr: 'CAPRICHOS-ASIST:1:abc', tipo: 'ENTRADA', lat: -12, lng: -77, selfie: 'AAAA',
+      })), { timeout: 2500 });
+      expect(marcarAsistencia.mock.calls[0][0].codigo).toBeUndefined();
+      expect(await screen.findByText('Marca registrada')).toBeInTheDocument();
     });
 
-    it('si el servidor rechaza por el QR, vuelve al paso del QR con el mensaje y conserva ubicación y selfie', async () => {
-      marcarAsistencia.mockRejectedValue({ mensaje: 'El QR venció o no es válido. Escanea el de la pantalla actual.' });
+    it('tras un rechazo por QR no reenvía el mismo QR, pero sí acepta uno distinto', async () => {
+      marcarAsistencia
+        .mockRejectedValueOnce({ mensaje: 'El QR venció o no es válido. Escanea el de la pantalla actual.' })
+        .mockResolvedValueOnce(MARCA_OK);
+      jsqrMock.mockReturnValue({ data: 'CAPRICHOS-ASIST:9:viejo' });
       render(<MiAsistenciaView />);
-      await hastaConfirmar();
-      fireEvent.click(screen.getByRole('button', { name: 'Confirmar marca' }));
+      await hastaQr();
       expect(await screen.findByTestId('ma-error')).toHaveTextContent('El QR venció');
-      expect(paso()).toBe('Paso 2 de 5: Escanea el QR');
-      expect(screen.getByLabelText(/código de 6 dígitos/)).toHaveValue('');
-      expect(screen.getByRole('alert', { name: '' })).toBeInTheDocument();
+      expect(paso()).toBe('Paso 4 de 4: Escanea el QR para marcar');
+      await new Promise((r) => setTimeout(r, 600)); // el mismo QR sigue a la vista: varias lecturas
+      expect(marcarAsistencia).toHaveBeenCalledTimes(1);
+      jsqrMock.mockReturnValue({ data: 'CAPRICHOS-ASIST:10:nuevo' });
+      await waitFor(() => expect(marcarAsistencia).toHaveBeenCalledTimes(2), { timeout: 2500 });
+      expect(marcarAsistencia.mock.calls[1][0].qr).toBe('CAPRICHOS-ASIST:10:nuevo');
+      expect(await screen.findByText('Marca registrada')).toBeInTheDocument();
     });
 
-    it('si rechaza por la distancia, vuelve a la ubicación y no la relee sola', async () => {
-      marcarAsistencia.mockRejectedValue({ mensaje: 'Estás a 40 m del local. Debes estar a 10 m o menos para marcar.' });
+    it('si se desmonta a mitad del flujo, al volver retoma el paso con aviso y conserva la selfie', async () => {
+      marcarAsistencia.mockResolvedValue(MARCA_OK);
+      const a = render(<MiAsistenciaView />);
+      await hastaQr();
+      expect(JSON.parse(window.sessionStorage.getItem(CLAVE_AVANCE) ?? 'null')).toMatchObject({ tipo: 'ENTRADA', paso: 'escanear', selfie: 'AAAA' });
+      a.unmount();
       render(<MiAsistenciaView />);
-      await hastaConfirmar();
-      const gpsSpy = vi.spyOn((navigator as any).geolocation, 'getCurrentPosition');
-      fireEvent.click(screen.getByRole('button', { name: 'Confirmar marca' }));
-      expect(await screen.findByTestId('ma-error')).toHaveTextContent('Estás a 40 m del local');
-      expect(paso()).toBe('Paso 3 de 5: Tu ubicación');
-      expect(screen.getByRole('button', { name: 'Leer otra vez' })).toBeInTheDocument();
-      expect(gpsSpy).not.toHaveBeenCalled();
+      expect(await screen.findByTestId('avance-retomado')).toHaveTextContent('Retomamos tu marca donde la dejaste.');
+      expect(paso()).toBe('Paso 4 de 4: Escanea el QR para marcar');
+      fireEvent.change(codigoInput(), { target: { value: '123456' } });
+      fireEvent.click(botonMarcar());
+      await waitFor(() => expect(marcarAsistencia).toHaveBeenCalled());
+      expect(marcarAsistencia.mock.calls[0][0]).toMatchObject({ tipo: 'ENTRADA', codigo: '123456', selfie: 'AAAA' });
     });
 
-    it('si rechaza por la foto, vuelve a la selfie', async () => {
-      marcarAsistencia.mockRejectedValue({ mensaje: 'La foto no es válida. Vuelve a tomarla.' });
+    it('al terminar la marca el avance guardado desaparece de sessionStorage', async () => {
+      marcarAsistencia.mockResolvedValue(MARCA_OK);
       render(<MiAsistenciaView />);
-      await hastaConfirmar();
-      fireEvent.click(screen.getByRole('button', { name: 'Confirmar marca' }));
-      expect(await screen.findByTestId('ma-error')).toHaveTextContent('La foto no es válida');
-      expect(paso()).toBe('Paso 4 de 5: Tu selfie');
-      expect(await screen.findByRole('button', { name: 'Tomar selfie' })).toBeInTheDocument();
-    });
-
-    it('un rechazo general (otro celular, ya marcado) vuelve al primer paso', async () => {
-      marcarAsistencia.mockRejectedValue({ mensaje: 'Esa marca ya quedó registrada hoy.' });
-      render(<MiAsistenciaView />);
-      await hastaConfirmar();
-      fireEvent.click(screen.getByRole('button', { name: 'Confirmar marca' }));
-      expect(await screen.findByTestId('ma-error')).toHaveTextContent('ya quedó registrada');
-      expect(paso()).toBe('Paso 1 de 5: ¿Qué estás haciendo?');
+      await hastaQr();
+      expect(window.sessionStorage.getItem(CLAVE_AVANCE)).not.toBeNull();
+      fireEvent.change(codigoInput(), { target: { value: '123456' } });
+      fireEvent.click(botonMarcar());
+      expect(await screen.findByText('Marca registrada')).toBeInTheDocument();
+      expect(window.sessionStorage.getItem(CLAVE_AVANCE)).toBeNull();
     });
 
     it('marcado manual: solo 2 pasos (acción y ubicación), QR y selfie no son necesarios', async () => {
@@ -402,42 +401,91 @@ describe('Mi asistencia en pestañas', () => {
       expect(screen.getAllByRole('listitem').filter((li) => li.getAttribute('aria-current') === 'step')).toHaveLength(1);
     });
 
-    it('GPS denegado: mensaje, Siguiente deshabilitado con la razón y Atrás disponible', async () => {
+    it('GPS denegado: mensaje, Siguiente deshabilitado con la razón y Atrás vuelve a la acción', async () => {
       (navigator as any).geolocation = { getCurrentPosition: (_ok: any, err: any) => err({ code: 1 }) };
       render(<MiAsistenciaView />);
       fireEvent.click(await screen.findByRole('button', { name: /^Entrada/ }));
-      fireEvent.change(screen.getByLabelText(/código de 6 dígitos/), { target: { value: '123456' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
       expect(await screen.findByTestId('error-ubicacion')).toHaveTextContent(/candado/);
       expect(screen.getByRole('button', { name: 'Siguiente' })).toBeDisabled();
       expect(screen.getByTestId('ma-falta')).toHaveTextContent('Falta tu ubicación');
       fireEvent.click(screen.getByRole('button', { name: 'Atrás' }));
-      expect(screen.getByLabelText(/código de 6 dígitos/)).toHaveValue('123456');
+      expect(paso()).toBe('Paso 1 de 4: ¿Qué estás haciendo?');
+      expect(screen.getByRole('button', { name: /^Entrada/ })).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it('cámara de selfie que no abre: continuar sin foto salta a confirmar con aviso de revisión', async () => {
-      const gum = vi.fn().mockResolvedValueOnce({ getTracks: () => [pista] }).mockRejectedValue(Object.assign(new Error('x'), { name: 'NotAllowedError' }));
-      prepararDispositivo(gum);
+    it('cámara de selfie que no abre: continuar sin foto pasa al QR y la marca sale con aviso de revisión', async () => {
+      prepararDispositivo(vi.fn().mockRejectedValue(Object.assign(new Error('x'), { name: 'NotAllowedError' })));
       marcarAsistencia.mockResolvedValue({ ok: true, mensaje: 'Listo', marca: { estado: 'A_REVISAR' } });
       render(<MiAsistenciaView />);
       fireEvent.click(await screen.findByRole('button', { name: /^Entrada/ }));
-      fireEvent.change(screen.getByLabelText(/código de 6 dígitos/), { target: { value: '123456' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
       expect(await screen.findByTestId('error-camara-selfie')).toBeInTheDocument();
       expect(screen.getByTestId('ma-falta')).toHaveTextContent('continúa sin foto');
       fireEvent.click(screen.getByRole('button', { name: 'Continuar sin foto' }));
-      expect(await screen.findByTestId('resumen-marca')).toHaveTextContent('Sin foto (queda para revisión)');
-      fireEvent.click(screen.getByRole('button', { name: 'Atrás' }));
-      expect(screen.getByTestId('sin-foto')).toBeInTheDocument();
+      await waitFor(() => expect(paso()).toBe('Paso 4 de 4: Escanea el QR para marcar'));
+      expect(await screen.findByTestId('error-camara')).toBeInTheDocument();
+      fireEvent.change(codigoInput(), { target: { value: '123456' } });
+      fireEvent.click(botonMarcar());
+      await waitFor(() => expect(marcarAsistencia).toHaveBeenCalled());
+      expect(marcarAsistencia.mock.calls[0][0]).toMatchObject({ tipo: 'ENTRADA', codigo: '123456', sinSelfie: true });
+      expect(marcarAsistencia.mock.calls[0][0].selfie).toBeUndefined();
+      expect(await screen.findByText('Marca registrada')).toBeInTheDocument();
+      expect(screen.getByText(/queda para revisión del administrador/)).toBeInTheDocument();
+    });
+
+    it('si rechaza por el QR, vuelve al paso del QR con el mensaje y conserva ubicación y selfie', async () => {
+      marcarAsistencia.mockRejectedValue({ mensaje: 'El QR venció o no es válido. Escanea el de la pantalla actual.' });
+      render(<MiAsistenciaView />);
+      await hastaQr();
+      fireEvent.change(codigoInput(), { target: { value: '123456' } });
+      fireEvent.click(botonMarcar());
+      expect(await screen.findByTestId('ma-error')).toHaveTextContent('El QR venció');
+      expect(paso()).toBe('Paso 4 de 4: Escanea el QR para marcar');
+      expect(codigoInput()).toHaveValue('');
+      expect(window.sessionStorage.getItem(CLAVE_AVANCE)).toContain('"selfie":"AAAA"');
+    });
+
+    it('si rechaza por la distancia, vuelve a la ubicación y no la relee sola', async () => {
+      marcarAsistencia.mockRejectedValue({ mensaje: 'Estás a 40 m del local. Debes estar a 10 m o menos para marcar.' });
+      render(<MiAsistenciaView />);
+      await hastaQr();
+      fireEvent.change(codigoInput(), { target: { value: '123456' } });
+      const gpsSpy = vi.spyOn((navigator as any).geolocation, 'getCurrentPosition');
+      fireEvent.click(botonMarcar());
+      expect(await screen.findByTestId('ma-error')).toHaveTextContent('Estás a 40 m del local');
+      expect(paso()).toBe('Paso 2 de 4: Tu ubicación');
+      expect(screen.getByRole('button', { name: 'Leer otra vez' })).toBeInTheDocument();
+      expect(gpsSpy).not.toHaveBeenCalled();
+    });
+
+    it('si rechaza por la foto, vuelve a la selfie', async () => {
+      marcarAsistencia.mockRejectedValue({ mensaje: 'La foto no es válida. Vuelve a tomarla.' });
+      render(<MiAsistenciaView />);
+      await hastaQr();
+      fireEvent.change(codigoInput(), { target: { value: '123456' } });
+      fireEvent.click(botonMarcar());
+      expect(await screen.findByTestId('ma-error')).toHaveTextContent('La foto no es válida');
+      expect(paso()).toBe('Paso 3 de 4: Tu selfie');
+      expect(await screen.findByRole('button', { name: 'Tomar selfie' })).toBeInTheDocument();
+    });
+
+    it('un rechazo general (otro celular, ya marcado) vuelve al primer paso', async () => {
+      marcarAsistencia.mockRejectedValue({ mensaje: 'Esa marca ya quedó registrada hoy.' });
+      render(<MiAsistenciaView />);
+      await hastaQr();
+      fireEvent.change(codigoInput(), { target: { value: '123456' } });
+      fireEvent.click(botonMarcar());
+      expect(await screen.findByTestId('ma-error')).toHaveTextContent('ya quedó registrada');
+      expect(paso()).toBe('Paso 1 de 4: ¿Qué estás haciendo?');
     });
 
     it('al terminar ofrece «Hacer otra marca» y vuelve al primer paso', async () => {
       marcarAsistencia.mockResolvedValue({ ok: true, mensaje: 'Marcaste', marca: { estado: 'VALIDA' } });
       render(<MiAsistenciaView />);
-      await hastaConfirmar();
-      fireEvent.click(screen.getByRole('button', { name: 'Confirmar marca' }));
+      await hastaQr();
+      fireEvent.change(codigoInput(), { target: { value: '123456' } });
+      fireEvent.click(botonMarcar());
       fireEvent.click(await screen.findByRole('button', { name: 'Hacer otra marca' }));
-      expect(paso()).toBe('Paso 1 de 5: ¿Qué estás haciendo?');
+      expect(paso()).toBe('Paso 1 de 4: ¿Qué estás haciendo?');
     });
   });
 });

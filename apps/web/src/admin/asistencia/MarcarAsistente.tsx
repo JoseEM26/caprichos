@@ -8,18 +8,38 @@ import { leerQrDeVideo, mensajeErrorCamara, pedirCamara, mensajeErrorUbicacion, 
 import './asistencia.css';
 import './miAsistencia.css';
 
-/** inicio = «¿Qué estás haciendo?»; listo = marca registrada. */
-type Paso = 'inicio' | 'escanear' | 'ubicacion' | 'selfie' | 'confirmar' | 'listo';
+/** inicio = «¿Qué estás haciendo?»; listo = marca registrada. El QR va AL FINAL: vale solo 30 a 60 s, y al escanearlo se envía. */
+type Paso = 'inicio' | 'ubicacion' | 'selfie' | 'escanear' | 'listo';
 type Punto = { lat: number; lng: number; precision: number };
 
 const PASOS: { id: Exclude<Paso, 'listo'>; corto: string; titulo: string }[] = [
   { id: 'inicio', corto: 'Acción', titulo: '¿Qué estás haciendo?' },
-  { id: 'escanear', corto: 'QR', titulo: 'Escanea el QR' },
   { id: 'ubicacion', corto: 'Ubicación', titulo: 'Tu ubicación' },
   { id: 'selfie', corto: 'Selfie', titulo: 'Tu selfie' },
-  { id: 'confirmar', corto: 'Confirmar', titulo: 'Confirma tu marca' },
+  { id: 'escanear', corto: 'QR', titulo: 'Escanea el QR para marcar' },
 ];
 const PASOS_MANUAL = PASOS.filter((p) => p.id === 'inicio' || p.id === 'ubicacion');
+
+/** Avance guardado en la sesión del navegador: si la página se reinicia (p. ej. al abrir la cámara), se retoma. */
+const CLAVE_AVANCE = 'caprichos.asistencia.avance';
+const AVANCE_MAX_MS = 10 * 60_000;
+interface Avance { tipo: TipoMarcaElegido; paso: 'ubicacion' | 'selfie' | 'escanear'; ubicacion: Punto | null; selfie: string | null; sinFoto: boolean; en: number }
+
+function leerAvance(): Avance | null {
+  try {
+    const a = JSON.parse(window.sessionStorage.getItem(CLAVE_AVANCE) ?? 'null') as Avance | null;
+    if (!a || !a.tipo || Date.now() - a.en > AVANCE_MAX_MS || !['ubicacion', 'selfie', 'escanear'].includes(a.paso)) return null;
+    return a;
+  } catch {
+    return null;
+  }
+}
+const guardarAvance = (a: Avance | null) => {
+  try {
+    if (a) window.sessionStorage.setItem(CLAVE_AVANCE, JSON.stringify(a));
+    else window.sessionStorage.removeItem(CLAVE_AVANCE);
+  } catch { /* sin almacenamiento o sin espacio: se pierde solo el respaldo */ }
+};
 
 const MAX_SELFIE_B64 = 200_000 * 1.37; // tamaño base64 máximo aproximado de la foto (límite del servidor: 200 KB)
 
@@ -46,13 +66,12 @@ async function capturarSelfie(video: HTMLVideoElement): Promise<string> {
 
 /** Si el servidor rechaza, a qué paso hay que volver según lo que dice (el mensaje ya viene en español simple). */
 export function pasoDelProblema(mensaje: string): Exclude<Paso, 'listo'> {
-  if (/\bqr\b|c[oó]digo de 6|c[oó]digo.*(venci|v[aá]lido)/i.test(mensaje)) return 'escanear';
+  if (/\bqr\b|c[oó]digo de 6|c[oó]digo.*(venci|v[aá]lido)|ya lo usaste/i.test(mensaje)) return 'escanear';
   if (/del local|ubicaci|gps|precis|se[ñn]al/i.test(mensaje)) return 'ubicacion';
   if (/foto|selfie/i.test(mensaje)) return 'selfie';
   return 'inicio';
 }
 
-const horaAhoraLima = () => new Date().toLocaleTimeString('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit', hour12: false });
 
 /**
  * Asistente de marcado: UNA parte a la vez (acción → QR → ubicación → selfie → confirmar).
@@ -65,13 +84,15 @@ export function MarcarAsistente({ sugerido, puedeMarcar, activo, alRegistrar }: 
   activo: boolean;
   alRegistrar: () => Promise<void>;
 }) {
-  const [paso, setPaso] = useState<Paso>('inicio');
-  const [tipo, setTipo] = useState<TipoMarcaElegido | null>(null);
+  // Si la página se reinició a medias, se retoma lo ya hecho (acción, ubicación, selfie); el QR siempre se vuelve a escanear
+  const [guardado] = useState<Avance | null>(() => leerAvance());
+  const [paso, setPaso] = useState<Paso>(guardado?.paso ?? 'inicio');
+  const [tipo, setTipo] = useState<TipoMarcaElegido | null>(guardado?.tipo ?? null);
   const [codigo, setCodigo] = useState('');
-  const [qrTexto, setQrTexto] = useState<string | null>(null);
-  const [ubicacion, setUbicacion] = useState<Punto | null>(null);
-  const [selfie, setSelfie] = useState<string | null>(null);
-  const [sinFoto, setSinFoto] = useState(false); // la cámara no abrió: se marca sin selfie y queda para revisión
+  const [ubicacion, setUbicacion] = useState<Punto | null>(guardado?.ubicacion ?? null);
+  const [selfie, setSelfie] = useState<string | null>(guardado?.selfie ?? null);
+  const [sinFoto, setSinFoto] = useState(guardado?.sinFoto ?? false); // la cámara no abrió: se marca sin selfie y queda para revisión
+  const [retomado, setRetomado] = useState(guardado !== null);
   const [manual, setManual] = useState(false); // sin QR ni selfie: solo GPS, queda para revisión
   const [enviando, setEnviando] = useState(false);
   const [mensajeOk, setMensajeOk] = useState<string | null>(null);
@@ -80,13 +101,26 @@ export function MarcarAsistente({ sugerido, puedeMarcar, activo, alRegistrar }: 
   const [errorUbic, setErrorUbic] = useState<string | null>(null);
   const [intentoUbic, setIntentoUbic] = useState(0);
   const [forzarUbic, setForzarUbic] = useState(false);
+  const [reinicioQr, setReinicioQr] = useState(0);
   const [modoCamara, setModoCamara] = useState<'environment' | 'user'>('environment');
   const [variasCamaras, setVariasCamaras] = useState(false);
   const video = useRef<HTMLVideoElement | null>(null);
   const flujo = useRef<MediaStream | null>(null);
+  const enviandoRef = useRef(false);
+  const qrRechazado = useRef<string | null>(null); // el último QR que el servidor rechazó: no se vuelve a mandar
+  const enviarRef = useRef<(d?: { u?: Punto; qr?: string }) => Promise<void>>(async () => undefined);
 
   const codigoLimpio = codigo.replace(/\s+/g, '');
   const codigoValido = codigoLimpio.length === 6;
+
+  // Respaldo del avance en la sesión del navegador (no se guarda el modo manual ni el aviso de «listo»)
+  useEffect(() => {
+    if (manual || !tipo || (paso !== 'ubicacion' && paso !== 'selfie' && paso !== 'escanear')) {
+      if (paso === 'inicio' || paso === 'listo') guardarAvance(null);
+      return;
+    }
+    guardarAvance({ tipo, paso, ubicacion, selfie, sinFoto, en: Date.now() });
+  }, [paso, tipo, ubicacion, selfie, sinFoto, manual]);
 
   function detenerCamara() {
     flujo.current?.getTracks().forEach((t) => t.stop());
@@ -106,7 +140,6 @@ export function MarcarAsistente({ sugerido, puedeMarcar, activo, alRegistrar }: 
 
   const limpiarTodo = () => {
     setCodigo('');
-    setQrTexto(null);
     setUbicacion(null);
     setSelfie(null);
     setSinFoto(false);
@@ -114,9 +147,12 @@ export function MarcarAsistente({ sugerido, puedeMarcar, activo, alRegistrar }: 
     setErrorCamara(null);
     setForzarUbic(false);
     setModoCamara('environment');
+    setRetomado(false);
+    qrRechazado.current = null;
+    guardarAvance(null);
   };
 
-  /** Navegar a mano limpia el aviso de error anterior; lo hecho (QR, ubicación, selfie) se conserva. */
+  /** Navegar a mano limpia el aviso de error anterior; lo hecho (ubicación, selfie) se conserva. */
   const ir = (p: Paso) => { setError(null); setPaso(p); };
 
   const elegir = (t: TipoMarcaElegido) => {
@@ -124,7 +160,7 @@ export function MarcarAsistente({ sugerido, puedeMarcar, activo, alRegistrar }: 
     setError(null);
     if (t !== tipo || manual || paso === 'listo') { limpiarTodo(); setManual(false); }
     setTipo(t);
-    setPaso('escanear');
+    setPaso('ubicacion');
   };
 
   const empezarManual = () => {
@@ -136,9 +172,10 @@ export function MarcarAsistente({ sugerido, puedeMarcar, activo, alRegistrar }: 
     setPaso('ubicacion');
   };
 
-  // Escaneo del QR: BarcodeDetector si existe; si no, jsQR. El código manual siempre queda a la vista.
+  // Escaneo del QR (último paso): BarcodeDetector si existe; si no, jsQR. Al leerlo se envía al instante, así llega fresco.
+  // El código manual siempre queda a la vista.
   useEffect(() => {
-    if (paso !== 'escanear' || !activo || qrTexto) return;
+    if (paso !== 'escanear' || !activo || enviando) return;
     let vivo = true;
     let parar: (() => void) | undefined;
     setErrorCamara(null);
@@ -151,8 +188,10 @@ export function MarcarAsistente({ sugerido, puedeMarcar, activo, alRegistrar }: 
           .catch(() => undefined);
         if (!video.current) return;
         parar = leerQrDeVideo(video.current, (texto) => {
-          setQrTexto(texto);
-          setPaso('ubicacion');
+          if (!vivo) return;
+          // Si sigue apuntando al mismo QR que el servidor ya rechazó, se sigue buscando uno nuevo (sin gastar intentos)
+          if (texto === qrRechazado.current) window.setTimeout(() => vivo && setReinicioQr((n) => n + 1), 1000);
+          else void enviarRef.current({ qr: texto });
         });
       } catch (e) {
         if (vivo) setErrorCamara(mensajeErrorCamara(e));
@@ -163,7 +202,7 @@ export function MarcarAsistente({ sugerido, puedeMarcar, activo, alRegistrar }: 
       parar?.();
       detenerCamara();
     };
-  }, [paso, modoCamara, activo, qrTexto]);
+  }, [paso, modoCamara, activo, enviando, reinicioQr]);
 
   // Ubicación al entrar a su paso, solo si aún no la tenemos (con reintento y modo aproximado si el GPS preciso falla)
   useEffect(() => {
@@ -174,7 +213,7 @@ export function MarcarAsistente({ sugerido, puedeMarcar, activo, alRegistrar }: 
       .then((u) => {
         if (cancelado) return;
         setUbicacion(u);
-        if (manual) void enviar({ u });
+        if (manual) void enviarRef.current({ u });
         else setPaso('selfie');
       })
       .catch((e) => {
@@ -198,24 +237,28 @@ export function MarcarAsistente({ sugerido, puedeMarcar, activo, alRegistrar }: 
     try {
       setSelfie(await capturarSelfie(video.current));
       detenerCamara();
-      setPaso('confirmar');
+      setPaso('escanear');
     } catch (e) {
       setError(mensajeDe(e, 'No pudimos tomar la foto.'));
     }
   }
 
-  async function enviar(directo?: { u: Punto }) {
-    const u = directo?.u ?? ubicacion;
-    if (!u || (!directo && !selfie && !sinFoto)) return;
+  /** `d.u`: marca manual (solo ubicación). `d.qr`: QR recién escaneado. Sin nada: usa el código de 6 dígitos escrito. */
+  async function enviar(d?: { u?: Punto; qr?: string }) {
+    const u = d?.u ?? ubicacion;
+    if (!u || enviandoRef.current) return;
+    if (!d?.u && !selfie && !sinFoto) return;
+    if (!d?.u && !d?.qr && !codigoValido) return;
+    enviandoRef.current = true;
     setEnviando(true);
     setError(null);
     try {
       // La persona elige qué está haciendo; si el API aún no conoce `tipo`, lo ignora y interpreta por orden.
-      const r = directo
+      const r = d?.u
         ? await marcarManual({ lat: u.lat, lng: u.lng, precision: u.precision, ...(tipo ? { tipo } : {}) })
         : await marcarAsistencia({
             ...(tipo ? { tipo: tipo as any } : {}),
-            ...(qrTexto ? { qr: qrTexto } : { codigo: codigoLimpio }),
+            ...(d?.qr ? { qr: d.qr } : { codigo: codigoLimpio }),
             lat: u.lat,
             lng: u.lng,
             precision: u.precision,
@@ -223,6 +266,7 @@ export function MarcarAsistente({ sugerido, puedeMarcar, activo, alRegistrar }: 
             dispositivo: identificadorDispositivo(),
           });
       setMensajeOk(r.mensaje + (r.marca.estado === 'A_REVISAR' ? ' (queda para revisión del administrador)' : ''));
+      guardarAvance(null);
       setPaso('listo');
       await alRegistrar();
     } catch (e) {
@@ -232,14 +276,20 @@ export function MarcarAsistente({ sugerido, puedeMarcar, activo, alRegistrar }: 
       // Vuelve al paso del problema y limpia solo lo que falló (lo demás se conserva)
       const destino = manual ? 'inicio' : pasoDelProblema(msg); // en manual solo hay dos pasos
       if (manual) setUbicacion(null);
-      if (destino === 'escanear') { setQrTexto(null); setCodigo(''); }
+      if (destino === 'escanear') {
+        if (d?.qr) qrRechazado.current = d.qr;
+        setCodigo('');
+        setReinicioQr((n) => n + 1);
+      }
       // la ubicación se conserva: se vuelve a leer solo si la persona pulsa «Leer otra vez» (evita un bucle de reintentos)
       if (destino === 'selfie') { setSelfie(null); setSinFoto(false); }
       setPaso(destino);
     } finally {
+      enviandoRef.current = false;
       setEnviando(false);
     }
   }
+  enviarRef.current = enviar;
 
   const lista = manual ? PASOS_MANUAL : PASOS;
   const indice = lista.findIndex((p) => p.id === paso);
@@ -249,34 +299,32 @@ export function MarcarAsistente({ sugerido, puedeMarcar, activo, alRegistrar }: 
   /** Qué falta para pasar al siguiente (null = nada). Se muestra junto al campo y en el aviso del pie. */
   const falta: string | null =
     paso === 'inicio' ? (tipo ? null : 'Falta elegir qué estás haciendo.')
-    : paso === 'escanear' ? (qrTexto || codigoValido ? null : 'Falta escanear el QR o escribir los 6 números de la pantalla.')
+    : paso === 'escanear' ? (codigoValido ? null : 'Apunta al QR de la pantalla: se marca solo al leerlo. O escribe los 6 números.')
     : paso === 'ubicacion' ? (ubicacion ? null : errorUbic ? 'Falta tu ubicación: permite el GPS o usa los botones de arriba.' : 'Falta tu ubicación: espera un momento mientras la leemos.')
     : paso === 'selfie' ? (selfie || sinFoto ? null : 'Falta tu selfie: toma la foto o, si la cámara no abre, continúa sin foto.')
     : null;
 
   const siguiente = () => {
     if (falta) return;
-    if (paso === 'inicio') ir('escanear');
-    else if (paso === 'escanear') ir('ubicacion');
+    if (paso === 'inicio') ir('ubicacion');
     else if (paso === 'ubicacion') ir('selfie');
-    else if (paso === 'selfie') ir('confirmar');
+    else if (paso === 'selfie') ir('escanear');
   };
   const atras = () => {
-    if (paso === 'escanear') ir('inicio');
-    else if (paso === 'ubicacion') ir(manual ? 'inicio' : 'escanear');
+    if (paso === 'ubicacion') ir('inicio');
     else if (paso === 'selfie') ir('ubicacion');
-    else if (paso === 'confirmar') ir('selfie');
+    else if (paso === 'escanear') ir('selfie');
   };
 
   const pie = actual && !(paso === 'inicio' && !tipo) && (
     <div className="ma-pie">
-      {falta && <p className="ma-falta" id="ma-falta" role="note" data-testid="ma-falta">{falta}</p>}
+      {falta && paso !== 'escanear' && <p className="ma-falta" id="ma-falta" role="note" data-testid="ma-falta">{falta}</p>}
       <div className="ma-pie-botones">
         {paso !== 'inicio'
           ? <Boton type="button" variante="secundario" onClick={atras} disabled={enviando}>Atrás</Boton>
           : <span />}
-        {paso === 'confirmar'
-          ? <Boton type="button" tamano="grande" disabled={enviando} onClick={() => void enviar()}>{enviando ? 'Registrando…' : 'Confirmar marca'}</Boton>
+        {paso === 'escanear'
+          ? (codigoValido && <Boton type="button" tamano="grande" disabled={enviando} onClick={() => void enviar()}>{enviando ? 'Registrando…' : 'Marcar con este código'}</Boton>)
           : !(paso === 'ubicacion' && manual) && (
             <Boton type="button" disabled={Boolean(falta)} aria-describedby={falta ? 'ma-falta' : undefined} onClick={siguiente}>Siguiente</Boton>
           )}
@@ -309,10 +357,14 @@ export function MarcarAsistente({ sugerido, puedeMarcar, activo, alRegistrar }: 
         <div role="alert" className="ma-resultado ma-resultado--error" data-testid="ma-error"><strong>No se pudo marcar</strong><span>{error}</span></div>
       )}
 
+      {retomado && paso !== 'inicio' && paso !== 'listo' && !error && (
+        <div role="status" className="as-aviso as-aviso--ok" data-testid="avance-retomado">Retomamos tu marca donde la dejaste.</div>
+      )}
+
       {paso === 'inicio' && (
         <>
           <h3>¿Qué estás haciendo?</h3>
-          <div className="as-ayuda">Elige y escanea el QR del local.</div>
+          <div className="as-ayuda">Elige y sigue los pasos. El QR del local se escanea al final.</div>
           <div className="ma-acciones">
             {[...ORDEN_TIPOS].sort((a, b) => (a === sugerido ? -1 : b === sugerido ? 1 : 0)).map((t) => (
               <button
@@ -340,37 +392,29 @@ export function MarcarAsistente({ sugerido, puedeMarcar, activo, alRegistrar }: 
 
       {paso === 'escanear' && (
         <>
-          <h3>Escanea el QR</h3>
+          <h3>Escanea el QR para marcar</h3>
           {chipTipo}
-          {qrTexto ? (
-            <div role="status" className="as-aviso as-aviso--ok" data-testid="qr-leido">QR leído. Ya puedes seguir.</div>
-          ) : (
-            <>
-              <div className="as-ayuda">Apunta la cámara al QR de la pantalla del local.</div>
-              <video ref={video} muted playsInline autoPlay className="ma-video" />
-              {errorCamara && <div role="alert" className="as-aviso as-aviso--alerta" data-testid="error-camara">{errorCamara}</div>}
-              {variasCamaras && !errorCamara && (
-                <Boton type="button" variante="secundario" onClick={() => setModoCamara((m) => (m === 'environment' ? 'user' : 'environment'))}>
-                  Cambiar cámara
-                </Boton>
-              )}
-            </>
+          <div className="as-ayuda">Apunta la cámara al QR de la pantalla del local: al leerlo se registra tu marca.</div>
+          <video ref={video} muted playsInline autoPlay className="ma-video" />
+          {enviando && <Cargando mensaje="Registrando tu marca…" />}
+          {errorCamara && <div role="alert" className="as-aviso as-aviso--alerta" data-testid="error-camara">{errorCamara}</div>}
+          {variasCamaras && !errorCamara && (
+            <Boton type="button" variante="secundario" onClick={() => setModoCamara((m) => (m === 'environment' ? 'user' : 'environment'))}>
+              Cambiar cámara
+            </Boton>
           )}
-          {qrTexto
-            ? <Boton type="button" variante="secundario" onClick={() => setQrTexto(null)}>Escanear otra vez</Boton>
-            : (
-              <label className="as-campo">
-                O escribe el código de 6 dígitos de la pantalla
-                <input
-                  inputMode="numeric"
-                  maxLength={7}
-                  className="ma-codigo"
-                  value={codigo}
-                  aria-describedby={falta ? 'ma-falta' : undefined}
-                  onChange={(e) => setCodigo(e.target.value)}
-                />
-              </label>
-            )}
+          <label className="as-campo">
+            O escribe el código de 6 dígitos de la pantalla
+            <input
+              inputMode="numeric"
+              maxLength={7}
+              className="ma-codigo"
+              value={codigo}
+              aria-describedby={falta ? 'ma-falta' : undefined}
+              onChange={(e) => setCodigo(e.target.value)}
+            />
+          </label>
+          <p className="ma-falta" id="ma-falta" data-testid="ma-falta">{falta}</p>
         </>
       )}
 
@@ -437,7 +481,7 @@ export function MarcarAsistente({ sugerido, puedeMarcar, activo, alRegistrar }: 
                   <Boton type="button" variante="secundario" onClick={() => { setErrorCamara(null); abrirCamara('user').catch((e) => setErrorCamara(mensajeErrorCamara(e))); }}>
                     Reintentar cámara
                   </Boton>
-                  <Boton type="button" tamano="grande" onClick={() => { setSinFoto(true); setSelfie(null); setPaso('confirmar'); }}>
+                  <Boton type="button" tamano="grande" onClick={() => { setSinFoto(true); setSelfie(null); setPaso('escanear'); }}>
                     Continuar sin foto
                   </Boton>
                   <p className="as-ayuda">Sin foto la marca queda para revisión del administrador.</p>
@@ -445,23 +489,6 @@ export function MarcarAsistente({ sugerido, puedeMarcar, activo, alRegistrar }: 
               )}
             </>
           )}
-        </>
-      )}
-
-      {paso === 'confirmar' && (
-        <>
-          <h3>Confirma tu marca</h3>
-          <dl className="ma-resumen" data-testid="resumen-marca">
-            <div><dt>Marca</dt><dd>{tipo ? ETIQUETA_ACCION[tipo] : 'Marca'}</dd></div>
-            <div><dt>Hora</dt><dd>{horaAhoraLima()}</dd></div>
-            <div><dt>QR</dt><dd>{qrTexto ? 'Leído' : 'Código escrito'}</dd></div>
-            <div><dt>Ubicación</dt><dd>{ubicacion ? `leída (± ${Math.round(ubicacion.precision)} m)` : 'sin leer'}</dd></div>
-            <div>
-              <dt>Selfie</dt>
-              <dd>{selfie ? <img alt="Selfie de la marca" src={`data:image/jpeg;base64,${selfie}`} className="as-selfie ma-miniatura" /> : 'Sin foto (queda para revisión)'}</dd>
-            </div>
-          </dl>
-          <p className="as-ayuda">Confirmar mi marca de ahora: <strong>{tipo ? ETIQUETA_ACCION[tipo] : 'Marca'}</strong></p>
         </>
       )}
 

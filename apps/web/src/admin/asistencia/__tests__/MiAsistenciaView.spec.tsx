@@ -37,9 +37,18 @@ const base = {
   dispositivoVinculado: true,
 };
 
+const gpsOk = { coords: { latitude: -12, longitude: -77, accuracy: 5 } };
+/** Llega al paso del QR (el último): acción elegida, GPS leído y selfie tomada. */
+const hastaQr = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: /^Entrada/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Tomar selfie' }));
+  await waitFor(() => expect(screen.getByTestId('ma-anuncio').textContent).toBe('Paso 4 de 4: Escanea el QR para marcar'));
+};
+
 describe('MiAsistenciaView (celular)', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
     window.history.replaceState(null, '', '/');
     miHoy.mockReset();
     miHistorial.mockReset().mockResolvedValue([]);
@@ -252,9 +261,7 @@ describe('MiAsistenciaView (celular)', () => {
     });
 
     it('si la cámara no abre en la selfie, permite continuar sin foto y la marca viaja con sinSelfie', async () => {
-      const getUserMedia = vi.fn()
-        .mockResolvedValueOnce({ getTracks: () => [pista] }) // escáner del QR
-        .mockRejectedValue(Object.assign(new Error('x'), { name: 'NotAllowedError' })); // selfie
+      const getUserMedia = vi.fn().mockRejectedValue(Object.assign(new Error('x'), { name: 'NotAllowedError' })); // selfie y QR
       preparar({ getCurrentPosition: (ok: any) => ok(gps) }, getUserMedia);
       miHoy.mockResolvedValue({ ...base, localConUbicacion: true });
       marcarAsistencia.mockResolvedValue({ ok: true, mensaje: 'Marcaste tu entrada', marca: { estado: 'A_REVISAR' } });
@@ -262,7 +269,8 @@ describe('MiAsistenciaView (celular)', () => {
       fireEvent.click(await screen.findByRole('button', { name: /^Entrada/ }));
       expect(await screen.findByTestId('error-camara-selfie')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Continuar sin foto' }));
-      fireEvent.click(await screen.findByRole('button', { name: 'Confirmar marca' }));
+      fireEvent.change(await screen.findByLabelText(/código de 6 dígitos/), { target: { value: '123456' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Marcar con este código' }));
       await waitFor(() => expect(marcarAsistencia).toHaveBeenCalled());
       const enviado = marcarAsistencia.mock.calls[0][0];
       expect(enviado.sinSelfie).toBe(true);
@@ -273,13 +281,15 @@ describe('MiAsistenciaView (celular)', () => {
 
   describe('escáner QR por cámara', () => {
     const pista = { stop: vi.fn() };
-    const abrir = async () => {
+    /** Abre la vista y elige Entrada: la selfie (y luego el QR) llegan solos tras la ubicación. */
+    const abrirHastaSelfie = async () => {
       render(<MiAsistenciaView />);
       fireEvent.click(await screen.findByRole('button', { name: /^Entrada/ }));
     };
     beforeEach(() => {
       pista.stop.mockReset();
       miHoy.mockResolvedValue(base);
+      (navigator as any).geolocation = { getCurrentPosition: (ok: any) => ok(gpsOk) };
       delete (window as any).BarcodeDetector;
       Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
       HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined);
@@ -292,15 +302,16 @@ describe('MiAsistenciaView (celular)', () => {
       jsqrMock.mockReset();
     });
 
-    it('sin BarcodeDetector usa jsQR y avanza con el texto del QR tal cual', async () => {
+    it('sin BarcodeDetector usa jsQR y envía la marca con el texto del QR tal cual', async () => {
       (navigator as any).mediaDevices = {
         getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [pista] }),
         enumerateDevices: vi.fn().mockResolvedValue([{ kind: 'videoinput' }, { kind: 'videoinput' }]),
       };
-      (navigator as any).geolocation = { getCurrentPosition: () => undefined };
+      marcarAsistencia.mockResolvedValue({ ok: true, mensaje: 'Marcaste tu entrada', marca: { estado: 'VALIDA' } });
       jsqrMock.mockReturnValue({ data: 'CAPRICHOS-ASIST:123:abcdef' });
-      await abrir();
-      await waitFor(() => expect(screen.getByRole('heading', { name: 'Tu ubicación' })).toBeInTheDocument(), { timeout: 2000 });
+      render(<MiAsistenciaView />);
+      await hastaQr();
+      await waitFor(() => expect(marcarAsistencia).toHaveBeenCalledWith(expect.objectContaining({ qr: 'CAPRICHOS-ASIST:123:abcdef' })), { timeout: 2000 });
       expect(jsqrMock.mock.calls[0][1]).toBe(640); // fotograma reducido a 640 px de ancho
       expect(pista.stop).toHaveBeenCalled(); // cámara apagada al terminar
     });
@@ -311,7 +322,8 @@ describe('MiAsistenciaView (celular)', () => {
         enumerateDevices: vi.fn().mockResolvedValue([{ kind: 'videoinput' }, { kind: 'videoinput' }]),
       };
       jsqrMock.mockReturnValue(null);
-      await abrir();
+      render(<MiAsistenciaView />);
+      await hastaQr();
       fireEvent.click(await screen.findByRole('button', { name: 'Cambiar cámara' }));
       await waitFor(() => expect((navigator as any).mediaDevices.getUserMedia).toHaveBeenLastCalledWith({ video: { facingMode: 'user' }, audio: false }));
       expect(screen.getByText(/código de 6 dígitos/)).toBeInTheDocument();
@@ -321,18 +333,20 @@ describe('MiAsistenciaView (celular)', () => {
       ['NotAllowedError', /candado de la barra/],
       ['NotFoundError', /no tiene cámara/],
       ['NotReadableError', /ocupada/],
-    ])('mensaje claro para %s', async (name, re) => {
+    ])('mensaje claro para %s (en el QR, tras seguir sin foto)', async (name, re) => {
       const e = new Error('x');
       e.name = name;
       (navigator as any).mediaDevices = { getUserMedia: vi.fn().mockRejectedValue(e) };
-      await abrir();
+      await abrirHastaSelfie();
+      fireEvent.click(await screen.findByRole('button', { name: 'Continuar sin foto' }));
       expect(await screen.findByTestId('error-camara')).toHaveTextContent(re);
     });
 
-    it('contexto inseguro pide HTTPS', async () => {
+    it('contexto inseguro pide HTTPS (en el QR, tras seguir sin foto)', async () => {
       Object.defineProperty(window, 'isSecureContext', { value: false, configurable: true });
       (navigator as any).mediaDevices = undefined;
-      await abrir();
+      await abrirHastaSelfie();
+      fireEvent.click(await screen.findByRole('button', { name: 'Continuar sin foto' }));
       expect(await screen.findByTestId('error-camara')).toHaveTextContent('HTTPS');
     });
   });

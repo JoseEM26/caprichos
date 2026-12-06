@@ -29,20 +29,20 @@ Si el administrador aun no fijo la ubicacion del local, al abrir Mi asistencia v
 ## Como se hace: Marcar mi entrada, almuerzo o salida
 1. Entra al sistema con tu usuario. Si estas en la pantalla de ingreso, puedes pulsar Marcar mi asistencia: despues de iniciar sesion te lleva directo a Mi asistencia. En el menu tambien aparece Marcar asistencia.
 2. Arriba lees el estado del dia: "Te falta marcar: Entrada" (o la que toque) y tu turno, por ejemplo "Tu turno: 09:00 a 18:00 (almuerzo 13:00-14:00)". Si no hay turno dice "Hoy no tienes turno programado.".
-3. En la pestana Marcar el marcado va por pasos, una parte a la vez, con "Paso N de 5" y una barra de avance. Paso 1, Que estas haciendo: toca Entrada, Salir a almorzar, Volver del almuerzo o Salida (la sugerida sale primero).
-4. Paso 2, Escanea el QR: apunta la camara al QR de la pantalla del local. Cambia cada 30 segundos, asi que escanea el que esta en pantalla en ese momento. Se lee solo y pasa al siguiente paso.
-5. Paso 3, Tu ubicacion: el celular pide permiso de ubicacion. Acepta. Dice "Leyendo tu ubicacion..." y pasa solo al siguiente paso.
-6. Paso 4, Tu selfie: se abre la camara frontal. Pulsa Tomar selfie.
-7. Paso 5, Confirma tu marca: ves un resumen con la marca, la hora, que el QR fue leido, tu ubicacion y la foto en miniatura. Pulsa Confirmar marca. Veras "Marca registrada" con la hora, por ejemplo "Marcaste Entrada a las 08:58", y el boton Hacer otra marca.
-8. Si algo falta, el boton Siguiente queda apagado y justo encima dice que falta (por ejemplo "Falta escanear el QR o escribir los 6 numeros de la pantalla"). El boton Atras te devuelve al paso anterior sin perder lo que ya hiciste: el QR, la ubicacion y la selfie se conservan. Si cambias de pestana y vuelves, el paso en que ibas tambien se conserva.
+3. En la pestana Marcar el marcado va por pasos, una parte a la vez, con "Paso N de 4" y una barra de avance. Paso 1, Que estas haciendo: toca Entrada, Salir a almorzar, Volver del almuerzo o Salida (la sugerida sale primero).
+4. Paso 2, Tu ubicacion: el celular pide permiso de ubicacion. Acepta. Dice "Leyendo tu ubicacion..." y pasa solo al siguiente paso.
+5. Paso 3, Tu selfie: se abre la camara frontal. Pulsa Tomar selfie y pasa solo al ultimo paso.
+6. Paso 4, Escanea el QR para marcar: apunta la camara al QR de la pantalla del local. Cambia cada 30 segundos, asi que escanea el que esta en pantalla en ese momento (el QR va al final a proposito: asi no se vence mientras haces los otros pasos). Al leerlo se registra tu marca solo, sin pulsar nada mas. Veras "Marca registrada" con la hora, por ejemplo "Marcaste Entrada a las 08:58", y el boton Hacer otra marca.
+7. Si algo falta, el boton Siguiente queda apagado y justo encima dice que falta. El boton Atras te devuelve al paso anterior sin perder lo que ya hiciste: la ubicacion y la selfie se conservan. Si cambias de pestana y vuelves, el paso en que ibas tambien se conserva.
+8. Si el celular reinicia la pagina a medias (por ejemplo al abrir la camara), al volver veras "Retomamos tu marca donde la dejaste": se guardan la accion, la ubicacion y la selfie por 10 minutos y solo te falta escanear el QR.
 9. Si el servidor rechaza la marca (por ejemplo QR vencido, estas lejos del local o la foto no sirve), la pantalla vuelve al paso del problema y explica que hacer.
 Antes: [[asistencia-pantalla]]
 Ver tambien: [[asistencia]]
 
 ## Como se hace: Marcar con el codigo de 6 digitos (si la camara no lee el QR)
-1. En el paso 2, Escanea el QR, mira la pantalla del local: debajo del QR dice "Si la camara no funciona, escribe este codigo" con 6 digitos.
+1. En el paso 4, Escanea el QR para marcar, mira la pantalla del local: debajo del QR dice "Si la camara no funciona, escribe este codigo" con 6 digitos.
 2. En el campo "O escribe el codigo de 6 digitos de la pantalla" escribe los numeros (los espacios no importan).
-3. Pulsa Siguiente (se enciende cuando hay 6 digitos) y sigue con Tu ubicacion, Tu selfie y Confirmar marca como siempre.
+3. Pulsa Marcar con este codigo (aparece cuando hay 6 digitos). Es el ultimo paso: antes ya hiciste Tu ubicacion y Tu selfie.
 4. El codigo tambien cambia cada 30 segundos: si tardas, escribe el nuevo.
 5. Si hay varias camaras y la que se abre no sirve, pulsa Cambiar cámara. Si el navegador bloqueo la camara, el aviso explica como permitirla.
 Antes: [[asistencia-pantalla]]
@@ -56,7 +56,7 @@ En Mi asistencia o en la pantalla de ingreso toca Instalar app. En Chrome o Edge
 ## Como se hace: Marcar el almuerzo
 Marcar el almuerzo es opcional: el almuerzo se paga igual y no se descuenta de tus horas; solo queda registrado cuanto duro. El sistema te sugiere la siguiente marca (Entrada, Salida a almuerzo, Regreso de almuerzo, Salida) y puedes aceptarla o elegir otra.
 1. Cuando sales a almorzar, entra a Mi asistencia: el sistema te pide "Salida a almuerzo" si tu turno tiene almuerzo y ya marcaste entrada.
-2. Haz el mismo recorrido por pasos (QR, Ubicacion, Selfie, Confirmar marca).
+2. Haz el mismo recorrido por pasos (Ubicacion, Selfie y, al final, el QR).
 3. Al volver, repite y marca "Regreso de almuerzo". En el paso 1 puedes elegir otra marca distinta de la sugerida.
 4. Al terminar el dia marca Salida. Una vez que existe la Salida, el sistema avisa "Tu jornada ya tiene salida registrada".
 
