@@ -88,5 +88,8 @@ Pestana Calendario, seccion Reemplazos y cambios de turno. Sirve cuando no puede
 - Marca A revisar: se guarda igual, pero el sistema vio algo raro (precision perfecta de 0 m, mismas coordenadas muchas veces o un salto imposible de ubicacion) y el administrador la revisara. La pantalla lo avisa: "queda para revision del administrador".
 - Nadie puede marcar por mi: el sistema solo acepta la marca desde mi sesion, el QR del local, mi ubicacion dentro del local y mi selfie.
 
+## Meta del bono del dia
+Si ya marcaste asistencia hoy y el dia tiene escala de bono, arriba aparece una franja dorada: "Faltan S/ X para BONO GOLD" (o el nivel siguiente). Se actualiza sola cada minuto. Muestra solo lo que falta, no la venta ni los montos del bono. Si ya se llego al nivel mas alto, dice que llegaron al bono. Quien no marco asistencia hoy no la ve.
+
 ## Quien puede hacerlo
 Todo el personal con usuario: Administrador, Cajero, Cocina, Mozo, Almacen, Repartidor y Supervisor tienen el permiso asistencia/marcar. El repartidor en celular llega por un boton pequeno Asistencia dentro de Repartos. Las marcas de los demas solo las ve el administrador en [[asistencia]].
