@@ -43,3 +43,18 @@ describe('BonoRendimientoService', () => {
     expect(prisma.bonoEscala.create).toHaveBeenCalled();
   });
 });
+
+describe('metaEnVivo', () => {
+  const ahora = new Date('2026-12-07T17:00:00Z');
+  it('quien no marcó hoy no ve nada', async () => {
+    const { svc, prisma } = armar([fila(1, [1])]);
+    prisma.asistenciaMarca = { findFirst: jest.fn().mockResolvedValue(null) };
+    expect(await svc.metaEnVivo(5n, ahora)).toEqual({ visible: false });
+  });
+  it('quien marcó ve el nivel y lo que falta, sin la venta ni los montos', async () => {
+    const { svc, prisma } = armar([fila(1, [1])], 2100);
+    prisma.asistenciaMarca = { findFirst: jest.fn().mockResolvedValue({ id: 1n }) };
+    const r: any = await svc.metaEnVivo(5n, ahora);
+    expect(r).toEqual({ visible: true, nivel: 'Gold', siguiente: 'Platinum', falta: 400 });
+  });
+});

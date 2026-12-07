@@ -4,6 +4,7 @@ import { SIN_ABANDONADOS_EN_LINEA } from '../../comun/pago-online-pendiente';
 import { finDiaLimaIso, hoyLimaIso, inicioDiaLimaIso, sumarDiasIso } from '../../comun/fechas-lima';
 import { UsuarioAutenticado } from '../acceso/acceso.tipos';
 import { AuditoriaService } from '../auditoria/auditoria.service';
+import { jornadaDe } from './asistencia.calculo';
 import { EscalaBono, escalaDelDia, estadoDelDia, validarNiveles } from './bono-rendimiento.calculo';
 
 const fechaDb = (iso: string) => new Date(`${iso}T00:00:00Z`);
@@ -54,6 +55,19 @@ export class BonoRendimientoService {
     // sin escala ese día no hace falta leer las ventas
     const venta = escala ? await this.ventaDelDia(fecha) : 0;
     return { fecha, ...estadoDelDia(venta, escala) };
+  }
+
+  /**
+   * Meta en vivo para quien marcó asistencia hoy: nivel actual y lo que falta para el siguiente. Nunca devuelve la venta
+   * ni los montos del bono. Quien no marcó, o un día sin escala, recibe `visible: false`.
+   */
+  async metaEnVivo(partyId: bigint, ahora = new Date()) {
+    const { jornada } = jornadaDe(ahora);
+    const marco = await this.prisma.asistenciaMarca.findFirst({ where: { party_id: partyId, jornada: fechaDb(jornada), estado: { not: 'ANULADA' } }, select: { id: true } });
+    if (!marco) return { visible: false as const };
+    const e = await this.estado(hoyLimaIso(ahora));
+    if (!e.escala) return { visible: false as const };
+    return { visible: true as const, nivel: e.nivel?.nombre ?? null, siguiente: e.siguiente?.nombre ?? null, falta: e.falta };
   }
 
   /** Primer día cubierto por el bono: el de la creación de la primera escala (no se pagan días anteriores). */
