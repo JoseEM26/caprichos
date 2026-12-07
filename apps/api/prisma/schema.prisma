@@ -3891,3 +3891,32 @@ model CobroVerificacion {
   @@index([estado])
   @@map("cobro_verificacion")
 }
+
+// Bono por rendimiento diario (migración 20270424100000_bono_rendimiento): escalas de venta del día con 3 niveles editables.
+// dias_semana: 0 = domingo … 6 = sábado. Una fecha especial manda sobre el día de la semana.
+model BonoEscala {
+  id              BigInt      @id @default(autoincrement())
+  nombre          String      @db.VarChar(60)
+  dias_semana     Int[]
+  fechas          DateTime[]  @db.Date
+  activo          Boolean     @default(true)
+  creado_en       DateTime    @default(now()) @db.Timestamptz
+  actualizado_en  DateTime    @default(now()) @db.Timestamptz
+  actualizado_por BigInt?
+  niveles         BonoNivel[]
+
+  @@map("bono_escala")
+}
+
+model BonoNivel {
+  id           BigInt     @id @default(autoincrement())
+  escala_id    BigInt
+  escala       BonoEscala @relation(fields: [escala_id], references: [id], onDelete: Cascade)
+  orden        Int
+  nombre       String     @db.VarChar(40)
+  venta_minima Decimal    @db.Decimal(12, 2)
+  bono         Decimal    @default(0) @db.Decimal(12, 2)
+
+  @@unique([escala_id, orden])
+  @@map("bono_nivel")
+}
