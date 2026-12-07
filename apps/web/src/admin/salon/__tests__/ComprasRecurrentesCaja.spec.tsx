@@ -1,8 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { ModalNuevoPedidoMesa } from '../componentes/ModalNuevoPedidoMesa';
 import { salonApi } from '../api';
-import { pedidosApi } from '../../pedidos/pedidosApi';
 import { api } from '../../../comun/api';
 
 vi.mock('../useSalonSocket', () => ({
@@ -45,8 +44,6 @@ const cartaMock = {
     },
   ],
 };
-
-const pedidoCreado = { id: 'ped-9', codigo: 'CP-W009', estado: 'COLA', total: 8.5 };
 
 const cuentaAna = {
   encontrado: true,
