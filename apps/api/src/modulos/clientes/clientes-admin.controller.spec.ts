@@ -19,6 +19,7 @@ import { ClientesService } from './clientes.service';
 import { PuntosService } from './puntos.service';
 import { FacturacionClienteService } from './facturacion-cliente.service';
 import { DireccionesClienteService } from './direcciones-cliente.service';
+import { ComprasRecurrentesService } from './compras-recurrentes.service';
 import { AccesoGuard } from '../acceso/acceso.guard';
 import { PrismaService } from '../../comun/prisma/prisma.service';
 
@@ -48,6 +49,7 @@ describe('ClientesAdminController', () => {
       providers: [
         { provide: ClientesService, useValue: clientesServiceMock },
         { provide: PuntosService, useValue: puntosServiceMock },
+        { provide: ComprasRecurrentesService, useValue: { deCliente: jest.fn().mockResolvedValue([]) } },
         { provide: DireccionesClienteService, useValue: { buscarPorTelefono: jest.fn() } },
         { provide: FacturacionClienteService, useValue: { obtener: jest.fn() } },
         { provide: PrismaService, useValue: {} },
@@ -154,7 +156,7 @@ describe('ClientesAdminController', () => {
       const r: any = await controller.buscarPorTelefono('987654321', { usuario: { partyId: 55n } } as any);
 
       expect(direccionesDe().buscarPorTelefono).toHaveBeenCalledWith('987654321', 55n);
-      expect(r).toEqual({ ...datos, facturacion: undefined });
+      expect(r).toEqual({ ...datos, facturacion: undefined, recurrentes: [] });
       for (const k of ['dniMascara', 'dni', 'correo', 'cumpleanos']) expect(r).not.toHaveProperty(k);
     });
 
