@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../comun/prisma/prisma.service';
 import { SIN_ABANDONADOS_EN_LINEA } from '../../comun/pago-online-pendiente';
-import { finDiaLimaIso, hoyLimaIso, inicioDiaLimaIso } from '../../comun/fechas-lima';
+import { finDiaLimaIso, hoyLimaIso, inicioDiaLimaIso, sumarDiasIso } from '../../comun/fechas-lima';
 import { UsuarioAutenticado } from '../acceso/acceso.tipos';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { EscalaBono, escalaDelDia, estadoDelDia, validarNiveles } from './bono-rendimiento.calculo';
@@ -54,6 +54,84 @@ export class BonoRendimientoService {
     // sin escala ese día no hace falta leer las ventas
     const venta = escala ? await this.ventaDelDia(fecha) : 0;
     return { fecha, ...estadoDelDia(venta, escala) };
+  }
+
+  /** Primer día cubierto por el bono: el de la creación de la primera escala (no se pagan días anteriores). */
+  private async inicio(): Promise<string | null> {
+    const e = await this.prisma.bonoEscala.findFirst({ orderBy: { creado_en: 'asc' }, select: { creado_en: true } });
+    return e ? hoyLimaIso(e.creado_en) : null;
+  }
+
+  /**
+   * Fija el resultado definitivo de los días con la caja ya cerrada (desde que hay escalas) que aún no lo tienen.
+   * Es idempotente: un día fijado no se vuelve a tocar, así una devolución tardía no cambia lo pagado.
+   */
+  async fijarDiasCerrados(desde: string, hasta: string): Promise<void> {
+    const inicio = await this.inicio();
+    if (!inicio) return;
+    const piso = desde > inicio ? desde : inicio;
+    if (piso > hasta) return;
+    const [cajas, hechos, escalas] = await Promise.all([
+      this.prisma.caja.findMany({ where: { estado: { not: 'ABIERTA' }, fecha: { gte: fechaDb(piso), lte: fechaDb(hasta) } }, select: { fecha: true } }),
+      this.prisma.bonoRendimientoDia.findMany({ where: { fecha: { gte: fechaDb(piso), lte: fechaDb(hasta) } }, select: { fecha: true } }),
+      this.listar(),
+    ]);
+    const ya = new Set(hechos.map((h) => isoDe(h.fecha)));
+    for (const c of cajas) {
+      const f = isoDe(c.fecha);
+      if (!ya.has(f)) await this.fijar(f, escalas, 'CIERRE');
+    }
+  }
+
+  private async fijar(fecha: string, escalas: EscalaBono[], origen: 'CIERRE' | 'FORZADO', usuario?: UsuarioAutenticado, motivo?: string) {
+    const escala = escalaDelDia(fecha, escalas);
+    const venta = escala ? await this.ventaDelDia(fecha) : 0;
+    const e = estadoDelDia(venta, escala);
+    await this.prisma.bonoRendimientoDia.createMany({
+      data: [{ fecha: fechaDb(fecha), escala_id: escala ? BigInt(escala.id) : null, escala_nombre: escala?.nombre ?? null, nivel_nombre: e.nivel?.nombre ?? null, venta, bono_total: e.nivel?.bono ?? 0, origen, motivo: motivo ?? null, fijado_por: usuario?.partyId ?? null }],
+      skipDuplicates: true,
+    });
+  }
+
+  /** El ADMIN confirma un día cuya caja no se cerró: queda fijado como FORZADO con su motivo. */
+  async forzarDia(fecha: string, motivoTxt: string, usuario: UsuarioAutenticado, ip?: string) {
+    const motivo = (motivoTxt ?? '').trim();
+    if (motivo.length < 10) throw new BadRequestException({ codigo: 'MOTIVO_REQUERIDO', mensaje: 'Escribe el motivo (mínimo 10 letras)' });
+    if (fecha >= hoyLimaIso()) throw new BadRequestException({ codigo: 'DIA_EN_CURSO', mensaje: 'Solo se puede confirmar un día que ya terminó' });
+    if (await this.prisma.bonoRendimientoDia.findUnique({ where: { fecha: fechaDb(fecha) } })) {
+      throw new ConflictException({ codigo: 'DIA_YA_FIJADO', mensaje: 'Ese día ya tiene su bono definitivo' });
+    }
+    await this.fijar(fecha, await this.listar(), 'FORZADO', usuario, motivo);
+    const fila = await this.prisma.bonoRendimientoDia.findUnique({ where: { fecha: fechaDb(fecha) } });
+    await this.auditar('FORZAR_DIA_BONO', usuario, ip, fila!.id, { despues: { fecha, motivo, bono: Number(fila!.bono_total) } });
+    return this.aDia(fila!);
+  }
+
+  private aDia(f: any) {
+    return { fecha: isoDe(f.fecha), estado: f.origen === 'FORZADO' ? 'FORZADO' : 'DEFINITIVO', escala: f.escala_nombre as string | null, nivel: f.nivel_nombre as string | null, venta: Number(f.venta), bono: Number(f.bono_total), motivo: f.motivo as string | null };
+  }
+
+  /** Estado de cada día de un rango (más reciente primero): definitivo, forzado, pendiente de cierre o en curso. */
+  async dias(desde: string, hasta: string) {
+    await this.fijarDiasCerrados(desde, hasta);
+    const [filas, escalas, inicio] = await Promise.all([
+      this.prisma.bonoRendimientoDia.findMany({ where: { fecha: { gte: fechaDb(desde), lte: fechaDb(hasta) } } }),
+      this.listar(),
+      this.inicio(),
+    ]);
+    const fijados = new Map(filas.map((f) => [isoDe(f.fecha), this.aDia(f)]));
+    const hoy = hoyLimaIso();
+    const salida: Array<ReturnType<BonoRendimientoService['aDia']> | { fecha: string; estado: 'PENDIENTE_CIERRE' | 'EN_CURSO'; escala: string | null; nivel: string | null; venta: number; bono: number; motivo: null }> = [];
+    for (let f = hasta; f >= desde; f = sumarDiasIso(f, -1)) {
+      if (!inicio || f < inicio) break;
+      const fijo = fijados.get(f);
+      if (fijo) { salida.push(fijo); continue; }
+      const escala = escalaDelDia(f, escalas);
+      if (!escala) continue;
+      const e = estadoDelDia(await this.ventaDelDia(f), escala);
+      salida.push({ fecha: f, estado: f >= hoy ? 'EN_CURSO' : 'PENDIENTE_CIERRE', escala: escala.nombre, nivel: e.nivel?.nombre ?? null, venta: e.venta, bono: e.nivel?.bono ?? 0, motivo: null });
+    }
+    return salida;
   }
 
   async crear(dto: { nombre: string; diasSemana: number[]; fechas: string[]; activo?: boolean; niveles: Array<{ nombre: string; ventaMinima: number; bono: number }> }, usuario: UsuarioAutenticado, ip?: string) {

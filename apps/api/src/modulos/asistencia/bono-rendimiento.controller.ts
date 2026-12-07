@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { AccesoGuard } from '../acceso/acceso.guard';
 import { Permiso } from '../acceso/permiso.decorator';
-import { BonoDiaQueryDto, BonoEscalaDto } from './dto/bono-rendimiento.dto';
+import { BonoDiaQueryDto, BonoDiasQueryDto, BonoEscalaDto, BonoForzarDto } from './dto/bono-rendimiento.dto';
 import { BonoRendimientoService } from './bono-rendimiento.service';
 
 const ipDe = (req: any): string | undefined => {
@@ -25,6 +25,18 @@ export class BonoRendimientoController {
   @Permiso('planilla', 'ver')
   dia(@Query() q: BonoDiaQueryDto) {
     return this.bono.estado(q.fecha);
+  }
+
+  @Get('dias')
+  @Permiso('planilla', 'ver')
+  dias(@Query() q: BonoDiasQueryDto) {
+    return this.bono.dias(q.desde, q.hasta);
+  }
+
+  @Post('dias/forzar')
+  @Permiso('planilla', 'administrar')
+  forzar(@Body() dto: BonoForzarDto, @Req() req: any) {
+    return this.bono.forzarDia(dto.fecha, dto.motivo, req.usuario, ipDe(req));
   }
 
   @Post('escalas')

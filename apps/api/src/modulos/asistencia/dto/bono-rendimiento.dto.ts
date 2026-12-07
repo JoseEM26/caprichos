@@ -18,3 +18,13 @@ export class BonoEscalaDto {
 export class BonoDiaQueryDto {
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) fecha?: string;
 }
+
+export class BonoDiasQueryDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) desde!: string;
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) hasta!: string;
+}
+
+export class BonoForzarDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) fecha!: string;
+  @IsString() @MinLength(10) @MaxLength(300) motivo!: string;
+}

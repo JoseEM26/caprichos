@@ -3555,6 +3555,7 @@ model PlanillaPeriodo {
   reabierto_motivo String?
 
   propinasDias PlanillaPropinaDia[]
+  bonosRendimientoDias PlanillaBonoDia[]
 
   @@index([party_id, desde])
   @@map("planilla_periodo")
@@ -3919,4 +3920,35 @@ model BonoNivel {
 
   @@unique([escala_id, orden])
   @@map("bono_nivel")
+}
+
+// Resultado definitivo de un día (se fija al cerrar la caja o lo fuerza el ADMIN con motivo): nivel y bono total del día.
+model BonoRendimientoDia {
+  id            BigInt   @id @default(autoincrement())
+  fecha         DateTime @unique @db.Date
+  escala_id     BigInt?
+  escala_nombre String?  @db.VarChar(60)
+  nivel_nombre  String?  @db.VarChar(40)
+  venta         Decimal  @db.Decimal(12, 2)
+  bono_total    Decimal  @default(0) @db.Decimal(12, 2)
+  origen        String   @db.VarChar(10) // CIERRE | FORZADO
+  motivo        String?
+  fijado_por    BigInt?
+  fijado_en     DateTime @default(now()) @db.Timestamptz
+
+  @@map("bono_rendimiento_dia")
+}
+
+// Lo ya pagado en planilla por cada día de bono (como planilla_propina_dia): evita pagarlo dos veces.
+model PlanillaBonoDia {
+  id                  BigInt          @id @default(autoincrement())
+  party_id            BigInt
+  fecha               DateTime        @db.Date
+  monto_pagado        Decimal         @db.Decimal(12, 2)
+  planilla_periodo_id BigInt
+  periodo             PlanillaPeriodo @relation(fields: [planilla_periodo_id], references: [id])
+
+  @@unique([party_id, fecha, planilla_periodo_id])
+  @@index([party_id, fecha])
+  @@map("planilla_bono_dia")
 }
