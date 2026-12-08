@@ -4,7 +4,7 @@ import { Cargando } from '../../comun/Cargando';
 import { EstadoVacio } from '../../comun/EstadoVacio';
 import { Insignia } from '../../comun/Insignia';
 import { Tarjeta } from '../../comun/Tarjeta';
-import { DIAS_SEMANA, DiaBono, ESCALAS_SUGERIDAS, ETIQUETA_ESTADO_DIA, EscalaBono, EscalaEditable, cambiarBono, crearEscala, diasDelBono, editarEscala, estadoBono, forzarDiaBono, listarEscalas } from './bonoApi';
+import { DIAS_SEMANA, DiaBono, ESCALAS_SUGERIDAS, ETIQUETA_ESTADO_DIA, EscalaBono, EscalaEditable, InterruptorBono, ModoBono, cambiarBono, crearEscala, diasDelBono, editarEscala, estadoBono, forzarDiaBono, listarEscalas } from './bonoApi';
 import { jornadaActual } from './jornada';
 
 type Avisar = (m: string | null) => void;
@@ -74,7 +74,7 @@ function FormEscala({ inicial, ocupado, alGuardar, alCancelar }: { inicial: Esca
 /** Bono por rendimiento diario: escalas editables y estado de cada día (el ADMIN confirma los días sin cierre de caja). */
 export function BonoRendimientoTab({ onError, onOk }: { onError: Avisar; onOk: Avisar }) {
   const [escalas, setEscalas] = useState<EscalaBono[] | null>(null);
-  const [interruptor, setInterruptor] = useState<{ activo: boolean; desde: string | null } | null>(null);
+  const [interruptor, setInterruptor] = useState<InterruptorBono | null>(null);
   const [dias, setDias] = useState<DiaBono[] | null>(null);
   const [editando, setEditando] = useState<number | 'nueva' | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -107,21 +107,26 @@ export function BonoRendimientoTab({ onError, onOk }: { onError: Avisar; onOk: A
   };
 
   if (!escalas || !interruptor) return <Cargando mensaje="Cargando" />;
-  const prendido = interruptor.activo;
+  const modo = interruptor.modo;
+  const desdeTxt = (interruptor.desde ?? '').split('-').reverse().join('/');
+  const cambiar = (m: ModoBono, ok: string) => void ejecutar(async () => { await cambiarBono(m); }, ok);
+  const TEXTO: Record<ModoBono, string> = {
+    APAGADO: 'Apagado: no se muestra la meta, no se calcula ningún día y no se suma nada a la planilla. Al prenderlo o simularlo, solo cuentan los días desde hoy.',
+    SIMULADO: `Simulado desde el ${desdeTxt}: aquí ves la venta de cada día, el nivel y el bono que se habría repartido. NO se paga, NO se suma a la planilla y el personal NO ve la meta.`,
+    PRENDIDO: `Cuenta desde el ${desdeTxt}. La meta se ve en Escritorio y Mi asistencia, y el bono se suma a la planilla.`,
+  };
   return (
     <div className="as-vista">
-      <section aria-label="Interruptor del bono" style={{ border: `1.5px solid ${prendido ? 'var(--cp-green)' : 'var(--cp-line)'}`, borderRadius: 12, padding: 12, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
-        <div>
-          <strong>Bono por rendimiento: {prendido ? 'PRENDIDO' : 'APAGADO'}</strong>
-          <p className="as-ayuda" style={{ margin: '4px 0 0' }}>
-            {prendido
-              ? `Cuenta desde el ${(interruptor.desde ?? '').split('-').reverse().join('/')}. La meta se ve en Escritorio y Mi asistencia, y el bono se suma a la planilla.`
-              : 'Apagado: no se muestra la meta, no se calcula ningún día y no se suma nada a la planilla. Al prenderlo, solo cuentan los días desde hoy.'}
-          </p>
+      <section aria-label="Interruptor del bono" style={{ border: `1.5px solid ${modo === 'PRENDIDO' ? 'var(--cp-green)' : modo === 'SIMULADO' ? 'var(--cp-orange)' : 'var(--cp-line)'}`, borderRadius: 12, padding: 12, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ flex: '1 1 260px' }}>
+          <strong>Bono por rendimiento: {modo}</strong>
+          <p className="as-ayuda" style={{ margin: '4px 0 0' }}>{TEXTO[modo]}</p>
         </div>
-        <Boton type="button" variante={prendido ? 'secundario' : 'primario'} disabled={ocupado} onClick={() => void ejecutar(async () => { await cambiarBono(!prendido); }, prendido ? 'Bono apagado.' : 'Bono prendido. Cuenta desde hoy.')}>
-          {prendido ? 'Apagar bono' : 'Prender bono'}
-        </Boton>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {modo !== 'PRENDIDO' && <Boton type="button" disabled={ocupado} onClick={() => cambiar('PRENDIDO', 'Bono prendido. Cuenta desde hoy.')}>Prender bono</Boton>}
+          {modo !== 'SIMULADO' && <Boton type="button" variante="secundario" disabled={ocupado} onClick={() => cambiar('SIMULADO', 'Bono en simulación: no se paga ni se muestra al personal.')}>Prender simulado</Boton>}
+          {modo !== 'APAGADO' && <Boton type="button" variante="secundario" disabled={ocupado} onClick={() => cambiar('APAGADO', 'Bono apagado.')}>Apagar bono</Boton>}
+        </div>
       </section>
       <p className="as-ayuda">
         Si la venta del día (con envío, sin propina) llega a un nivel, el bono total de ese nivel se reparte entre todos los que marcaron asistencia ese día, según sus horas, y se suma a la planilla.

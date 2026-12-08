@@ -65,14 +65,30 @@ describe('metaEnVivo', () => {
     expect(await svc.activo()).toBe(false);
     expect(await svc.metaEnVivo(5n, ahora)).toEqual({ visible: false });
   });
-  it('prender guarda desde hoy (no paga lo vendido mientras estuvo apagado) y apagar conserva la fecha', async () => {
+  it('modos: prender o simular guardan desde hoy, apagar conserva la fecha; solo PRENDIDO cuenta como activo', async () => {
     const { svc, prisma } = armar([fila(1, [1])], 2100, false);
     const u: any = { partyId: 1n };
-    const r = await svc.cambiarActivo(true, u);
-    expect(r.activo).toBe(true);
+    const r = await svc.cambiarModo('PRENDIDO', u);
+    expect(r).toMatchObject({ modo: 'PRENDIDO', activo: true });
     expect(r.desde).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(prisma.parametro.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: { valor: { activo: true, desde: r.desde } } }));
-    prisma.parametro.findUnique = jest.fn().mockResolvedValue({ valor: { activo: true, desde: '2026-12-01' } });
-    expect(await svc.cambiarActivo(false, u)).toEqual({ activo: false, desde: '2026-12-01' });
+    expect(prisma.parametro.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: { valor: { modo: 'PRENDIDO', desde: r.desde } } }));
+    prisma.parametro.findUnique = jest.fn().mockResolvedValue({ valor: { modo: 'PRENDIDO', desde: '2026-12-01' } });
+    expect(await svc.cambiarModo('APAGADO', u)).toEqual({ modo: 'APAGADO', activo: false, desde: '2026-12-01' });
+    prisma.parametro.findUnique = jest.fn().mockResolvedValue({ valor: { modo: 'SIMULADO', desde: '2026-12-01' } });
+    expect(await svc.activo()).toBe(false);
+    expect((await svc.interruptor()).modo).toBe('SIMULADO');
+  });
+  it('simulado: muestra los días como SIMULADO sin escribir nada ni fijar días, y sin meta para el personal', async () => {
+    const { svc, prisma } = armar([fila(1, [0, 1, 2, 3, 4, 5, 6])], 2600);
+    prisma.parametro.findUnique = jest.fn().mockResolvedValue({ valor: { modo: 'SIMULADO', desde: '2000-01-01' } });
+    prisma.bonoEscala.findFirst = jest.fn().mockResolvedValue({ creado_en: new Date('2026-12-01T12:00:00Z') });
+    prisma.caja = { findMany: jest.fn().mockResolvedValue([{ fecha: new Date('2026-12-07T00:00:00Z') }]) };
+    prisma.bonoRendimientoDia = { findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn() };
+    prisma.asistenciaMarca = { findFirst: jest.fn().mockResolvedValue({ id: 1n }) };
+    const dias: any[] = await svc.dias('2026-12-07', '2026-12-07');
+    expect(dias[0]).toMatchObject({ estado: 'SIMULADO', nivel: 'Platinum', venta: 2600, bono: 120 });
+    expect(prisma.bonoRendimientoDia.createMany).not.toHaveBeenCalled();
+    expect(await svc.metaEnVivo(5n, ahora)).toEqual({ visible: false });
+    await expect(svc.forzarDia('2026-12-01', 'motivo de prueba largo', { partyId: 1n } as any)).rejects.toMatchObject({ response: { codigo: 'BONO_NO_PRENDIDO' } });
   });
 });
