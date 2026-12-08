@@ -3,11 +3,11 @@ import { api } from '../../comun/api';
 export interface NivelBono { orden: number; nombre: string; ventaMinima: number; bono: number }
 export interface EscalaBono { id: number; nombre: string; diasSemana: number[]; fechas: string[]; activo: boolean; niveles: NivelBono[] }
 export type EscalaEditable = Omit<EscalaBono, 'id' | 'niveles'> & { id?: number; niveles: Array<Omit<NivelBono, 'orden'>> };
-export type EstadoDiaBono = 'DEFINITIVO' | 'FORZADO' | 'PENDIENTE_CIERRE' | 'EN_CURSO';
+export type EstadoDiaBono = 'DEFINITIVO' | 'FORZADO' | 'PENDIENTE_CIERRE' | 'EN_CURSO' | 'SIMULADO';
 export interface DiaBono { fecha: string; estado: EstadoDiaBono; escala: string | null; nivel: string | null; venta: number; bono: number; motivo: string | null }
 
 export const DIAS_SEMANA = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
-export const ETIQUETA_ESTADO_DIA: Record<EstadoDiaBono, string> = { DEFINITIVO: 'Definitivo', FORZADO: 'Confirmado por ADMIN', PENDIENTE_CIERRE: 'Pendiente de cierre', EN_CURSO: 'En curso' };
+export const ETIQUETA_ESTADO_DIA: Record<EstadoDiaBono, string> = { DEFINITIVO: 'Definitivo', FORZADO: 'Confirmado por ADMIN', PENDIENTE_CIERRE: 'Pendiente de cierre', EN_CURSO: 'En curso', SIMULADO: 'Simulado (no se paga)' };
 
 const niveles = (v: [number, number, number], b: [number, number, number]) => ['Gold', 'Platinum', 'Diamond'].map((nombre, i) => ({ nombre, ventaMinima: v[i], bono: b[i] }));
 /** Punto de partida editable (Kevin los puede cambiar todos): lunes a viernes, sábado y domingo. */
@@ -25,7 +25,8 @@ export const editarEscala = (id: number, e: EscalaEditable) => api.put<EscalaBon
 export const diasDelBono = (desde: string, hasta: string) => api.get<DiaBono[]>(`/admin/bono-rendimiento/dias?desde=${desde}&hasta=${hasta}`);
 export const forzarDiaBono = (fecha: string, motivo: string) => api.post<DiaBono>('/admin/bono-rendimiento/dias/forzar', { fecha, motivo });
 
-/** Interruptor general del bono (apagado por defecto). `desde` = primer día que cuenta desde que se prendió. */
-export interface InterruptorBono { activo: boolean; desde: string | null }
+/** Interruptor del bono (apagado por defecto). SIMULADO = el ADMIN ve el progreso sin pagar ni mostrar la meta al personal. */
+export type ModoBono = 'APAGADO' | 'SIMULADO' | 'PRENDIDO';
+export interface InterruptorBono { modo: ModoBono; activo: boolean; desde: string | null }
 export const estadoBono = () => api.get<InterruptorBono>('/admin/bono-rendimiento/activo');
-export const cambiarBono = (activo: boolean) => api.put<InterruptorBono>('/admin/bono-rendimiento/activo', { activo });
+export const cambiarBono = (modo: ModoBono) => api.put<InterruptorBono>('/admin/bono-rendimiento/activo', { modo });

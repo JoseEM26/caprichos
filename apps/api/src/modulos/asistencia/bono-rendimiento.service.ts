@@ -9,6 +9,7 @@ import { EscalaBono, escalaDelDia, estadoDelDia, validarNiveles } from './bono-r
 
 /** Clave del parámetro con el interruptor del bono. */
 export const CLAVE_BONO_ACTIVO = 'bono.rendimiento';
+export type ModoBono = 'APAGADO' | 'SIMULADO' | 'PRENDIDO';
 
 const fechaDb = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const isoDe = (d: Date) => d.toISOString().slice(0, 10);
@@ -33,28 +34,34 @@ const aEscala = (e: any): EscalaBono => ({
 export class BonoRendimientoService {
   constructor(private readonly prisma: PrismaService, @Optional() private readonly auditoria?: AuditoriaService) {}
 
-  /** Interruptor general del bono (parametro `bono.rendimiento`). Apagado por defecto: sin meta, sin días fijados y sin pago en planilla. */
-  async interruptor(): Promise<{ activo: boolean; desde: string | null }> {
+  /**
+   * Interruptor del bono (parámetro `bono.rendimiento`), apagado por defecto. Tres modos:
+   * APAGADO = nada; SIMULADO = el ADMIN ve el progreso (venta, nivel, bono que se habría repartido) sin fijar días,
+   * sin meta para el personal y sin sumar nada a la planilla; PRENDIDO = funciona de verdad.
+   */
+  async interruptor(): Promise<{ modo: ModoBono; activo: boolean; desde: string | null }> {
     const fila = await this.prisma.parametro.findUnique({ where: { clave: CLAVE_BONO_ACTIVO } });
-    const v = (fila?.valor ?? {}) as { activo?: unknown; desde?: unknown };
-    return { activo: v.activo === true, desde: typeof v.desde === 'string' ? v.desde : null };
+    const v = (fila?.valor ?? {}) as { modo?: unknown; activo?: unknown; desde?: unknown };
+    const modo: ModoBono = v.modo === 'SIMULADO' || v.modo === 'PRENDIDO' ? v.modo : v.activo === true ? 'PRENDIDO' : 'APAGADO';
+    return { modo, activo: modo === 'PRENDIDO', desde: typeof v.desde === 'string' ? v.desde : null };
   }
 
+  /** true solo si está PRENDIDO de verdad (meta para el personal, días fijados y pago en planilla). */
   async activo(): Promise<boolean> {
-    return (await this.interruptor()).activo;
+    return (await this.interruptor()).modo === 'PRENDIDO';
   }
 
-  /** Prende o apaga el bono. Al prender, solo cuentan los días desde hoy: lo vendido mientras estuvo apagado no se paga. */
-  async cambiarActivo(activo: boolean, usuario: UsuarioAutenticado, ip?: string) {
+  /** Cambia el modo. Al pasar a SIMULADO o PRENDIDO desde otro modo, solo cuentan los días desde hoy. */
+  async cambiarModo(modo: ModoBono, usuario: UsuarioAutenticado, ip?: string) {
     const antes = await this.interruptor();
-    const desde = activo ? (antes.activo && antes.desde ? antes.desde : hoyLimaIso()) : antes.desde;
+    const desde = modo === 'APAGADO' ? antes.desde : antes.modo === modo && antes.desde ? antes.desde : hoyLimaIso();
     await this.prisma.parametro.upsert({
       where: { clave: CLAVE_BONO_ACTIVO },
-      create: { clave: CLAVE_BONO_ACTIVO, valor: { activo, desde } as any },
-      update: { valor: { activo, desde } as any },
+      create: { clave: CLAVE_BONO_ACTIVO, valor: { modo, desde } as any },
+      update: { valor: { modo, desde } as any },
     });
-    await this.auditar(activo ? 'ENCENDER_BONO' : 'APAGAR_BONO', usuario, ip, 0n, { antes, despues: { activo, desde } });
-    return { activo, desde };
+    await this.auditar(`BONO_${modo}`, usuario, ip, 0n, { antes, despues: { modo, desde } });
+    return { modo, activo: modo === 'PRENDIDO', desde };
   }
 
   async listar(): Promise<EscalaBono[]> {
@@ -102,8 +109,8 @@ export class BonoRendimientoService {
   private async inicio(): Promise<string | null> {
     const e = await this.prisma.bonoEscala.findFirst({ orderBy: { creado_en: 'asc' }, select: { creado_en: true } });
     if (!e) return null;
-    const { activo, desde } = await this.interruptor();
-    if (!activo) return null; // apagado: no se fija ningún día
+    const { modo, desde } = await this.interruptor();
+    if (modo === 'APAGADO') return null; // apagado: no hay días que mostrar ni fijar
     const primero = hoyLimaIso(e.creado_en);
     return desde && desde > primero ? desde : primero;
   }
@@ -113,6 +120,7 @@ export class BonoRendimientoService {
    * Es idempotente: un día fijado no se vuelve a tocar, así una devolución tardía no cambia lo pagado.
    */
   async fijarDiasCerrados(desde: string, hasta: string): Promise<void> {
+    if (!(await this.activo())) return; // simulado o apagado: no se fija ni se escribe nada
     const inicio = await this.inicio();
     if (!inicio) return;
     const piso = desde > inicio ? desde : inicio;
@@ -143,6 +151,7 @@ export class BonoRendimientoService {
   async forzarDia(fecha: string, motivoTxt: string, usuario: UsuarioAutenticado, ip?: string) {
     const motivo = (motivoTxt ?? '').trim();
     if (motivo.length < 10) throw new BadRequestException({ codigo: 'MOTIVO_REQUERIDO', mensaje: 'Escribe el motivo (mínimo 10 letras)' });
+    if (!(await this.activo())) throw new BadRequestException({ codigo: 'BONO_NO_PRENDIDO', mensaje: 'El bono no está prendido: no se puede confirmar un día' });
     if (fecha >= hoyLimaIso()) throw new BadRequestException({ codigo: 'DIA_EN_CURSO', mensaje: 'Solo se puede confirmar un día que ya terminó' });
     if (await this.prisma.bonoRendimientoDia.findUnique({ where: { fecha: fechaDb(fecha) } })) {
       throw new ConflictException({ codigo: 'DIA_YA_FIJADO', mensaje: 'Ese día ya tiene su bono definitivo' });
@@ -167,7 +176,8 @@ export class BonoRendimientoService {
     ]);
     const fijados = new Map(filas.map((f) => [isoDe(f.fecha), this.aDia(f)]));
     const hoy = hoyLimaIso();
-    const salida: Array<ReturnType<BonoRendimientoService['aDia']> | { fecha: string; estado: 'PENDIENTE_CIERRE' | 'EN_CURSO'; escala: string | null; nivel: string | null; venta: number; bono: number; motivo: null }> = [];
+    const simulado = (await this.interruptor()).modo === 'SIMULADO';
+    const salida: Array<ReturnType<BonoRendimientoService['aDia']> | { fecha: string; estado: 'PENDIENTE_CIERRE' | 'EN_CURSO' | 'SIMULADO'; escala: string | null; nivel: string | null; venta: number; bono: number; motivo: null }> = [];
     for (let f = hasta; f >= desde; f = sumarDiasIso(f, -1)) {
       if (!inicio || f < inicio) break;
       const fijo = fijados.get(f);
@@ -175,7 +185,7 @@ export class BonoRendimientoService {
       const escala = escalaDelDia(f, escalas);
       if (!escala) continue;
       const e = estadoDelDia(await this.ventaDelDia(f), escala);
-      salida.push({ fecha: f, estado: f >= hoy ? 'EN_CURSO' : 'PENDIENTE_CIERRE', escala: escala.nombre, nivel: e.nivel?.nombre ?? null, venta: e.venta, bono: e.nivel?.bono ?? 0, motivo: null });
+      salida.push({ fecha: f, estado: simulado ? 'SIMULADO' : f >= hoy ? 'EN_CURSO' : 'PENDIENTE_CIERRE', escala: escala.nombre, nivel: e.nivel?.nombre ?? null, venta: e.venta, bono: e.nivel?.bono ?? 0, motivo: null });
     }
     return salida;
   }

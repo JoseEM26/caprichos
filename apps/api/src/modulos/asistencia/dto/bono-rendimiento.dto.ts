@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 
 export class BonoNivelDto {
   @IsString() @MinLength(1) @MaxLength(40) nombre!: string;
@@ -29,6 +29,6 @@ export class BonoForzarDto {
   @IsString() @MinLength(10) @MaxLength(300) motivo!: string;
 }
 
-export class BonoActivoDto {
-  @IsBoolean() activo!: boolean;
+export class BonoModoDto {
+  @IsIn(['APAGADO', 'SIMULADO', 'PRENDIDO']) modo!: 'APAGADO' | 'SIMULADO' | 'PRENDIDO';
 }

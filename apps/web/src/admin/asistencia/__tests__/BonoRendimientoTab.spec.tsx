@@ -19,7 +19,7 @@ const lv = { id: 1, nombre: 'Lunes a viernes', diasSemana: [1, 2, 3, 4, 5], fech
 describe('BonoRendimientoTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(api.estadoBono).mockResolvedValue({ activo: true, desde: '2026-12-01' });
+    vi.mocked(api.estadoBono).mockResolvedValue({ modo: 'PRENDIDO', activo: true, desde: '2026-12-01' });
     vi.mocked(api.diasDelBono).mockResolvedValue([{ fecha: '2026-12-06', estado: 'PENDIENTE_CIERRE', escala: 'Sábado', nivel: 'Gold', venta: 2300, bono: 60, motivo: null }]);
   });
 
@@ -65,22 +65,35 @@ describe('BonoRendimientoTab', () => {
     await waitFor(() => expect(api.forzarDiaBono).toHaveBeenCalledWith('2026-12-06', 'No se cerró la caja ese día'));
   });
 
-  it('apagado muestra el aviso y Prender bono lo prende', async () => {
-    vi.mocked(api.estadoBono).mockResolvedValue({ activo: false, desde: null });
-    vi.mocked(api.cambiarBono).mockResolvedValue({ activo: true, desde: '2026-12-08' });
+  it('apagado muestra el aviso; Prender bono lo prende de verdad y Prender simulado lo simula', async () => {
+    vi.mocked(api.estadoBono).mockResolvedValue({ modo: 'APAGADO', activo: false, desde: null });
+    vi.mocked(api.cambiarBono).mockResolvedValue({ modo: 'PRENDIDO', activo: true, desde: '2026-12-08' });
     vi.mocked(api.listarEscalas).mockResolvedValue([lv]);
     render(<BonoRendimientoTab onError={vi.fn()} onOk={vi.fn()} />);
     expect(await screen.findByText('Bono por rendimiento: APAGADO')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Prender simulado' }));
+    await waitFor(() => expect(api.cambiarBono).toHaveBeenCalledWith('SIMULADO'));
     fireEvent.click(screen.getByRole('button', { name: 'Prender bono' }));
-    await waitFor(() => expect(api.cambiarBono).toHaveBeenCalledWith(true));
+    await waitFor(() => expect(api.cambiarBono).toHaveBeenCalledWith('PRENDIDO'));
   });
 
-  it('prendido ofrece apagarlo', async () => {
+  it('simulado avisa que no paga ni muestra la meta, y ofrece prender de verdad o apagar', async () => {
+    vi.mocked(api.estadoBono).mockResolvedValue({ modo: 'SIMULADO', activo: false, desde: '2026-12-08' });
     vi.mocked(api.listarEscalas).mockResolvedValue([lv]);
-    vi.mocked(api.cambiarBono).mockResolvedValue({ activo: false, desde: '2026-12-01' });
+    render(<BonoRendimientoTab onError={vi.fn()} onOk={vi.fn()} />);
+    expect(await screen.findByText('Bono por rendimiento: SIMULADO')).toBeInTheDocument();
+    expect(screen.getByText(/NO se paga, NO se suma a la planilla/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Prender simulado' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Prender bono' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Apagar bono' })).toBeInTheDocument();
+  });
+
+  it('prendido ofrece apagarlo o pasarlo a simulado', async () => {
+    vi.mocked(api.listarEscalas).mockResolvedValue([lv]);
+    vi.mocked(api.cambiarBono).mockResolvedValue({ modo: 'APAGADO', activo: false, desde: '2026-12-01' });
     render(<BonoRendimientoTab onError={vi.fn()} onOk={vi.fn()} />);
     expect(await screen.findByText('Bono por rendimiento: PRENDIDO')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Apagar bono' }));
-    await waitFor(() => expect(api.cambiarBono).toHaveBeenCalledWith(false));
+    await waitFor(() => expect(api.cambiarBono).toHaveBeenCalledWith('APAGADO'));
   });
 });
