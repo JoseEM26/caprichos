@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { MutableRefObject, useEffect, useState } from 'react';
 import { Boton } from '../../comun/Boton';
 import { ErrorApi } from '../../comun/api';
 import { AfpPersona, TasaAfp, guardarAfp, guardarTasaAfp, obtenerAfp } from '../asistencia/planillaApi';
@@ -9,7 +9,7 @@ const aPct = (f: number | null | undefined) => (f === null || f === undefined ? 
 const aFraccion = (t: string) => (t.trim() === '' ? null : Math.round(Number(t) * 100) / 10000);
 
 /** AFP u ONP de la persona (solo planilla MENSUAL): se descuenta sobre lo ganado del mes + asignación familiar. */
-export function SeccionAfp({ partyId, deshabilitado }: { partyId: string; deshabilitado?: boolean }) {
+export function SeccionAfp({ partyId, deshabilitado, sucioRef }: { partyId: string; deshabilitado?: boolean; /** El modal lee aquí si hay cambios de AFP sin guardar. */ sucioRef?: MutableRefObject<boolean> }) {
   const [tasas, setTasas] = useState<TasaAfp[]>([]);
   const [codigo, setCodigo] = useState('');
   const [tipo, setTipo] = useState<AfpPersona['comisionTipo']>('FLUJO');
@@ -22,6 +22,10 @@ export function SeccionAfp({ partyId, deshabilitado }: { partyId: string; deshab
   const [verTasas, setVerTasas] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
   const [guardando, setGuardando] = useState(false);
+  const [base, setBase] = useState('');
+  const actual = JSON.stringify([codigo, tipo, af, prorratear, pAporte, pPrima, pComision, sis]);
+  const sucio = base !== '' && actual !== base;
+  if (sucioRef) sucioRef.current = sucio;
 
   const cargar = (resp: { tasas: TasaAfp[]; afp: AfpPersona | null }) => {
     const r = resp ?? { tasas: [], afp: null };
@@ -34,6 +38,7 @@ export function SeccionAfp({ partyId, deshabilitado }: { partyId: string; deshab
     setPPrima(aPct(r.afp?.pctPrima));
     setPComision(aPct(r.afp?.pctComision));
     setSis(r.afp?.sisPct ? aPct(r.afp.sisPct) : '');
+    setBase(JSON.stringify([r.afp?.codigo ?? '', r.afp?.comisionTipo ?? 'FLUJO', r.afp && r.afp.asignacionFamiliar ? String(r.afp.asignacionFamiliar) : '', r.afp?.afProrratear ?? true, aPct(r.afp?.pctAporte), aPct(r.afp?.pctPrima), aPct(r.afp?.pctComision), r.afp?.sisPct ? aPct(r.afp.sisPct) : '']));
   };
 
   useEffect(() => {
@@ -98,6 +103,7 @@ export function SeccionAfp({ partyId, deshabilitado }: { partyId: string; deshab
       )}
       <div>
         <Boton type="button" variante="secundario" disabled={bloqueado} onClick={() => void guardar()}>Guardar AFP</Boton>
+        {sucio && <small style={{ marginLeft: 8, color: 'var(--cp-rust)', fontWeight: 700 }}>Cambios sin guardar</small>}
         <button type="button" onClick={() => setVerTasas((v) => !v)} style={{ marginLeft: 8, minHeight: 44, background: 'none', border: 'none', color: 'var(--cp-navy)', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}>
           {verTasas ? 'Ocultar tasas' : 'Ver y editar tasas'}
         </button>

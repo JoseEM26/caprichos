@@ -10,7 +10,7 @@ const ordenar = (a: number[]) => Array.from(new Set(a)).sort((x, y) => x - y);
 const ENTRADA = { minHeight: 44, width: '100%', boxSizing: 'border-box', borderRadius: 8, border: '1.5px solid var(--cp-line)', padding: '0 8px' } as const;
 
 /** Sueldo de la persona (solo ADMIN): modalidad, monto, cómo se calcula el valor hora y a dónde se le paga. */
-export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardarRef }: { partyId: string; deshabilitado?: boolean; /** El modal lo llama con su botón principal: guarda el sueldo si hubo cambios (true = guardado o sin cambios). */ guardarRef?: MutableRefObject<(() => Promise<boolean>) | null>; /** Celular (9 dígitos) que el admin acaba de escribir en el modal y aún no guarda; tiene prioridad sobre el guardado. */ celularSugerido?: string | null }) {
+export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardarRef, sucioRef }: { partyId: string; /** El modal lee aquí si hay cambios de sueldo sin guardar. */ sucioRef?: MutableRefObject<boolean>; deshabilitado?: boolean; /** El modal lo llama con su botón principal: guarda el sueldo si hubo cambios (true = guardado o sin cambios). */ guardarRef?: MutableRefObject<(() => Promise<boolean>) | null>; /** Celular (9 dígitos) que el admin acaba de escribir en el modal y aún no guarda; tiene prioridad sobre el guardado. */ celularSugerido?: string | null }) {
   const [modalidad, setModalidad] = useState<Modalidad>('MENSUAL');
   const [monto, setMonto] = useState('');
   const [metodo, setMetodo] = useState<MetodoValorHora>('DIAS_HORAS');
@@ -74,6 +74,7 @@ export function SeccionSueldo({ partyId, deshabilitado, celularSugerido, guardar
 
   const actual = JSON.stringify([modalidad, monto, metodo, diasMes, horasDia, tarifa, horasExtra, ordenar(descansos), fijoDias, fijoHoras, pagoCelular, pagoMedio, vigenteDesde]);
   const sucio = actual !== base;
+  if (sucioRef) sucioRef.current = sucio;
 
   const sinUmbral = horasExtra.trim() === '';
   const he = Number(horasExtra);

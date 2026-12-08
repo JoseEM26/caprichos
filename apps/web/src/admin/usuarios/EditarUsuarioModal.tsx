@@ -154,6 +154,8 @@ export function EditarUsuarioModal({
   // Foto del horario tal como llegó del servidor o se guardó, para saber si hay cambios sin guardar
   const [horarioBase, setHorarioBase] = useState("");
   const guardarSueldoRef = useRef<(() => Promise<boolean>) | null>(null);
+  const sueldoSucioRef = useRef(false);
+  const afpSucioRef = useRef(false);
   const [horario, setHorario] = useState<HorarioEstado>(horarioVacio);
   const [reemplazos, setReemplazos] = useState<ReemplazosEstado>({});
   const [confirmarHorario, setConfirmarHorario] = useState(false);
@@ -829,8 +831,8 @@ export function EditarUsuarioModal({
       />
       {esAdmin && (rol || usuario.rol) !== "ADMIN" && (
         <>
-          <SeccionSueldo partyId={usuario.partyId} deshabilitado={guardando} celularSugerido={celular9} guardarRef={guardarSueldoRef} />
-          <SeccionAfp partyId={usuario.partyId} deshabilitado={guardando} />
+          <SeccionSueldo partyId={usuario.partyId} deshabilitado={guardando} celularSugerido={celular9} guardarRef={guardarSueldoRef} sucioRef={sueldoSucioRef} />
+          <SeccionAfp partyId={usuario.partyId} deshabilitado={guardando} sucioRef={afpSucioRef} />
           <PanelVinculo partyId={Number(usuario.partyId)} deshabilitado={guardando} />
         </>
       )}
@@ -1146,9 +1148,12 @@ export function EditarUsuarioModal({
         abierto={confirmarAbierto}
         titulo="¿Guardar cambios?"
         mensaje={
-          esAdmin && dniNuevo.trim()
+          (esAdmin && dniNuevo.trim()
             ? `¿Cambiar el DNI de ${usuario.nombres} ${usuario.apellidos}? Si es tu propia cuenta, se cerrará tu sesión.`
-            : `¿Estás seguro de modificar los datos de ${usuario.nombres} ${usuario.apellidos}?`
+            : `¿Estás seguro de modificar los datos de ${usuario.nombres} ${usuario.apellidos}?`) +
+          (sueldoSucioRef.current || afpSucioRef.current
+            ? ` OJO: ${[sueldoSucioRef.current ? "el sueldo" : "", afpSucioRef.current ? "la AFP" : ""].filter(Boolean).join(" y ")} tiene cambios sin guardar. Este botón NO los guarda: usa «Guardar sueldo» o «Guardar AFP» en su cuadro.`
+            : "")
         }
         textoSi="Sí, guardar"
         textoNo="No, cancelar"
