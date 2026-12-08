@@ -7,8 +7,9 @@ const fila = (id: number, dias: number[], fechas: string[] = []) => ({
 });
 const usuario: any = { partyId: 1n };
 
-function armar(escalas: any[], suma = 2600) {
+function armar(escalas: any[], suma = 2600, activo = true) {
   const prisma: any = {
+    parametro: { findUnique: jest.fn().mockResolvedValue({ valor: { activo, desde: null } }), upsert: jest.fn().mockResolvedValue({}) },
     bonoEscala: { findMany: jest.fn().mockResolvedValue(escalas), create: jest.fn().mockResolvedValue(fila(9, [0])) },
     pedido: { aggregate: jest.fn().mockResolvedValue({ _sum: { total: suma } }) },
   };
@@ -56,5 +57,22 @@ describe('metaEnVivo', () => {
     prisma.asistenciaMarca = { findFirst: jest.fn().mockResolvedValue({ id: 1n }) };
     const r: any = await svc.metaEnVivo(5n, ahora);
     expect(r).toEqual({ visible: true, nivel: 'Gold', siguiente: 'Platinum', falta: 400 });
+  });
+  it('apagado (por defecto, sin parámetro): no hay meta aunque haya escala y asistencia', async () => {
+    const { svc, prisma } = armar([fila(1, [1])], 2100);
+    prisma.parametro.findUnique = jest.fn().mockResolvedValue(null);
+    prisma.asistenciaMarca = { findFirst: jest.fn().mockResolvedValue({ id: 1n }) };
+    expect(await svc.activo()).toBe(false);
+    expect(await svc.metaEnVivo(5n, ahora)).toEqual({ visible: false });
+  });
+  it('prender guarda desde hoy (no paga lo vendido mientras estuvo apagado) y apagar conserva la fecha', async () => {
+    const { svc, prisma } = armar([fila(1, [1])], 2100, false);
+    const u: any = { partyId: 1n };
+    const r = await svc.cambiarActivo(true, u);
+    expect(r.activo).toBe(true);
+    expect(r.desde).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(prisma.parametro.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: { valor: { activo: true, desde: r.desde } } }));
+    prisma.parametro.findUnique = jest.fn().mockResolvedValue({ valor: { activo: true, desde: '2026-12-01' } });
+    expect(await svc.cambiarActivo(false, u)).toEqual({ activo: false, desde: '2026-12-01' });
   });
 });

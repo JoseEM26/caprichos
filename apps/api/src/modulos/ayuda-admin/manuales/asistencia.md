@@ -131,3 +131,6 @@ En [[mi-asistencia]], marca con un solo boton y ve cada marca con lo que se inte
 
 ## Quien puede hacerlo
 Solo el Administrador (permiso asistencia/administrar): reportes, selfies, correcciones, configuracion y enlace de la pantalla. El resto del personal solo marca y ve lo suyo en [[mi-asistencia]].
+
+## Como se hace: prender o apagar el bono por rendimiento
+En Asistencia, pestaña Bono, arriba aparece el interruptor Bono por rendimiento: APAGADO o PRENDIDO. Viene apagado por defecto: apagado no se muestra la meta en Escritorio ni en Mi asistencia, no se calcula ningun dia y no se suma nada a la planilla, aunque haya escalas cargadas. Pulsa Prender bono para activarlo: solo cuentan los dias desde ese momento (lo vendido mientras estuvo apagado no se paga) y la fecha queda indicada. Pulsa Apagar bono para detenerlo cuando quieras. Lo ya pagado en planillas cerradas no cambia.

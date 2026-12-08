@@ -46,6 +46,7 @@ export class PlanillaBonoService {
   }
 
   async dePersona(partyId: bigint, periodo: { desde: string; hasta: string }, ahora = new Date()): Promise<BonoPeriodo> {
+    if (!(await this.bono.activo())) return { total: 0, lineas: [] };
     const pagado = await this.yaPagado(partyId);
     const desde = [...pagado.keys()].reduce((m, f) => (f < m ? f : m), periodo.desde);
     const { dias, nivel } = await this.repartoDelRango(desde, periodo.hasta, [...pagado.keys()], ahora);

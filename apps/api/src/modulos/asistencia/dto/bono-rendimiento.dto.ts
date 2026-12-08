@@ -28,3 +28,7 @@ export class BonoForzarDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/) fecha!: string;
   @IsString() @MinLength(10) @MaxLength(300) motivo!: string;
 }
+
+export class BonoActivoDto {
+  @IsBoolean() activo!: boolean;
+}
