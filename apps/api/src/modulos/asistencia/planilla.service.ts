@@ -847,6 +847,8 @@ export class PlanillaService {
     const entradaCalculo = {
       valorHora: vhFijo ?? undefined,
       multiplicadorExtra: multExtra,
+      multiplicadorExtra35: cfg.multiplicadorExtra35,
+      extra35DesdeMin: sueldo.metodo === 'PROGRAMADAS' ? 0 : Math.round((cfg.extra35DesdeHoras ?? 0) * 60),
       horasExtraDesde,
       descansosPagados,
       descansoFijo,
@@ -884,7 +886,7 @@ export class PlanillaService {
     ];
     // Detalle día por día (misma fórmula por día que calcularPlanilla; la suma cierra exacto con el neto)
     const movimientos = movimientosPlanilla(
-      { modalidad: sueldo.modalidad, sueldoPeriodo, dias: diasCalc, penalidadTardanzaPct, extrasAprobadas: extrasSet, consumos, descuentos: [], adelantos: [], multiplicadorExtra: multExtra, horasExtraDesde, descansosPagados, descansoFijo, vinculoDesde, vinculoHasta },
+      { modalidad: sueldo.modalidad, sueldoPeriodo, dias: diasCalc, penalidadTardanzaPct, extrasAprobadas: extrasSet, consumos, descuentos: [], adelantos: [], multiplicadorExtra: multExtra, multiplicadorExtra35: cfg.multiplicadorExtra35, extra35DesdeMin: sueldo.metodo === 'PROGRAMADAS' ? 0 : Math.round((cfg.extra35DesdeHoras ?? 0) * 60), horasExtraDesde, descansosPagados, descansoFijo, vinculoDesde, vinculoHasta },
       {
         consumos: consumos.map((c) => ({ fecha: c.fecha, monto: c.monto, cobrar: c.cobrar, anterior: c.anterior, pedido: c.pedido })),
         ajustes: vigentes.map((a) => ({ tipo: a.tipo, fecha: isoDe(a.fecha), monto: Number(a.monto), motivo: a.motivo, etiqueta: a.tipo === 'DESCUENTO' ? ETIQUETA_DESCUENTO[(CATEGORIAS_DESCUENTO as readonly string[]).includes(a.categoria) ? a.categoria : 'OTRO'] : undefined })),

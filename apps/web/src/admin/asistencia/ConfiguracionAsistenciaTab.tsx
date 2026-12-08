@@ -203,9 +203,11 @@ export function ConfiguracionAsistenciaTab({ onError, onOk, alGuardar }: { onErr
         <p className="as-ayuda">Se marca con el QR de la pantalla del local (tipo de marca: entrada, salida, ida y vuelta del almuerzo). Marcar el almuerzo es opcional.</p>
       </Plegable>
 
-      <Plegable id="cfg-pago" titulo="Pago y valor hora" resumen={`Extra ×${cfg.multiplicadorExtra}`}>
+      <Plegable id="cfg-pago" titulo="Pago y valor hora" resumen={`Extra ×${cfg.multiplicadorExtra}${cfg.extra35DesdeHoras ? ` · ×${cfg.multiplicadorExtra35 ?? 1.35} desde la hora ${cfg.extra35DesdeHoras + 1}` : ''}`}>
         <div className="as-form">
           {campo('multiplicadorExtra', 'Hora extra aprobada: multiplicador', 'Se paga a valor hora × este número (solo si el admin la aprueba). Hoy: 1.25.')}
+          {campo('extra35DesdeHoras', 'Hora extra: segundo tramo desde la hora', 'Horas extra del día desde las que rige el segundo multiplicador (2 = desde la tercera hora). 0 = apagado: todo va al multiplicador normal. Solo en planilla con extras aprobadas.')}
+          {campo('multiplicadorExtra35', 'Hora extra: multiplicador del segundo tramo', 'Se paga a valor hora × este número desde la hora indicada arriba. Hoy: 1.35.')}
           {campo('diasMesDefecto', 'Valor hora: días del mes (general)', 'Sueldo mensual ÷ estos días ÷ horas por día. Se puede cambiar por persona en Usuarios. Hoy: 24.')}
           {campo('horasDiaDefecto', 'Valor hora: horas por día (general)', 'Hoy: 9. Se puede cambiar por persona (ej. 8).')}
           {campo('netflixSemanal', 'Netflix: descuento semanal (S/)', 'Monto por semana que se descuenta a quien lo paga. Otros servicios extra se ponen por persona en la Planilla.')}

@@ -142,6 +142,9 @@ export interface ConfigAsistenciaAdmin {
   tardanzaPenalidadPct?: number;
   /** Hora extra aprobada: multiplicador del valor hora (1.25). */
   multiplicadorExtra: number;
+  /** Segundo tramo de la extra: multiplicador (1.35) y desde cuántas horas extra del día (0 = apagado). */
+  multiplicadorExtra35?: number;
+  extra35DesdeHoras?: number;
   netflixSemanal: number;
   diasMesDefecto: number;
   horasDiaDefecto: number;

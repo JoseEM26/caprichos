@@ -50,3 +50,6 @@ Fija las reglas con las que se acepta una marca de asistencia: desde qué punto 
 
 ## Quien puede hacerlo
 Solo el Administrador (permiso asistencia/administrar). Los demás roles solo marcan su propia asistencia.
+
+## Como se hace: pagar la hora extra al 35 % desde la tercera hora
+En Configuracion de asistencia, cuadro Pago y valor hora, el campo Hora extra: segundo tramo desde la hora indica desde cuantas horas extra del dia rige un segundo multiplicador (2 = desde la tercera hora; 0 = apagado, que es lo normal hoy). El campo Hora extra: multiplicador del segundo tramo (1.35) es cuanto se paga a valor hora desde esa hora. Aplica solo a las horas extra aprobadas por el administrador en la planilla normal; las personas con Horas extra desde (modo planilla) no cambian. El detalle de la planilla dice desde que hora se paga al segundo multiplicador.

@@ -146,10 +146,22 @@ export const penalidadTardanzaDia = (d: DiaPlanilla, vh: number, factorPct: numb
 export const pagoDia = (d: DiaPlanilla, vh: number, extraAprobada: boolean, multExtra = 1): number =>
   pagoTrabajadoDia(d, vh) + (extraAprobada ? pagoExtraDia(d, vh, multExtra) : 0);
 /** Extra de un día: el descanso trabajado (día sin horario) se paga a valor hora normal; el 1,25 es solo para la extra de un día con turno. */
-export const pagoExtraDia = (d: DiaPlanilla, vh: number, multExtra = 1): number => {
+/** Segundo tramo de la extra de un día: desde `desdeMin` minutos extra del día se paga a `mult` en vez del multiplicador normal. */
+export interface TramoExtra { mult: number; desdeMin: number }
+export const pagoExtraDia = (d: DiaPlanilla, vh: number, multExtra = 1, tramo?: TramoExtra | null): number => {
   const esp = extraEspecialMin(d);
-  return ((d.extraMin - esp) / 60) * (d.valorHora ?? vh) * (d.descansoTrabajado ? 1 : multExtra) + (esp / 60) * (d.tarifaEspecial?.tarifaHora ?? 0);
+  const regular = d.extraMin - esp;
+  const v = d.valorHora ?? vh;
+  const especial = (esp / 60) * (d.tarifaEspecial?.tarifaHora ?? 0);
+  if (d.descansoTrabajado) return (regular / 60) * v + especial;
+  // Sin tramo (o apagado) todo va al multiplicador normal, como siempre
+  const normales = tramo && tramo.desdeMin > 0 ? Math.min(regular, tramo.desdeMin) : regular;
+  const altos = regular - normales;
+  return (normales / 60) * v * multExtra + (altos / 60) * v * (tramo?.mult ?? multExtra) + especial;
 };
+/** Tramo de la extra según la configuración: null si está apagado (extra35DesdeHoras = 0) o si no hay segundo multiplicador. */
+export const tramoExtraDe = (e: { multiplicadorExtra35?: number; extra35DesdeMin?: number }): TramoExtra | null =>
+  e.multiplicadorExtra35 && e.extra35DesdeMin && e.extra35DesdeMin > 0 ? { mult: e.multiplicadorExtra35, desdeMin: e.extra35DesdeMin } : null;
 
 /** Regla de tarifa especial que rige una jornada: activa, mismo día de la semana y dentro de su vigencia. */
 export function reglaTarifaDelDia(reglas: readonly ReglaTarifaEspecial[], jornada: string): ReglaTarifaEspecial | null {
@@ -275,6 +287,9 @@ export interface EntradaPlanilla {
   valorHora?: number;
   /** Multiplicador de la hora extra aprobada (defecto 1: método PROGRAMADAS no cambia). */
   multiplicadorExtra?: number;
+  /** Segundo tramo de la extra aprobada (modo normal): multiplicador y minutos extra del día desde los que rige. Sin efecto en modo planilla. */
+  multiplicadorExtra35?: number;
+  extra35DesdeMin?: number;
   /**
    * Modo «planilla» (por persona): horas del PERÍODO a partir de las cuales hay hora extra. Con valor, todo lo trabajado
    * (dentro y fuera del turno) se paga a valor hora normal sin aprobación y solo el exceso sobre este umbral lleva el recargo
@@ -400,7 +415,7 @@ export function calcularPlanilla(e: EntradaPlanilla): ResultadoPlanilla {
   // Las horas del período para el valor hora NO cambian por feriado; solo el pago de esas horas lleva recargo.
   const pagoTrabajado = redondear2(e.dias.reduce((a, d) => a + pagoTrabajadoDia(d, vh), 0));
   // Modo planilla: las horas fuera del turno van a valor hora normal (×1); el recargo del exceso va aparte (extraPlanilla).
-  const pagoExtra = redondear2(e.dias.filter(paga).reduce((a, d) => a + pagoExtraDia(d, vh, umbral !== null ? 1 : mult), 0));
+  const pagoExtra = redondear2(e.dias.filter(paga).reduce((a, d) => a + pagoExtraDia(d, vh, umbral !== null ? 1 : mult, umbral !== null ? null : tramoExtraDe(e)), 0));
   const xp = extraPlanilla(e, vh);
   const dp = descansosPagadosPlanilla(e, vh);
   const total = (xs: number[]) => redondear2(xs.reduce((a, x) => a + x, 0));
@@ -504,7 +519,7 @@ export function movimientosPlanilla(e: EntradaPlanilla, x: DatosMovimientos, net
     if (d.extraMin > 0) {
       const t = d.descansoTrabajado ? `Descanso trabajado (${hm(d.extraMin)})` : `Horas extra (${hm(d.extraMin)})`;
       if (umbral !== null) ing(f, d.descansoTrabajado ? t : `Horas fuera del turno (${hm(d.extraMin)})`, pagoExtraDia(d, vhExacto, 1), 'A valor hora normal');
-      else if (e.extrasAprobadas.has(f)) ing(f, t, pagoExtraDia(d, vhExacto, mult), 'Aprobadas');
+      else if (e.extrasAprobadas.has(f)) ing(f, t, pagoExtraDia(d, vhExacto, mult, tramoExtraDe(e)), tramoExtraDe(e) && d.extraMin > tramoExtraDe(e)!.desdeMin ? `Aprobadas (desde la hora ${tramoExtraDe(e)!.desdeMin / 60 + 1} a ×${tramoExtraDe(e)!.mult})` : 'Aprobadas');
       else info(f, t, 'Sin aprobar, no se paga');
     }
     if (d.tardanzaMin > 0) {

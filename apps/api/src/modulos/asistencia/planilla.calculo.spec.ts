@@ -1,5 +1,7 @@
 import { turnoDe } from './asistencia.calculo';
 import {
+  pagoExtraDia,
+  tramoExtraDe,
   calcularDiaPlanilla,
   calcularPlanilla,
   movimientosPlanilla,
@@ -574,5 +576,20 @@ describe('descansos pagados (modo planilla)', () => {
     const r = calcularPlanilla(ent(nov((n) => (n === 8 ? { estado: 'FALTA' as const, programadaMin: 420, valorHora: 20 } : {})), { valorHora: 10 }));
     expect(r.descansosPagadosDias).toEqual(DOM.map(f));
     expect(r.pagoDescansos).toBe(redondear((420 / 60) * (20 + 10 * 4) * 100)); // 8 nov a 20; los otros 4 con promedio (420) a 10
+  });
+});
+
+describe('segundo tramo de la hora extra (35 %)', () => {
+  const dia = (extraMin: number) => ({ jornada: '2026-12-01', estado: 'CUMPLIO', programadaMin: 480, trabajadaMin: 480, extraMin, tardanzaMin: 0, salidaAnticipadaMin: 0 }) as any;
+  it('apagado: todo al multiplicador normal; con tramo, desde la hora 3 a ×1.35', () => {
+    // 3 h extra a valor hora 10: sin tramo 3×10×1.25 = 37.50; con tramo 2×10×1.25 + 1×10×1.35 = 38.50
+    expect(pagoExtraDia(dia(180), 10, 1.25)).toBeCloseTo(37.5, 2);
+    expect(pagoExtraDia(dia(180), 10, 1.25, null)).toBeCloseTo(37.5, 2);
+    expect(pagoExtraDia(dia(180), 10, 1.25, { mult: 1.35, desdeMin: 120 })).toBeCloseTo(38.5, 2);
+  });
+  it('hasta 2 h no toca el tramo y tramoExtraDe lo apaga con 0', () => {
+    expect(pagoExtraDia(dia(90), 10, 1.25, { mult: 1.35, desdeMin: 120 })).toBeCloseTo(18.75, 2);
+    expect(tramoExtraDe({ multiplicadorExtra35: 1.35, extra35DesdeMin: 0 })).toBeNull();
+    expect(tramoExtraDe({ multiplicadorExtra35: 1.35, extra35DesdeMin: 120 })).toEqual({ mult: 1.35, desdeMin: 120 });
   });
 });
