@@ -6,6 +6,7 @@ import { aHoraTexto, jornadaDe, sumarDias } from './asistencia.calculo';
 import { rolEfectivo } from './asistencia.interpretacion';
 import { AsistenciaService, exigirNoSobreSi } from './asistencia.service';
 import { PlanillaPropinasService } from './planilla-propinas.service';
+import { ConfigAfp, ResultadoAfp, calcularAfp } from './afp.calculo';
 import {
   CATEGORIAS_DESCUENTO,
   DIAS_MES_DEFECTO,
@@ -182,6 +183,94 @@ export class PlanillaService {
     // Historial del sueldo: «vigenteDesde» vacío = desde siempre (el sueldo que ya tenía antes de llevar historial)
     const historial = filas.map((f) => ({ ...sueldoDe(f), vigenteDesde: isoDe(f.vigente_desde) === DESDE_SIEMPRE ? null : isoDe(f.vigente_desde), creadoEn: f.creado_en.toISOString() }));
     return { sueldo: s ? sueldoDe(s) : null, pago: s ? pagoDe(s) : null, historial, ...(celularUsuario ? { celularUsuario } : {}) };
+  }
+
+  // ---------------------------------------------------------------------------
+  // AFP / ONP (solo planilla MENSUAL; sin fila en sueldo_afp = sin descuento)
+  // ---------------------------------------------------------------------------
+
+  /** Descuento AFP/ONP del mes: base = lo ganado + asignación familiar. null si la persona no tiene AFP asignada. */
+  async afpDePersona(id: bigint, r: { ganado: number; pagoExtra: number; recargoExtra: number }, sueldoMensual: number): Promise<ResultadoAfp | null> {
+    const fila = await this.prisma.sueldoAfp.findUnique({ where: { party_id: id }, include: { tasa: true } });
+    if (!fila) return null;
+    const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+    const cfg: ConfigAfp = {
+      comisionTipo: fila.comision_tipo === 'MIXTA' ? 'MIXTA' : 'FLUJO',
+      asignacionFamiliar: Number(fila.asignacion_familiar),
+      afProrratear: fila.af_prorratear,
+      pctAporte: n(fila.pct_aporte),
+      pctPrima: n(fila.pct_prima),
+      pctComision: n(fila.pct_comision),
+      sisPct: Number(fila.sis_pct),
+    };
+    const t = fila.tasa;
+    // Proporción del sueldo ganada (sin extras) para prorratear la asignación familiar, como la plantilla
+    const proporcion = sueldoMensual > 0 ? (r.ganado - r.pagoExtra - r.recargoExtra) / sueldoMensual : 1;
+    return calcularAfp(r.ganado, proporcion, { codigo: t.codigo, nombre: t.nombre, aporte: Number(t.aporte), comisionFlujo: Number(t.comision_flujo), comisionMixta: Number(t.comision_mixta), prima: Number(t.prima) }, cfg);
+  }
+
+  async obtenerAfp(partyId: number) {
+    const [fila, tasas] = await Promise.all([
+      this.prisma.sueldoAfp.findUnique({ where: { party_id: BigInt(partyId) } }),
+      this.listarTasasAfp(),
+    ]);
+    const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+    return {
+      tasas,
+      afp: fila
+        ? { codigo: fila.afp_codigo, comisionTipo: fila.comision_tipo, asignacionFamiliar: Number(fila.asignacion_familiar), afProrratear: fila.af_prorratear, pctAporte: n(fila.pct_aporte), pctPrima: n(fila.pct_prima), pctComision: n(fila.pct_comision), sisPct: Number(fila.sis_pct) }
+        : null,
+    };
+  }
+
+  /** Asigna (o quita con codigo null) la AFP/ONP de una persona. Solo tiene efecto en planilla MENSUAL. */
+  async guardarAfp(
+    partyId: number,
+    dto: { codigo: string | null; comisionTipo?: 'FLUJO' | 'MIXTA'; asignacionFamiliar?: number; afProrratear?: boolean; pctAporte?: number | null; pctPrima?: number | null; pctComision?: number | null; sisPct?: number },
+    usuario: UsuarioAutenticado,
+    ip?: string,
+  ) {
+    const id = BigInt(partyId);
+    exigirNoSobreSi(usuario, id);
+    if (!(await this.prisma.userAccount.findUnique({ where: { party_id: id } }))) throw new NotFoundException({ codigo: 'PERSONA_NO_ENCONTRADA', mensaje: 'Persona no encontrada' });
+    const antes = await this.prisma.sueldoAfp.findUnique({ where: { party_id: id } });
+    if (dto.codigo === null) {
+      if (antes) await this.prisma.sueldoAfp.delete({ where: { party_id: id } });
+    } else {
+      if (!(await this.prisma.afpTasa.findFirst({ where: { codigo: dto.codigo, activo: true } }))) throw new BadRequestException({ codigo: 'AFP_NO_EXISTE', mensaje: 'Esa AFP no existe o está apagada' });
+      // % propios en fracción (0.10 = 10 %); cada uno es opcional y reemplaza a la tabla
+      const datos = {
+        afp_codigo: dto.codigo,
+        comision_tipo: dto.comisionTipo ?? 'FLUJO',
+        asignacion_familiar: dto.asignacionFamiliar ?? 0,
+        af_prorratear: dto.afProrratear ?? true,
+        pct_aporte: dto.pctAporte ?? null,
+        pct_prima: dto.pctPrima ?? null,
+        pct_comision: dto.pctComision ?? null,
+        sis_pct: dto.sisPct ?? 0,
+        actualizado_por: BigInt(usuario.partyId),
+        actualizado_en: new Date(),
+      };
+      await this.prisma.sueldoAfp.upsert({ where: { party_id: id }, create: { party_id: id, ...datos }, update: datos });
+    }
+    await this.auditar('CAMBIO', 'GUARDAR_AFP', usuario, ip, 'sueldo_afp', id, { codigo: dto.codigo, antes: antes?.afp_codigo ?? null });
+    return this.obtenerAfp(partyId);
+  }
+
+  async listarTasasAfp() {
+    const filas = await this.prisma.afpTasa.findMany({ orderBy: { codigo: 'asc' } });
+    return filas.map((t) => ({ codigo: t.codigo, nombre: t.nombre, aporte: Number(t.aporte), comisionFlujo: Number(t.comision_flujo), comisionMixta: Number(t.comision_mixta), prima: Number(t.prima), activo: t.activo }));
+  }
+
+  async guardarTasaAfp(codigo: string, dto: { aporte: number; comisionFlujo: number; comisionMixta: number; prima: number; activo?: boolean }, usuario: UsuarioAutenticado, ip?: string) {
+    const t = await this.prisma.afpTasa.findUnique({ where: { codigo } });
+    if (!t) throw new NotFoundException({ codigo: 'AFP_NO_EXISTE', mensaje: 'Esa AFP no existe' });
+    await this.prisma.afpTasa.update({
+      where: { codigo },
+      data: { aporte: dto.aporte, comision_flujo: dto.comisionFlujo, comision_mixta: dto.comisionMixta, prima: dto.prima, ...(dto.activo === undefined ? {} : { activo: dto.activo }), actualizado_por: BigInt(usuario.partyId), actualizado_en: new Date() },
+    });
+    await this.auditar('CAMBIO', 'EDITAR_TASA_AFP', usuario, ip, 'afp_tasa', 0, { codigo, antes: { aporte: Number(t.aporte), comisionFlujo: Number(t.comision_flujo), comisionMixta: Number(t.comision_mixta), prima: Number(t.prima) }, despues: dto });
+    return this.listarTasasAfp();
   }
 
   async guardarSueldo(
@@ -755,7 +844,7 @@ export class PlanillaService {
     const bonosPersonales = recurrentes.filter((r) => r.cobrar && r.signo === 'BONO').map((r) => r.monto);
     // Propinas del período (reparto por día según horas) más lo pendiente de períodos anteriores. Un rango libre no las incluye.
     const propinas = this.propinasPlanilla && !omitir.rangoLibre ? await this.propinasPlanilla.dePersona(id, periodo, ahora) : { total: 0, lineas: [] };
-    const resultado = calcularPlanilla({
+    const entradaCalculo = {
       valorHora: vhFijo ?? undefined,
       multiplicadorExtra: multExtra,
       horasExtraDesde,
@@ -774,7 +863,12 @@ export class PlanillaService {
       descuentos: [],
       adelantos: vigentes.filter((a) => a.tipo === 'ADELANTO').map((a) => Number(a.monto)),
       vacacionesPagadas: vacPagadas.map((v) => Number(v.monto ?? 0)),
-    });
+    };
+    const resultadoSinAfp = calcularPlanilla(entradaCalculo);
+    // AFP/ONP: solo si se le asignó una y la planilla es MENSUAL (un rango libre es un estimado y no la lleva).
+    const afp = sueldo.modalidad === 'MENSUAL' && !omitir.rangoLibre ? await this.afpDePersona(id, resultadoSinAfp, sueldo.mensual) : null;
+    const resultado = afp ? calcularPlanilla({ ...entradaCalculo, lineasDescuento: [...lineasDescuento, { categoria: 'AFP', monto: afp.total }] }) : resultadoSinAfp;
+    const detalleAfp = afp ? `Base S/ ${afp.asegurable.toFixed(2)} · aporte S/ ${afp.aporte.toFixed(2)} · seguro S/ ${afp.prima.toFixed(2)} · comisión S/ ${afp.comision.toFixed(2)}` : '';
     // Desglose legible de cada parte del neto (mismas cifras que resultado; el neto no cambia)
     const desglose: Array<{ grupo: 'TARDANZA' | 'CONSUMO' | 'ADELANTO' | 'DESCUENTO' | 'PRESTAMO' | 'RECURRENTE' | 'BONO'; concepto: string; monto: number; detalle?: string }> = [
       ...(resultado.penalidadTardanza > 0 ? [{ grupo: 'TARDANZA' as const, concepto: `Tardanza (${resultado.tardanzaMin} min)`, monto: resultado.penalidadTardanza, detalle: 'La hora tarde no se paga y además se descuenta su penalidad' }] : []),
@@ -785,6 +879,7 @@ export class PlanillaService {
       ...recurrentes.filter((r) => r.cobrar && r.signo === 'DESCUENTO').map((r) => ({ grupo: 'RECURRENTE' as const, concepto: r.nombre, monto: r.monto, detalle: ETIQUETA_PERIODICIDAD_API[r.periodicidad] })),
       ...vigentes.filter((a) => a.tipo === 'BONO').map((a) => ({ grupo: 'BONO' as const, concepto: 'Bono', monto: Number(a.monto), detalle: a.motivo as string })),
       ...recurrentes.filter((r) => r.cobrar && r.signo === 'BONO').map((r) => ({ grupo: 'BONO' as const, concepto: r.nombre, monto: r.monto, detalle: ETIQUETA_PERIODICIDAD_API[r.periodicidad] })),
+      ...(afp && afp.total > 0 ? [{ grupo: 'RECURRENTE' as const, concepto: `Descuento ${afp.nombre}`, monto: afp.total, detalle: detalleAfp }] : []),
       ...(propinas.total !== 0 ? [{ grupo: 'BONO' as const, concepto: 'Propinas', monto: propinas.total, detalle: `${propinas.lineas.length} ${propinas.lineas.length === 1 ? 'día' : 'días'}` }] : []),
     ];
     // Detalle día por día (misma fórmula por día que calcularPlanilla; la suma cierra exacto con el neto)
@@ -794,7 +889,10 @@ export class PlanillaService {
         consumos: consumos.map((c) => ({ fecha: c.fecha, monto: c.monto, cobrar: c.cobrar, anterior: c.anterior, pedido: c.pedido })),
         ajustes: vigentes.map((a) => ({ tipo: a.tipo, fecha: isoDe(a.fecha), monto: Number(a.monto), motivo: a.motivo, etiqueta: a.tipo === 'DESCUENTO' ? ETIQUETA_DESCUENTO[(CATEGORIAS_DESCUENTO as readonly string[]).includes(a.categoria) ? a.categoria : 'OTRO'] : undefined })),
         cuotas: cuotas.filter((c) => c.cobrar),
-        recurrentes: recurrentes.filter((r) => r.cobrar).map((r) => ({ nombre: r.nombre, signo: r.signo, monto: r.monto, detalle: ETIQUETA_PERIODICIDAD_API[r.periodicidad] })),
+        recurrentes: [
+          ...recurrentes.filter((r) => r.cobrar).map((r) => ({ nombre: r.nombre, signo: r.signo, monto: r.monto, detalle: ETIQUETA_PERIODICIDAD_API[r.periodicidad] })),
+          ...(afp && afp.total > 0 ? [{ nombre: `Descuento ${afp.nombre}`, signo: 'DESCUENTO' as const, monto: afp.total, detalle: detalleAfp }] : []),
+        ],
         vacacionesPagadas: vacPagadas.map((v) => ({ fecha: isoDe(v.fecha_desde), monto: Number(v.monto ?? 0), dias: Number(v.dias) })),
         propinas: propinas.lineas.map((l) => ({ fecha: l.fecha, concepto: l.pendiente ? `Propina pendiente del ${l.fecha.slice(8, 10)}/${l.fecha.slice(5, 7)}` : 'Propinas', monto: l.monto, detalle: `${l.horas} h de ${l.horasTotales} h · ${l.porcentaje}% de S/ ${l.totalLocal.toFixed(2)}` })),
       },
@@ -842,6 +940,7 @@ export class PlanillaService {
         diferencia: resultado.neto,
       },
       cuotas,
+      afp,
       recurrentes,
       recurrentesFueraDePeriodo,
       desglose,

@@ -3411,6 +3411,41 @@ model SueldoVigencia {
   @@map("sueldo_vigencia")
 }
 
+/// Tasas de AFP/ONP (migración 20270425100000_afp_planilla). Fracciones: 0.10 = 10 %. Editables por el ADMIN.
+model AfpTasa {
+  codigo          String   @id @db.VarChar(12)
+  nombre          String   @db.VarChar(40)
+  aporte          Decimal  @default(0) @db.Decimal(6, 4)
+  comision_flujo  Decimal  @default(0) @db.Decimal(6, 4)
+  comision_mixta  Decimal  @default(0) @db.Decimal(6, 4)
+  prima           Decimal  @default(0) @db.Decimal(6, 4)
+  activo          Boolean  @default(true)
+  actualizado_en  DateTime @default(now()) @db.Timestamptz
+  actualizado_por BigInt?
+  sueldos         SueldoAfp[]
+
+  @@map("afp_tasa")
+}
+
+/// AFP/ONP asignada a una persona de planilla MENSUAL: sin fila = sin descuento.
+model SueldoAfp {
+  party_id            BigInt   @id
+  afp_codigo          String   @db.VarChar(12)
+  comision_tipo       String   @default("FLUJO") @db.VarChar(6) // FLUJO | MIXTA
+  asignacion_familiar Decimal  @default(0) @db.Decimal(10, 2)
+  af_prorratear       Boolean  @default(true)
+  pct_aporte          Decimal? @db.Decimal(6, 4)
+  pct_prima           Decimal? @db.Decimal(6, 4)
+  pct_comision        Decimal? @db.Decimal(6, 4)
+  /// Seguro del empleador (SIS): solo informativo, no se descuenta
+  sis_pct             Decimal  @default(0) @db.Decimal(6, 4)
+  actualizado_en      DateTime @default(now()) @db.Timestamptz
+  actualizado_por     BigInt?
+  tasa                AfpTasa  @relation(fields: [afp_codigo], references: [codigo])
+
+  @@map("sueldo_afp")
+}
+
 model PlanillaAjuste {
   id             BigInt    @id @default(autoincrement())
   party_id       BigInt

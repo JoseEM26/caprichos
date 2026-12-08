@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -182,4 +182,24 @@ export class TarifaEspecialDto {
   /** false = desactiva la regla (no se borra: queda en el historial). */
   @IsOptional() @IsBoolean() activa?: boolean;
   @IsOptional() @IsString() @MaxLength(200) nota?: string;
+}
+
+/** AFP/ONP de una persona (planilla mensual). codigo null = quitarla. Porcentajes como fracción: 0.10 = 10 %. */
+export class AfpPersonaDto {
+  @ValidateIf((_o, v) => v !== null) @IsString() @Matches(/^[A-Z]{3,12}$/) codigo!: string | null;
+  @IsOptional() @IsIn(['FLUJO', 'MIXTA']) comisionTipo?: 'FLUJO' | 'MIXTA';
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(100_000) asignacionFamiliar?: number;
+  @IsOptional() @IsBoolean() afProrratear?: boolean;
+  @IsOptional() @ValidateIf((_o, v) => v !== null) @Type(() => Number) @IsNumber() @Min(0) @Max(1) pctAporte?: number | null;
+  @IsOptional() @ValidateIf((_o, v) => v !== null) @Type(() => Number) @IsNumber() @Min(0) @Max(1) pctPrima?: number | null;
+  @IsOptional() @ValidateIf((_o, v) => v !== null) @Type(() => Number) @IsNumber() @Min(0) @Max(1) pctComision?: number | null;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(1) sisPct?: number;
+}
+
+export class TasaAfpDto {
+  @Type(() => Number) @IsNumber() @Min(0) @Max(1) aporte!: number;
+  @Type(() => Number) @IsNumber() @Min(0) @Max(1) comisionFlujo!: number;
+  @Type(() => Number) @IsNumber() @Min(0) @Max(1) comisionMixta!: number;
+  @Type(() => Number) @IsNumber() @Min(0) @Max(1) prima!: number;
+  @IsOptional() @IsBoolean() activo?: boolean;
 }

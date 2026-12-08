@@ -14,7 +14,7 @@ const NOV = new Date('2026-11-15T15:00:00Z');
 
 type Fila = Record<string, any>;
 
-function montar(opts: { estadoDia?: string; feriados?: Fila[]; sueldo?: Fila; vinculo?: Fila | null; cfg?: Fila; recurrentes?: Fila[]; consumosExtra?: Fila[]; contacto?: Fila | null; vigencias?: Fila[]; tarifas?: Fila[]; propinas?: any } = {}) {
+function montar(opts: { estadoDia?: string; feriados?: Fila[]; sueldo?: Fila; vinculo?: Fila | null; cfg?: Fila; recurrentes?: Fila[]; consumosExtra?: Fila[]; contacto?: Fila | null; vigencias?: Fila[]; tarifas?: Fila[]; propinas?: any; afp?: Fila | null } = {}) {
   const sueldoFila = () => ({ party_id: LUIS, modalidad: 'MENSUAL', monto_semanal: 230.77, monto_mensual: 1000, ...opts.sueldo });
   const tarifas: Fila[] = opts.tarifas ?? [];
   const prestamos: Fila[] = [];
@@ -50,6 +50,7 @@ function montar(opts: { estadoDia?: string; feriados?: Fila[]; sueldo?: Fila; vi
       findMany: async () => [sueldoFila()],
       upsert: async () => ({}),
     },
+    sueldoAfp: { findUnique: async () => opts.afp ?? null },
     sueldoVigencia: {
       findMany: async ({ orderBy }: any = {}) => vigencias.slice().sort((a, b) => (a.vigente_desde.getTime() - b.vigente_desde.getTime()) * (orderBy?.vigente_desde === 'desc' ? -1 : 1)),
       create: async ({ data }: any) => { vigencias.push({ ...data, creado_en: AHORA }); return data; },
@@ -163,6 +164,24 @@ describe('PlanillaService', () => {
     expect(r.resultado.consumosCobrados).toBe(65.5);
     expect(r.resultado.neto).toBe(534.5);
     expect(r.periodo).toEqual({ desde: '2026-11-01', hasta: '2026-11-30' });
+  });
+
+  it('AFP asignada (mensual): descuenta aporte + seguro sobre lo ganado + asignación familiar prorrateada y el detalle cierra con el neto', async () => {
+    const tasa = { codigo: 'HABITAT', nombre: 'AFP Habitat', aporte: 0.1, comision_flujo: 0.0147, comision_mixta: 0, prima: 0.0137 };
+    const { svc } = montar({ afp: { party_id: LUIS, afp_codigo: 'HABITAT', comision_tipo: 'MIXTA', asignacion_familiar: 100, af_prorratear: true, pct_aporte: null, pct_prima: null, pct_comision: null, sis_pct: 0, tasa } });
+    const r: any = await svc.detalle(7, '2026-11-15', [], AHORA);
+    // ganado 600 → proporción 0.6 → AF 60 → base 660: aporte 66 + seguro 9.04
+    expect(r.afp).toMatchObject({ asegurable: 660, aporte: 66, prima: 9.04, comision: 0, total: 75.04 });
+    expect(r.resultado.neto).toBe(459.46);
+    expect(r.desglose.some((x: any) => x.concepto === 'Descuento AFP Habitat' && x.monto === 75.04)).toBe(true);
+    expect(Math.round(r.movimientos.reduce((a: number, m: any) => a + m.monto, 0) * 100) / 100).toBe(459.46);
+  });
+
+  it('sin AFP asignada no hay descuento ni campo afp', async () => {
+    const { svc } = montar();
+    const r: any = await svc.detalle(7, '2026-11-15', [], AHORA);
+    expect(r.afp).toBeNull();
+    expect(r.resultado.neto).toBe(534.5);
   });
 
   it('vacación tomada paga la jornada programada normal (no es falta) y la pagada suma una línea', async () => {

@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { AccesoGuard } from '../acceso/acceso.guard';
 import { Permiso } from '../acceso/permiso.decorator';
-import { AjusteDto, AnularAjusteDto, ExtraDto, PagarPlanillaDto, MiPlanillaDto, PlanillaFechaDto, PrestamoDto, ReabrirPlanillaDto, RecurrenteDto, RecurrenteEditarDto, SeleccionDto, SueldoDto, TarifaEspecialDto } from './dto/planilla.dto';
+import { AfpPersonaDto, TasaAfpDto, AjusteDto, AnularAjusteDto, ExtraDto, PagarPlanillaDto, MiPlanillaDto, PlanillaFechaDto, PrestamoDto, ReabrirPlanillaDto, RecurrenteDto, RecurrenteEditarDto, SeleccionDto, SueldoDto, TarifaEspecialDto } from './dto/planilla.dto';
 import { jornadaDe } from './asistencia.calculo';
 import { PlanillaService } from './planilla.service';
 import { PrestamosService } from './prestamos.service';
@@ -52,6 +52,30 @@ export class PlanillaController {
   @Permiso('planilla', 'administrar')
   sueldo(@Param('partyId') partyId: string, @Body() dto: SueldoDto, @Req() req: any) {
     return this.planilla.guardarSueldo(Number(partyId), dto, req.usuario, ipDe(req));
+  }
+
+  @Get('afp/tasas')
+  @Permiso('planilla', 'ver')
+  tasasAfp() {
+    return this.planilla.listarTasasAfp();
+  }
+
+  @Put('afp/tasas/:codigo')
+  @Permiso('planilla', 'administrar')
+  guardarTasaAfp(@Param('codigo') codigo: string, @Body() dto: TasaAfpDto, @Req() req: any) {
+    return this.planilla.guardarTasaAfp(codigo, dto, req.usuario, ipDe(req));
+  }
+
+  @Get('afp/:partyId')
+  @Permiso('planilla', 'ver')
+  verAfp(@Param('partyId') partyId: string) {
+    return this.planilla.obtenerAfp(Number(partyId));
+  }
+
+  @Put('afp/:partyId')
+  @Permiso('planilla', 'administrar')
+  afp(@Param('partyId') partyId: string, @Body() dto: AfpPersonaDto, @Req() req: any) {
+    return this.planilla.guardarAfp(Number(partyId), dto, req.usuario, ipDe(req));
   }
 
   @Post('adelantos')
