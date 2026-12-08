@@ -1331,6 +1331,8 @@ export class PlanillaService {
         .map((a) => ({ id: `ajuste-${a.id}`, fecha: a.fecha as string, etiqueta: (CATEGORIAS_DESCUENTO as readonly string[]).includes(a.categoria) ? (a.categoria as string) : 'OTRO', concepto: a.motivo as string, monto: a.monto as number })),
       ...((d.cuotas ?? []) as any[]).filter((c) => c.cobrar).map((c) => ({ id: `cuota-${c.id}`, fecha: d.periodo.hasta as string, etiqueta: 'PRESTAMO', concepto: `Cuota ${c.numero} de ${c.numCuotas} del préstamo`, monto: c.monto as number })),
       ...((d.recurrentes ?? []) as any[]).filter((x) => x.cobrar && x.signo !== 'BONO').map((x) => ({ id: `servicio-${x.id}`, fecha: d.periodo.hasta as string, etiqueta: x.tipo === 'NETFLIX' ? 'NETFLIX' : 'OTRO', concepto: x.nombre as string, monto: x.monto as number, periodicidad: x.periodicidad as string })),
+      // AFP/ONP del mes (planilla mensual): la persona ve cuánto se le descuenta y de qué se compone
+      ...(d.afp && d.afp.total > 0 ? [{ id: 'afp', fecha: d.periodo.hasta as string, etiqueta: 'AFP', concepto: `${d.afp.nombre}: aporte S/ ${Number(d.afp.aporte).toFixed(2)}, seguro S/ ${Number(d.afp.prima).toFixed(2)}, comisión S/ ${Number(d.afp.comision).toFixed(2)}`, monto: d.afp.total as number }] : []),
     ];
     const dias = (d.dias ?? []) as any[];
     // Aditivo: para que la pantalla explique el período en curso y el neto (suma − descuento = neto, cuadra al centavo).
