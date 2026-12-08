@@ -72,6 +72,22 @@ describe('calcularDiaPlanilla (turno 13:30-22:30 con break 30 min PAGADO, tolera
     expect(r.extraMin).toBe(60);
     expect(r.trabajadaMin).toBe(540);
   });
+  it('entrar y salir ANTES del turno: solo se cuenta lo realmente trabajado como extra (no la distancia hasta el turno)', () => {
+    // turno 13:30 (810); entró 09:21 (561) y salió 09:55 (595): 34 min trabajados, no 249 de «llegó antes»
+    const r = calcularDiaPlanilla({ jornada: 'x', estado: 'SALIO_ANTES', turno, marcas: completo(561, 595) }, 5);
+    expect(r.extraMin).toBe(34);
+    expect(r.trabajadaMin).toBe(0);
+  });
+  it('entrar antes del turno y quedarse todo el turno: el adelanto sí es extra', () => {
+    const r = calcularDiaPlanilla({ jornada: 'x', estado: 'CUMPLIO', turno, marcas: completo(750, 1350) }, 5);
+    expect(r.extraMin).toBe(60);
+    expect(r.trabajadaMin).toBe(540);
+  });
+  it('entrar y salir DESPUÉS del turno: solo cuenta lo trabajado, no la distancia desde que terminó el turno', () => {
+    // turno hasta 22:30 (1350); entró 23:00 (1380) y salió 23:20 (1400): 20 min, no 50
+    const r = calcularDiaPlanilla({ jornada: 'x', estado: 'SALIO_DESPUES', turno, marcas: completo(1380, 1400) }, 5);
+    expect(r.extraMin).toBe(20);
+  });
   it('falta, incompleto o por revisar no pagan', () => {
     for (const estado of ['FALTA', 'INCOMPLETO', 'SIN_SALIDA', 'A_REVISAR', 'SIN_EVALUAR', 'POR_EMPEZAR', 'SIN_MARCAR_ENTRADA'] as const) {
       expect(calcularDiaPlanilla({ jornada: 'x', estado, turno, marcas: completo(810, 1350) }, 5).trabajadaMin).toBe(0);

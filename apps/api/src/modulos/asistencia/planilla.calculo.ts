@@ -220,7 +220,9 @@ export function calcularDiaPlanilla(dia: DiaEntrada, tolerancia: number): DiaPla
   const tarde = entrada.minutos - t.entrada; // >0 llegó tarde
   let inicio = entrada.minutos;
   if (antes > 0) {
-    if (antes > tolerancia) base.extraMin += antes;
+    // Solo cuenta lo realmente trabajado antes del turno: si salió antes de que empiece, no se paga el tiempo que no estuvo
+    const extraAntes = Math.min(salida.minutos, t.entrada) - entrada.minutos;
+    if (extraAntes > tolerancia) base.extraMin += extraAntes;
     inicio = t.entrada;
   } else if (tarde <= tolerancia) {
     inicio = t.entrada; // dentro de la tolerancia: se paga completo
@@ -232,7 +234,9 @@ export function calcularDiaPlanilla(dia: DiaEntrada, tolerancia: number): DiaPla
   const temprano = t.salida - salida.minutos; // >0 salió antes
   let fin = salida.minutos;
   if (despues > 0) {
-    if (despues > tolerancia) base.extraMin += despues;
+    // Igual al final: si entró cuando el turno ya había terminado, solo cuenta desde su entrada
+    const extraDespues = salida.minutos - Math.max(entrada.minutos, t.salida);
+    if (extraDespues > tolerancia) base.extraMin += extraDespues;
     fin = t.salida;
   } else if (temprano > 0 && temprano <= tolerancia) {
     fin = t.salida;
