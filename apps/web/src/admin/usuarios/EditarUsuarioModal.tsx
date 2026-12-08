@@ -21,6 +21,7 @@ import {
   mensajeDocumento,
 } from "./roles";
 import { EditorHorario } from "./EditorHorario";
+import { SeccionAfp } from "./SeccionAfp";
 import { SeccionSueldo } from "./SeccionSueldo";
 import { PanelVinculo } from "../asistencia/VinculoVacaciones";
 import { EditorReemplazos } from "./EditorReemplazos";
@@ -829,6 +830,7 @@ export function EditarUsuarioModal({
       {esAdmin && (rol || usuario.rol) !== "ADMIN" && (
         <>
           <SeccionSueldo partyId={usuario.partyId} deshabilitado={guardando} celularSugerido={celular9} guardarRef={guardarSueldoRef} />
+          <SeccionAfp partyId={usuario.partyId} deshabilitado={guardando} />
           <PanelVinculo partyId={Number(usuario.partyId)} deshabilitado={guardando} />
         </>
       )}

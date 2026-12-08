@@ -72,6 +72,9 @@ Ver tambien: [[mensajes]], [[reclamos]]
 ## Como se hace: sugerir el celular del usuario como celular de pago
 En Editar usuario, seccion Sueldo (planilla), debajo de Celular de pago (Yape / Plin) aparece el boton Usar el celular del usuario (···123) cuando el usuario tiene celular y el campo esta vacio o es distinto; al pulsarlo se copia el numero al campo, que sigue editable y solo se guarda con Guardar sueldo. Si escribiste un celular nuevo en el campo Celular del mismo formulario (sin guardar), se sugiere ese.
 
+## Como se hace: asignar AFP u ONP
+En Editar usuario, debajo de Sueldo, la seccion AFP / ONP (planilla mensual) asigna el sistema de pensiones de esa persona: AFP Integra, Profuturo, Prima, Habitat u ONP. Se descuenta solo a quien se le asigne y solo cuando su planilla es mensual (en planilla semanal no se aplica). El descuento es un porcentaje de lo ganado en el mes mas la asignacion familiar (que puede prorratearse segun lo ganado): aporte, seguro y comision (flujo o mixta); el SIS del empleador solo se informa. Cada porcentaje puede reemplazarse por persona (vacio = usar la tabla). El boton Guardar AFP guarda solo esta seccion (no el boton general ni Guardar sueldo). Ver y editar tasas abre la tabla de porcentajes de cada AFP, que el administrador puede cambiar; las tasas vienen de la plantilla y conviene confirmarlas con el contador. En el detalle de planilla aparece la linea Descuento AFP con la base, el aporte, el seguro y la comision, y el neto ya la resta.
+
 ## Como se hace: restablecer contraseña
 1. Si un colaborador olvidó su contraseña, pulsa "Restablecer contraseña" en su fila. Aparecerá la ventana de confirmación "¿Restablecer contraseña de este usuario?". Confirma con "Sí, restablecer". El sistema generará una nueva clave provisoria para que pueda ingresar.
 Ver tambien: [[usuarios]]

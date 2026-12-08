@@ -32,7 +32,7 @@ export const MEDIOS_PAGO = ['YAPE', 'PLIN', 'TRANSFERENCIA', 'EFECTIVO'] as cons
 
 /** Etiquetas de los descuentos (el valor del código no lleva tilde). */
 export const CATEGORIAS_DESCUENTO = ['CONSUMO', 'MERMA', 'DANO', 'PRESTAMO', 'NETFLIX', 'OTRO'] as const;
-export const ETIQUETA_CATEGORIA: Record<string, string> = { CONSUMO: 'Consumo', MERMA: 'Merma', DANO: 'Daño', PRESTAMO: 'Préstamo', NETFLIX: 'Netflix', OTRO: 'Otro', TARDANZA: 'Tardanza' };
+export const ETIQUETA_CATEGORIA: Record<string, string> = { CONSUMO: 'Consumo', MERMA: 'Merma', DANO: 'Daño', PRESTAMO: 'Préstamo', NETFLIX: 'Netflix', OTRO: 'Otro', TARDANZA: 'Tardanza', AFP: 'AFP / ONP' };
 
 /** Columnas del Excel del dueño, ya calculadas por el servidor. */
 export interface ResumenExcel {
@@ -346,3 +346,20 @@ export const miGanado = () => api.get<MiGanado>('/admin/asistencia/mi/ganado');
 /** Pagos anteriores de una persona (pagados y reabiertos), con sus cifras congeladas. */
 export interface PagoHistorial { id: number; desde: string; hasta: string; estado: string; neto: number; pagadoEn: string; pagadoPor: number; pagadoPorNombre?: string | null; reabiertoEn: string | null; reabiertoMotivo: string | null }
 export const historialPagos = (partyId: number) => api.get<PagoHistorial[]>(`/admin/planilla/persona/${partyId}/historial`);
+
+// AFP / ONP (planilla mensual). Los porcentajes viajan como fracción: 0.10 = 10 %.
+export interface TasaAfp { codigo: string; nombre: string; aporte: number; comisionFlujo: number; comisionMixta: number; prima: number; activo: boolean }
+export interface AfpPersona {
+  codigo: string;
+  comisionTipo: 'FLUJO' | 'MIXTA';
+  asignacionFamiliar: number;
+  afProrratear: boolean;
+  pctAporte: number | null;
+  pctPrima: number | null;
+  pctComision: number | null;
+  sisPct: number;
+}
+export const obtenerAfp = (partyId: number) => api.get<{ tasas: TasaAfp[]; afp: AfpPersona | null }>(`/admin/planilla/afp/${partyId}`);
+/** codigo null = quitar la AFP de la persona. */
+export const guardarAfp = (partyId: number, dto: { codigo: string | null } & Partial<Omit<AfpPersona, 'codigo'>>) => api.put<{ tasas: TasaAfp[]; afp: AfpPersona | null }>(`/admin/planilla/afp/${partyId}`, dto);
+export const guardarTasaAfp = (codigo: string, dto: Omit<TasaAfp, 'codigo' | 'nombre'>) => api.put<TasaAfp[]>(`/admin/planilla/afp/tasas/${codigo}`, dto);
