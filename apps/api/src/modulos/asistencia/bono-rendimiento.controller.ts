@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { AccesoGuard } from '../acceso/acceso.guard';
 import { Permiso } from '../acceso/permiso.decorator';
-import { BonoDiaQueryDto, BonoDiasQueryDto, BonoEscalaDto, BonoForzarDto } from './dto/bono-rendimiento.dto';
+import { BonoActivoDto, BonoDiaQueryDto, BonoDiasQueryDto, BonoEscalaDto, BonoForzarDto } from './dto/bono-rendimiento.dto';
 import { BonoRendimientoService } from './bono-rendimiento.service';
 
 const ipDe = (req: any): string | undefined => {
@@ -14,6 +14,18 @@ const ipDe = (req: any): string | undefined => {
 @UseGuards(AccesoGuard)
 export class BonoRendimientoController {
   constructor(private readonly bono: BonoRendimientoService) {}
+
+  @Get('activo')
+  @Permiso('planilla', 'ver')
+  activo() {
+    return this.bono.interruptor();
+  }
+
+  @Put('activo')
+  @Permiso('planilla', 'administrar')
+  cambiarActivo(@Body() dto: BonoActivoDto, @Req() req: any) {
+    return this.bono.cambiarActivo(dto.activo, req.usuario, ipDe(req));
+  }
 
   @Get('escalas')
   @Permiso('planilla', 'ver')

@@ -7,6 +7,9 @@ import { AuditoriaService } from '../auditoria/auditoria.service';
 import { jornadaDe } from './asistencia.calculo';
 import { EscalaBono, escalaDelDia, estadoDelDia, validarNiveles } from './bono-rendimiento.calculo';
 
+/** Clave del parámetro con el interruptor del bono. */
+export const CLAVE_BONO_ACTIVO = 'bono.rendimiento';
+
 const fechaDb = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const isoDe = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -29,6 +32,30 @@ const aEscala = (e: any): EscalaBono => ({
 @Injectable()
 export class BonoRendimientoService {
   constructor(private readonly prisma: PrismaService, @Optional() private readonly auditoria?: AuditoriaService) {}
+
+  /** Interruptor general del bono (parametro `bono.rendimiento`). Apagado por defecto: sin meta, sin días fijados y sin pago en planilla. */
+  async interruptor(): Promise<{ activo: boolean; desde: string | null }> {
+    const fila = await this.prisma.parametro.findUnique({ where: { clave: CLAVE_BONO_ACTIVO } });
+    const v = (fila?.valor ?? {}) as { activo?: unknown; desde?: unknown };
+    return { activo: v.activo === true, desde: typeof v.desde === 'string' ? v.desde : null };
+  }
+
+  async activo(): Promise<boolean> {
+    return (await this.interruptor()).activo;
+  }
+
+  /** Prende o apaga el bono. Al prender, solo cuentan los días desde hoy: lo vendido mientras estuvo apagado no se paga. */
+  async cambiarActivo(activo: boolean, usuario: UsuarioAutenticado, ip?: string) {
+    const antes = await this.interruptor();
+    const desde = activo ? (antes.activo && antes.desde ? antes.desde : hoyLimaIso()) : antes.desde;
+    await this.prisma.parametro.upsert({
+      where: { clave: CLAVE_BONO_ACTIVO },
+      create: { clave: CLAVE_BONO_ACTIVO, valor: { activo, desde } as any },
+      update: { valor: { activo, desde } as any },
+    });
+    await this.auditar(activo ? 'ENCENDER_BONO' : 'APAGAR_BONO', usuario, ip, 0n, { antes, despues: { activo, desde } });
+    return { activo, desde };
+  }
 
   async listar(): Promise<EscalaBono[]> {
     const filas = await this.prisma.bonoEscala.findMany({ include: { niveles: true }, orderBy: { id: 'asc' } });
@@ -62,6 +89,7 @@ export class BonoRendimientoService {
    * ni los montos del bono. Quien no marcó, o un día sin escala, recibe `visible: false`.
    */
   async metaEnVivo(partyId: bigint, ahora = new Date()) {
+    if (!(await this.activo())) return { visible: false as const };
     const { jornada } = jornadaDe(ahora);
     const marco = await this.prisma.asistenciaMarca.findFirst({ where: { party_id: partyId, jornada: fechaDb(jornada), estado: { not: 'ANULADA' } }, select: { id: true } });
     if (!marco) return { visible: false as const };
@@ -73,7 +101,11 @@ export class BonoRendimientoService {
   /** Primer día cubierto por el bono: el de la creación de la primera escala (no se pagan días anteriores). */
   private async inicio(): Promise<string | null> {
     const e = await this.prisma.bonoEscala.findFirst({ orderBy: { creado_en: 'asc' }, select: { creado_en: true } });
-    return e ? hoyLimaIso(e.creado_en) : null;
+    if (!e) return null;
+    const { activo, desde } = await this.interruptor();
+    if (!activo) return null; // apagado: no se fija ningún día
+    const primero = hoyLimaIso(e.creado_en);
+    return desde && desde > primero ? desde : primero;
   }
 
   /**

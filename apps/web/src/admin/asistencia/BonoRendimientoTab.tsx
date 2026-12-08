@@ -4,7 +4,7 @@ import { Cargando } from '../../comun/Cargando';
 import { EstadoVacio } from '../../comun/EstadoVacio';
 import { Insignia } from '../../comun/Insignia';
 import { Tarjeta } from '../../comun/Tarjeta';
-import { DIAS_SEMANA, DiaBono, ESCALAS_SUGERIDAS, ETIQUETA_ESTADO_DIA, EscalaBono, EscalaEditable, crearEscala, diasDelBono, editarEscala, forzarDiaBono, listarEscalas } from './bonoApi';
+import { DIAS_SEMANA, DiaBono, ESCALAS_SUGERIDAS, ETIQUETA_ESTADO_DIA, EscalaBono, EscalaEditable, cambiarBono, crearEscala, diasDelBono, editarEscala, estadoBono, forzarDiaBono, listarEscalas } from './bonoApi';
 import { jornadaActual } from './jornada';
 
 type Avisar = (m: string | null) => void;
@@ -74,6 +74,7 @@ function FormEscala({ inicial, ocupado, alGuardar, alCancelar }: { inicial: Esca
 /** Bono por rendimiento diario: escalas editables y estado de cada día (el ADMIN confirma los días sin cierre de caja). */
 export function BonoRendimientoTab({ onError, onOk }: { onError: Avisar; onOk: Avisar }) {
   const [escalas, setEscalas] = useState<EscalaBono[] | null>(null);
+  const [interruptor, setInterruptor] = useState<{ activo: boolean; desde: string | null } | null>(null);
   const [dias, setDias] = useState<DiaBono[] | null>(null);
   const [editando, setEditando] = useState<number | 'nueva' | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -82,6 +83,7 @@ export function BonoRendimientoTab({ onError, onOk }: { onError: Avisar; onOk: A
 
   const cargar = useCallback(() => {
     const hoy = jornadaActual();
+    estadoBono().then(setInterruptor).catch((e) => onError(mensajeDe(e, 'No pudimos leer si el bono está prendido.')));
     listarEscalas().then(setEscalas).catch((e) => onError(mensajeDe(e, 'No pudimos cargar las escalas.')));
     diasDelBono(haceDias(hoy, 13), hoy).then(setDias).catch((e) => onError(mensajeDe(e, 'No pudimos cargar los días.')));
   }, [onError]);
@@ -104,9 +106,23 @@ export function BonoRendimientoTab({ onError, onOk }: { onError: Avisar; onOk: A
     }
   };
 
-  if (!escalas) return <Cargando mensaje="Cargando" />;
+  if (!escalas || !interruptor) return <Cargando mensaje="Cargando" />;
+  const prendido = interruptor.activo;
   return (
     <div className="as-vista">
+      <section aria-label="Interruptor del bono" style={{ border: `1.5px solid ${prendido ? 'var(--cp-green)' : 'var(--cp-line)'}`, borderRadius: 12, padding: 12, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
+        <div>
+          <strong>Bono por rendimiento: {prendido ? 'PRENDIDO' : 'APAGADO'}</strong>
+          <p className="as-ayuda" style={{ margin: '4px 0 0' }}>
+            {prendido
+              ? `Cuenta desde el ${(interruptor.desde ?? '').split('-').reverse().join('/')}. La meta se ve en Escritorio y Mi asistencia, y el bono se suma a la planilla.`
+              : 'Apagado: no se muestra la meta, no se calcula ningún día y no se suma nada a la planilla. Al prenderlo, solo cuentan los días desde hoy.'}
+          </p>
+        </div>
+        <Boton type="button" variante={prendido ? 'secundario' : 'primario'} disabled={ocupado} onClick={() => void ejecutar(async () => { await cambiarBono(!prendido); }, prendido ? 'Bono apagado.' : 'Bono prendido. Cuenta desde hoy.')}>
+          {prendido ? 'Apagar bono' : 'Prender bono'}
+        </Boton>
+      </section>
       <p className="as-ayuda">
         Si la venta del día (con envío, sin propina) llega a un nivel, el bono total de ese nivel se reparte entre todos los que marcaron asistencia ese día, según sus horas, y se suma a la planilla.
         El resultado de un día es definitivo al cerrar su caja. Todos los montos son editables y no cambian días ya fijados.

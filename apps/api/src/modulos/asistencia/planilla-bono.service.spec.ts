@@ -9,7 +9,7 @@ function armar(filas: any[], pagado: any[] = []) {
   };
   // Ana 6 h y Beto 2 h el 07/12; el ADMIN también cuenta si marcó
   const asistencia: any = { horasNetasPorDia: jest.fn().mockResolvedValue({ '2026-12-07': [{ partyId: 1, horas: 6 }, { partyId: 2, horas: 2 }] }) };
-  const bono: any = { fijarDiasCerrados: jest.fn() };
+  const bono: any = { fijarDiasCerrados: jest.fn(), activo: jest.fn().mockResolvedValue(true) };
   return { prisma, asistencia, bono, svc: new PlanillaBonoService(prisma, asistencia, bono) };
 }
 const periodo = { desde: '2026-12-07', hasta: '2026-12-13' };
@@ -24,6 +24,12 @@ describe('PlanillaBonoService', () => {
     expect(a.lineas[0].nivel).toBe('Gold');
   });
 
+  it('bono apagado: la planilla no suma nada ni fija días', async () => {
+    const { svc, bono } = armar([dia('2026-12-07', 120)]);
+    bono.activo.mockResolvedValue(false);
+    expect(await svc.dePersona(1n, periodo)).toEqual({ total: 0, lineas: [] });
+    expect(bono.fijarDiasCerrados).not.toHaveBeenCalled();
+  });
   it('no paga dos veces un día ya pagado y fija antes los días con caja cerrada', async () => {
     const { svc, bono } = armar([dia('2026-12-07', 120)], [{ fecha: new Date('2026-12-07T00:00:00Z'), monto_pagado: 90 }]);
     const a = await svc.dePersona(1n, periodo);

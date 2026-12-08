@@ -24,3 +24,8 @@ export const crearEscala = (e: EscalaEditable) => api.post<EscalaBono>('/admin/b
 export const editarEscala = (id: number, e: EscalaEditable) => api.put<EscalaBono>(`/admin/bono-rendimiento/escalas/${id}`, cuerpo(e));
 export const diasDelBono = (desde: string, hasta: string) => api.get<DiaBono[]>(`/admin/bono-rendimiento/dias?desde=${desde}&hasta=${hasta}`);
 export const forzarDiaBono = (fecha: string, motivo: string) => api.post<DiaBono>('/admin/bono-rendimiento/dias/forzar', { fecha, motivo });
+
+/** Interruptor general del bono (apagado por defecto). `desde` = primer día que cuenta desde que se prendió. */
+export interface InterruptorBono { activo: boolean; desde: string | null }
+export const estadoBono = () => api.get<InterruptorBono>('/admin/bono-rendimiento/activo');
+export const cambiarBono = (activo: boolean) => api.put<InterruptorBono>('/admin/bono-rendimiento/activo', { activo });
