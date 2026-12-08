@@ -247,7 +247,7 @@ export function MisPagos() {
             )}
             {descManuales.length + cuotas.length + recurrentes.length > 0 && <p className="mp-subtitulo">Descuentos</p>}
             {descManuales.map((d) => (
-              <Fila key={String(d.id)} titulo={`${d.etiqueta && d.etiqueta !== 'OTRO' ? d.etiqueta.toLowerCase() : 'descuento'}${d.concepto ? `: ${d.concepto}` : ''}`} detalle={d.fecha ? `· ${d.fecha}` : undefined} monto={s(d.monto)} signo="-" />
+              <Fila key={String(d.id)} titulo={d.etiqueta === 'AFP' ? `Descuento ${d.concepto}` : `${d.etiqueta && d.etiqueta !== 'OTRO' ? d.etiqueta.toLowerCase() : 'descuento'}${d.concepto ? `: ${d.concepto}` : ''}`} detalle={d.fecha ? `· ${d.fecha}` : undefined} monto={s(d.monto)} signo="-" />
             ))}
             {cuotas.map((d) => <Fila key={String(d.id)} titulo={nombreDescuento(d)} monto={s(d.monto)} signo="-" />)}
             {recurrentes.map((d) => <Fila key={String(d.id)} titulo={nombreDescuento(d)} monto={s(d.monto)} signo="-" />)}

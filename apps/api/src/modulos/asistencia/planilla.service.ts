@@ -852,6 +852,8 @@ export class PlanillaService {
     const entradaCalculo = {
       valorHora: vhFijo ?? undefined,
       multiplicadorExtra: multExtra,
+      multiplicadorExtra35: cfg.multiplicadorExtra35,
+      extra35DesdeMin: sueldo.metodo === 'PROGRAMADAS' ? 0 : Math.round((cfg.extra35DesdeHoras ?? 0) * 60),
       horasExtraDesde,
       descansosPagados,
       descansoFijo,
@@ -890,7 +892,7 @@ export class PlanillaService {
     ];
     // Detalle día por día (misma fórmula por día que calcularPlanilla; la suma cierra exacto con el neto)
     const movimientos = movimientosPlanilla(
-      { modalidad: sueldo.modalidad, sueldoPeriodo, dias: diasCalc, penalidadTardanzaPct, extrasAprobadas: extrasSet, consumos, descuentos: [], adelantos: [], multiplicadorExtra: multExtra, horasExtraDesde, descansosPagados, descansoFijo, vinculoDesde, vinculoHasta },
+      { modalidad: sueldo.modalidad, sueldoPeriodo, dias: diasCalc, penalidadTardanzaPct, extrasAprobadas: extrasSet, consumos, descuentos: [], adelantos: [], multiplicadorExtra: multExtra, multiplicadorExtra35: cfg.multiplicadorExtra35, extra35DesdeMin: sueldo.metodo === 'PROGRAMADAS' ? 0 : Math.round((cfg.extra35DesdeHoras ?? 0) * 60), horasExtraDesde, descansosPagados, descansoFijo, vinculoDesde, vinculoHasta },
       {
         consumos: consumos.map((c) => ({ fecha: c.fecha, monto: c.monto, cobrar: c.cobrar, anterior: c.anterior, pedido: c.pedido })),
         ajustes: vigentes.map((a) => ({ tipo: a.tipo, fecha: isoDe(a.fecha), monto: Number(a.monto), motivo: a.motivo, etiqueta: a.tipo === 'DESCUENTO' ? ETIQUETA_DESCUENTO[(CATEGORIAS_DESCUENTO as readonly string[]).includes(a.categoria) ? a.categoria : 'OTRO'] : undefined })),
@@ -1341,6 +1343,8 @@ export class PlanillaService {
         .map((a) => ({ id: `ajuste-${a.id}`, fecha: a.fecha as string, etiqueta: (CATEGORIAS_DESCUENTO as readonly string[]).includes(a.categoria) ? (a.categoria as string) : 'OTRO', concepto: a.motivo as string, monto: a.monto as number })),
       ...((d.cuotas ?? []) as any[]).filter((c) => c.cobrar).map((c) => ({ id: `cuota-${c.id}`, fecha: d.periodo.hasta as string, etiqueta: 'PRESTAMO', concepto: `Cuota ${c.numero} de ${c.numCuotas} del préstamo`, monto: c.monto as number })),
       ...((d.recurrentes ?? []) as any[]).filter((x) => x.cobrar && x.signo !== 'BONO').map((x) => ({ id: `servicio-${x.id}`, fecha: d.periodo.hasta as string, etiqueta: x.tipo === 'NETFLIX' ? 'NETFLIX' : 'OTRO', concepto: x.nombre as string, monto: x.monto as number, periodicidad: x.periodicidad as string })),
+      // AFP/ONP del mes (planilla mensual): la persona ve cuánto se le descuenta y de qué se compone
+      ...(d.afp && d.afp.total > 0 ? [{ id: 'afp', fecha: d.periodo.hasta as string, etiqueta: 'AFP', concepto: `${d.afp.nombre}: aporte S/ ${Number(d.afp.aporte).toFixed(2)}, seguro S/ ${Number(d.afp.prima).toFixed(2)}, comisión S/ ${Number(d.afp.comision).toFixed(2)}`, monto: d.afp.total as number }] : []),
     ];
     const dias = (d.dias ?? []) as any[];
     // Aditivo: para que la pantalla explique el período en curso y el neto (suma − descuento = neto, cuadra al centavo).

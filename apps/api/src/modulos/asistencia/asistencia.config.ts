@@ -9,6 +9,10 @@ export interface ConfigAsistencia {
   retencionDias: number;
   /** Multiplicador de la hora extra aprobada (defecto 1.25). */
   multiplicadorExtra: number;
+  /** Segundo tramo de la hora extra: multiplicador (defecto 1.35) a partir de las N horas extra del día. */
+  multiplicadorExtra35: number;
+  /** Desde cuántas horas extra del día rige el segundo tramo (2 = desde la tercera). 0 = apagado: todo va al multiplicador normal. */
+  extra35DesdeHoras: number;
   /** Descuento semanal de Netflix por defecto (S/). */
   netflixSemanal: number;
   /** Valor hora DIAS_HORAS por defecto: días del mes y horas por día (editables por persona). */
@@ -29,6 +33,8 @@ export const CONFIG_ASISTENCIA_DEFECTO: ConfigAsistencia = {
   tardanzaPenalidadPct: 100,
   retencionDias: 90,
   multiplicadorExtra: 1.25,
+  multiplicadorExtra35: 1.35,
+  extra35DesdeHoras: 0,
   netflixSemanal: 1.64,
   diasMesDefecto: 24,
   horasDiaDefecto: 9,
@@ -60,6 +66,8 @@ export function leerConfigAsistencia(valor: unknown): ConfigAsistencia {
     toleranciaMin: numeroEn(v.toleranciaMin, CONFIG_ASISTENCIA_DEFECTO.toleranciaMin, 0, 60),
     tardanzaPenalidadPct: numeroEn(v.tardanzaPenalidadPct, CONFIG_ASISTENCIA_DEFECTO.tardanzaPenalidadPct, 0, 500),
     multiplicadorExtra: numeroEn(v.multiplicadorExtra, CONFIG_ASISTENCIA_DEFECTO.multiplicadorExtra, 1, 5),
+    multiplicadorExtra35: numeroEn(v.multiplicadorExtra35, CONFIG_ASISTENCIA_DEFECTO.multiplicadorExtra35, 1, 5),
+    extra35DesdeHoras: numeroEn(v.extra35DesdeHoras, CONFIG_ASISTENCIA_DEFECTO.extra35DesdeHoras, 0, 12),
     netflixSemanal: numeroEn(v.netflixSemanal, CONFIG_ASISTENCIA_DEFECTO.netflixSemanal, 0, 1000),
     diasMesDefecto: numeroEn(v.diasMesDefecto, CONFIG_ASISTENCIA_DEFECTO.diasMesDefecto, 1, 31),
     horasDiaDefecto: numeroEn(v.horasDiaDefecto, CONFIG_ASISTENCIA_DEFECTO.horasDiaDefecto, 1, 24),

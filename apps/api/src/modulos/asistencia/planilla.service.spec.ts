@@ -177,6 +177,17 @@ describe('PlanillaService', () => {
     expect(Math.round(r.movimientos.reduce((a: number, m: any) => a + m.monto, 0) * 100) / 100).toBe(459.46);
   });
 
+  it('Mi planilla: el descuento AFP aparece en la lista de descuentos y suma con el resto hasta el neto', async () => {
+    const tasa = { codigo: 'HABITAT', nombre: 'AFP Habitat', aporte: 0.1, comision_flujo: 0.0147, comision_mixta: 0, prima: 0.0137 };
+    const { svc } = montar({ afp: { party_id: LUIS, afp_codigo: 'HABITAT', comision_tipo: 'MIXTA', asignacion_familiar: 100, af_prorratear: true, pct_aporte: null, pct_prima: null, pct_comision: null, sis_pct: 0, tasa } });
+    const mi: any = await svc.miPlanilla(LUIS, '2026-11-15', AHORA);
+    const afp = mi.descuentos.find((x: any) => x.etiqueta === 'AFP');
+    expect(afp).toMatchObject({ monto: 75.04 });
+    expect(afp.concepto).toContain('aporte S/ 66.00');
+    const total = mi.descuentos.reduce((a: number, x: any) => a + x.monto, 0);
+    expect(Math.round((mi.resumen.seSuma - total) * 100) / 100).toBe(mi.neto);
+  });
+
   it('sin AFP asignada no hay descuento ni campo afp', async () => {
     const { svc } = montar();
     const r: any = await svc.detalle(7, '2026-11-15', [], AHORA);
