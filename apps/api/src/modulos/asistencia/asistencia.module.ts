@@ -9,6 +9,9 @@ import { AsistenciaCalendarioService } from './asistencia-calendario.service';
 import { AsistenciaController, MiAsistenciaController } from './asistencia.controller';
 import { AsistenciaPantallaPublicaController } from './asistencia-pantalla.controller';
 import { MiPlanillaController, PlanillaController } from './planilla.controller';
+import { BonoRendimientoController } from './bono-rendimiento.controller';
+import { BonoRendimientoService } from './bono-rendimiento.service';
+import { PlanillaBonoService } from './planilla-bono.service';
 import { PlanillaService } from './planilla.service';
 import { PlanillaPropinasService } from './planilla-propinas.service';
 import { PropinasModule } from '../propinas/propinas.module';
@@ -24,8 +27,8 @@ import { CorreoModule } from '../correo/correo.module';
 
 @Module({
   imports: [PropinasModule, ArchivosModule, ChatbotModule, CorreoModule],
-  controllers: [AsistenciaController, MiAsistenciaController, AsistenciaAdminController, AsistenciaPantallaPublicaController, PlanillaController, MiPlanillaController, FeriadosController, VinculoController, MisTurnosController, TurnosAprobacionController, MiEquipoController],
-  providers: [AsistenciaService, AsistenciaCalendarioService, AsistenciaCorreccionesService, PlanillaService, PlanillaPropinasService, PrestamosService, FeriadosService, VacacionesService, AsistenciaSelfiesTarea, AsistenciaTurnosService, AsistenciaTurnosTarea],
-  exports: [AsistenciaService, AsistenciaCorreccionesService, PlanillaService, PlanillaPropinasService, VacacionesService],
+  controllers: [AsistenciaController, MiAsistenciaController, AsistenciaAdminController, AsistenciaPantallaPublicaController, PlanillaController, MiPlanillaController, FeriadosController, BonoRendimientoController, VinculoController, MisTurnosController, TurnosAprobacionController, MiEquipoController],
+  providers: [AsistenciaService, AsistenciaCalendarioService, AsistenciaCorreccionesService, PlanillaService, PlanillaPropinasService, PlanillaBonoService, PrestamosService, FeriadosService, BonoRendimientoService, VacacionesService, AsistenciaSelfiesTarea, AsistenciaTurnosService, AsistenciaTurnosTarea],
+  exports: [BonoRendimientoService, AsistenciaService, AsistenciaCorreccionesService, PlanillaService, PlanillaPropinasService, VacacionesService],
 })
 export class AsistenciaModule {}

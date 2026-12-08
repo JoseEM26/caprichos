@@ -12,6 +12,8 @@ import { AvisoCuentaService } from './aviso-cuenta.service';
 import { CuentaClienteController } from './cuenta-cliente.controller';
 import { ClientesAdminController } from './clientes-admin.controller';
 
+import { ComprasRecurrentesService } from './compras-recurrentes.service';
+
 @Module({
   imports: [
     JwtModule.register({}),
@@ -30,6 +32,7 @@ import { ClientesAdminController } from './clientes-admin.controller';
     CodigoRegistroService,
     AvisoCuentaService,
     FacturacionClienteService,
+    ComprasRecurrentesService,
   ],
   exports: [
     ClientesService,

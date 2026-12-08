@@ -7,6 +7,8 @@ import { rolEfectivo } from './asistencia.interpretacion';
 import { AsistenciaService, exigirNoSobreSi } from './asistencia.service';
 import { PlanillaPropinasService } from './planilla-propinas.service';
 import { ConfigAfp, ResultadoAfp, calcularAfp } from './afp.calculo';
+import { PlanillaBonoService } from './planilla-bono.service';
+import type { LineaPropina } from './planilla-propinas.calculo';
 import {
   CATEGORIAS_DESCUENTO,
   DIAS_MES_DEFECTO,
@@ -163,6 +165,7 @@ export class PlanillaService {
     private readonly asistencia: AsistenciaService,
     @Optional() private readonly auditoria?: AuditoriaService,
     @Optional() private readonly propinasPlanilla?: PlanillaPropinasService,
+    @Optional() private readonly bonoPlanilla?: PlanillaBonoService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -844,6 +847,8 @@ export class PlanillaService {
     const bonosPersonales = recurrentes.filter((r) => r.cobrar && r.signo === 'BONO').map((r) => r.monto);
     // Propinas del período (reparto por día según horas) más lo pendiente de períodos anteriores. Un rango libre no las incluye.
     const propinas = this.propinasPlanilla && !omitir.rangoLibre ? await this.propinasPlanilla.dePersona(id, periodo, ahora) : { total: 0, lineas: [] };
+    // Bono por rendimiento diario (reparto por horas de los días ya definitivos). Un rango libre no lo incluye.
+    const bonoRend = this.bonoPlanilla && !omitir.rangoLibre ? await this.bonoPlanilla.dePersona(id, periodo, ahora) : { total: 0, lineas: [] as Array<LineaPropina & { nivel: string | null }> };
     const entradaCalculo = {
       valorHora: vhFijo ?? undefined,
       multiplicadorExtra: multExtra,
@@ -853,7 +858,7 @@ export class PlanillaService {
       vinculoDesde,
       vinculoHasta,
       lineasDescuento,
-      bonos: [...vigentes.filter((a) => a.tipo === 'BONO').map((a) => Number(a.monto)), ...bonosPersonales, ...(propinas.total !== 0 ? [propinas.total] : [])],
+      bonos: [...vigentes.filter((a) => a.tipo === 'BONO').map((a) => Number(a.monto)), ...bonosPersonales, ...(propinas.total !== 0 ? [propinas.total] : []), ...(bonoRend.total !== 0 ? [bonoRend.total] : [])],
       modalidad: sueldo.modalidad,
       sueldoPeriodo,
       dias: diasCalc,
@@ -881,6 +886,7 @@ export class PlanillaService {
       ...recurrentes.filter((r) => r.cobrar && r.signo === 'BONO').map((r) => ({ grupo: 'BONO' as const, concepto: r.nombre, monto: r.monto, detalle: ETIQUETA_PERIODICIDAD_API[r.periodicidad] })),
       ...(afp && afp.total > 0 ? [{ grupo: 'RECURRENTE' as const, concepto: `Descuento ${afp.nombre}`, monto: afp.total, detalle: detalleAfp }] : []),
       ...(propinas.total !== 0 ? [{ grupo: 'BONO' as const, concepto: 'Propinas', monto: propinas.total, detalle: `${propinas.lineas.length} ${propinas.lineas.length === 1 ? 'día' : 'días'}` }] : []),
+      ...(bonoRend.total !== 0 ? [{ grupo: 'BONO' as const, concepto: 'Bono por rendimiento', monto: bonoRend.total, detalle: `${bonoRend.lineas.length} ${bonoRend.lineas.length === 1 ? 'día' : 'días'}` }] : []),
     ];
     // Detalle día por día (misma fórmula por día que calcularPlanilla; la suma cierra exacto con el neto)
     const movimientos = movimientosPlanilla(
@@ -894,7 +900,10 @@ export class PlanillaService {
           ...(afp && afp.total > 0 ? [{ nombre: `Descuento ${afp.nombre}`, signo: 'DESCUENTO' as const, monto: afp.total, detalle: detalleAfp }] : []),
         ],
         vacacionesPagadas: vacPagadas.map((v) => ({ fecha: isoDe(v.fecha_desde), monto: Number(v.monto ?? 0), dias: Number(v.dias) })),
-        propinas: propinas.lineas.map((l) => ({ fecha: l.fecha, concepto: l.pendiente ? `Propina pendiente del ${l.fecha.slice(8, 10)}/${l.fecha.slice(5, 7)}` : 'Propinas', monto: l.monto, detalle: `${l.horas} h de ${l.horasTotales} h · ${l.porcentaje}% de S/ ${l.totalLocal.toFixed(2)}` })),
+        propinas: [
+          ...propinas.lineas.map((l) => ({ fecha: l.fecha, concepto: l.pendiente ? `Propina pendiente del ${l.fecha.slice(8, 10)}/${l.fecha.slice(5, 7)}` : 'Propinas', monto: l.monto, detalle: `${l.horas} h de ${l.horasTotales} h · ${l.porcentaje}% de S/ ${l.totalLocal.toFixed(2)}` })),
+          ...bonoRend.lineas.map((l) => ({ fecha: l.fecha, concepto: `${l.pendiente ? 'Bono pendiente' : 'Bono'}${l.nivel ? ` ${l.nivel}` : ''} del ${l.fecha.slice(8, 10)}/${l.fecha.slice(5, 7)}`, monto: l.monto, detalle: `${l.horas} h de ${l.horasTotales} h · ${l.porcentaje}% de S/ ${l.totalLocal.toFixed(2)}` })),
+        ],
       },
       resultado.neto,
       resultado.valorHoraExacto,
@@ -981,6 +990,7 @@ export class PlanillaService {
       consumos,
       consumosAnterioresPendiente,
       propinas,
+      bonoRendimiento: bonoRend,
       ajustes: ajustes.map((a) => ({
         id: Number(a.id),
         tipo: a.tipo,
@@ -1063,6 +1073,7 @@ export class PlanillaService {
       await this.cerrarCuotas(tx, d.cuotas ?? [], fila.id, d.periodo);
       // Los días de propina incluidos quedan pagados: no se pagan otra vez
       if (this.propinasPlanilla) await this.propinasPlanilla.registrarPago(tx, id, fila.id, d.periodo, d.propinas?.lineas ?? []);
+      if (this.bonoPlanilla) await this.bonoPlanilla.registrarPago(tx, id, fila.id, d.periodo, d.bonoRendimiento?.lineas ?? []);
       if (aCobrar.length) {
         const r = await tx.consumoPersonal.updateMany({
           where: { id: { in: aCobrar.map((c) => BigInt(c)) }, pagado_en: null },
@@ -1093,6 +1104,7 @@ export class PlanillaService {
     await this.prisma.$transaction(async (tx) => {
       await this.reabrirCuotas(tx, p.id);
       await this.propinasPlanilla?.liberarPago(tx, p.id);
+      await this.bonoPlanilla?.liberarPago(tx, p.id);
       await tx.planillaPeriodo.update({
         where: { id: p.id },
         data: { estado: 'REABIERTO', reabierto_en: new Date(), reabierto_por: usuario.partyId, reabierto_motivo: motivo },

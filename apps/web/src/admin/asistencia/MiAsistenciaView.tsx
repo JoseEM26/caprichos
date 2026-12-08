@@ -1,3 +1,4 @@
+import { MetaBonoHoy } from './MetaBonoHoy';
 import { useEffect, useId, useState } from 'react';
 import {
   MiHoy,
@@ -257,6 +258,7 @@ export function MiAsistenciaView() {
   return (
     <div className="ma-vista">
       <BotonInstalarApp />
+      <MetaBonoHoy />
       <div className="ma-cab">
         <section className="ma-estado" aria-label="Estado de hoy">
           <span className="ma-fecha">Hoy {hoy.jornada} · {horaLima}</span>

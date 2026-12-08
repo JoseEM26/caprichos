@@ -490,6 +490,16 @@ export function ModalNuevoPedidoMesa({
     setCliPuntoMapa(null);
   }, [cuenta]);
 
+  const [categorias, setCategorias] = useState<CategoriaCarta[]>([]);
+  // Compras recurrentes de la cuenta que siguen en la carta (se sugieren con un clic; abre su ventana de opciones)
+  const sugerenciasRecurrentes = useMemo(() => {
+    const todos = categorias.flatMap((c) => c.productos || []);
+    return (cuenta?.recurrentes ?? []).flatMap((r) => {
+      const producto = todos.find((p) => String(p.id) === r.productoId);
+      return producto ? [{ producto, veces: r.veces }] : [];
+    });
+  }, [cuenta, categorias]);
+
   const avisoCuentaCelular = (
     <>
       {buscandoCuenta && <div style={{ fontSize: '13px', color: 'var(--cp-soft)' }}>Buscando cuenta…</div>}
@@ -501,6 +511,22 @@ export function ModalNuevoPedidoMesa({
       {cuenta && (
         <div role="status" style={{ fontSize: '13px', fontWeight: 700, color: 'var(--cp-ok)' }}>
           Cliente registrado: {cuenta.nombre}
+        </div>
+      )}
+      {sugerenciasRecurrentes.length > 0 && (
+        <div data-testid="compras-recurrentes" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
+          <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--cp-soft)' }}>Suele pedir:</span>
+          {sugerenciasRecurrentes.map(({ producto, veces }) => (
+            <button
+              key={producto.id}
+              type="button"
+              onClick={() => setProductoSeleccionado(producto)}
+              aria-label={`Agregar ${producto.nombre}, lo ha pedido ${veces} veces`}
+              style={{ minHeight: '36px', padding: '0 12px', borderRadius: '999px', border: '1.5px solid var(--cp-orange)', background: 'var(--cp-white)', color: 'var(--cp-navy)', fontWeight: 700, fontSize: '13px', cursor: 'pointer' }}
+            >
+              + {producto.nombre} ({veces})
+            </button>
+          ))}
         </div>
       )}
       {sinCuenta && (
@@ -657,7 +683,6 @@ export function ModalNuevoPedidoMesa({
   };
 
   // Carta y productos
-  const [categorias, setCategorias] = useState<CategoriaCarta[]>([]);
   const [cargandoCarta, setCargandoCarta] = useState(false);
   const [errorCarta, setErrorCarta] = useState<string | null>(null);
   const [categoriaActivaId, setCategoriaActivaId] = useState<string>('todas');

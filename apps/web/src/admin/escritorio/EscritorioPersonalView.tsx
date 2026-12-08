@@ -1,3 +1,4 @@
+import { MetaBonoHoy } from '../asistencia/MetaBonoHoy';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../comun/api';
@@ -107,6 +108,8 @@ export function EscritorioPersonalView() {
       <p className="esc-saludo">Hola, {nombre}. Este es tu escritorio: solo muestra lo que corresponde a tu trabajo.</p>
 
       <TarjetaCumpleanos />
+
+      <MetaBonoHoy />
 
       {error && (
         <div role="alert" className="esc-estado esc-estado--error">

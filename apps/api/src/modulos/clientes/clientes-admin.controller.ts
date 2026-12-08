@@ -19,6 +19,7 @@ import { Permiso } from '../acceso/permiso.decorator';
 import { ClientesService } from './clientes.service';
 import { FacturacionClienteService } from './facturacion-cliente.service';
 import { DireccionesClienteService } from './direcciones-cliente.service';
+import { ComprasRecurrentesService } from './compras-recurrentes.service';
 import { PuntosService } from './puntos.service';
 import { FiltrosClientesDto } from './clientes-filtros';
 import {
@@ -35,6 +36,7 @@ export class ClientesAdminController {
     private readonly puntosService: PuntosService,
     private readonly direcciones: DireccionesClienteService,
     private readonly facturacion: FacturacionClienteService,
+    private readonly recurrentes: ComprasRecurrentesService,
   ) {}
 
   /** Cliente con cuenta por celular exacto (9 dígitos) para atender un pedido. */
@@ -49,7 +51,8 @@ export class ClientesAdminController {
     }
     const r = await this.direcciones.buscarPorTelefono(telefono, req.usuario?.partyId);
     // RUC guardado en la cuenta para rellenar la factura (solo personal con permiso; nunca en la carta pública)
-    return r.encontrado ? { ...r, facturacion: await this.facturacion.obtener(r.party) } : r;
+    // Compras recurrentes (hasta 3) para sugerirlas con un clic en Caja
+    return r.encontrado ? { ...r, facturacion: await this.facturacion.obtener(r.party), recurrentes: await this.recurrentes.deCliente(BigInt(r.party)) } : r;
   }
 
   /** Retirada: los clientes ya no se buscan por DNI. */

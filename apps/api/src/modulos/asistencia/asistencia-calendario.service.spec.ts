@@ -240,7 +240,7 @@ describe('mi calendario (cuenta del token)', () => {
   it('el controlador usa siempre el partyId del token, aunque llegue otro por query', async () => {
     const { cal, asistencia, correcciones } = armar();
     const espia = jest.spyOn(cal, 'miCalendario');
-    const ctl = new MiAsistenciaController(asistencia, cal);
+    const ctl = new MiAsistenciaController(asistencia, cal, {} as any);
     const ctl2 = new AsistenciaController(asistencia, {} as any, {} as any, correcciones, cal);
     const req = { usuario: { partyId: 7n } };
     await ctl.calendarioPropio(req, { desde: '2026-11-06', hasta: '2026-11-06', partyId: 8 } as any);

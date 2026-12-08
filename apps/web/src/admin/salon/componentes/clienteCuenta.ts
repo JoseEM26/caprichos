@@ -23,6 +23,8 @@ export interface CuentaCliente {
   direcciones: DireccionCliente[];
   /** RUC guardado en la cuenta (solo personal con permiso); null si nunca pidió factura */
   facturacion: { ruc: string; razonSocial: string | null; direccion: string | null } | null;
+  /** Productos que más ha pedido (hasta 3): se sugieren en Caja con un clic */
+  recurrentes?: Array<{ productoId: string; nombre: string; veces: number }>;
 }
 
 /** Consulta la cuenta por celular. Devuelve null si no hay cuenta. Lanza ErrorApi si falla. */
@@ -34,6 +36,9 @@ export async function buscarCuentaPorTelefono(telefono: string): Promise<CuentaC
     nombre: String(res.nombre ?? ''),
     telefono: res.telefono ? String(res.telefono) : null,
     puntos: Number(res.puntos ?? 0),
+    recurrentes: (Array.isArray(res.recurrentes) ? res.recurrentes : [])
+      .slice(0, 3)
+      .map((r: any) => ({ productoId: String(r.productoId), nombre: String(r.nombre ?? ''), veces: Number(r.veces ?? 0) })),
     facturacion: res.facturacion?.ruc
       ? { ruc: String(res.facturacion.ruc), razonSocial: res.facturacion.razonSocial ?? null, direccion: res.facturacion.direccion ?? null }
       : null,

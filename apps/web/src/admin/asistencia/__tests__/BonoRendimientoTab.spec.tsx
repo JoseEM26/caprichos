@@ -1,0 +1,64 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { BonoRendimientoTab } from '../BonoRendimientoTab';
+import * as api from '../bonoApi';
+
+vi.mock('../bonoApi', async (orig) => ({
+  ...(await orig<typeof import('../bonoApi')>()),
+  listarEscalas: vi.fn(),
+  crearEscala: vi.fn(),
+  editarEscala: vi.fn(),
+  diasDelBono: vi.fn(),
+  forzarDiaBono: vi.fn(),
+}));
+
+const lv = { id: 1, nombre: 'Lunes a viernes', diasSemana: [1, 2, 3, 4, 5], fechas: [], activo: true, niveles: [{ orden: 1, nombre: 'Gold', ventaMinima: 2000, bono: 60 }, { orden: 2, nombre: 'Platinum', ventaMinima: 2500, bono: 120 }, { orden: 3, nombre: 'Diamond', ventaMinima: 3000, bono: 200 }] };
+
+describe('BonoRendimientoTab', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.diasDelBono).mockResolvedValue([{ fecha: '2026-12-06', estado: 'PENDIENTE_CIERRE', escala: 'Sábado', nivel: 'Gold', venta: 2300, bono: 60, motivo: null }]);
+  });
+
+  it('sin escalas ofrece cargar las sugeridas (3 escalas)', async () => {
+    vi.mocked(api.listarEscalas).mockResolvedValue([]);
+    vi.mocked(api.crearEscala).mockResolvedValue(lv as any);
+    render(<BonoRendimientoTab onError={vi.fn()} onOk={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cargar escalas sugeridas' }));
+    await waitFor(() => expect(api.crearEscala).toHaveBeenCalledTimes(3));
+  });
+
+  it('edita los montos de una escala y guarda con el formato del servidor', async () => {
+    vi.mocked(api.listarEscalas).mockResolvedValue([lv]);
+    vi.mocked(api.editarEscala).mockResolvedValue(lv as any);
+    render(<BonoRendimientoTab onError={vi.fn()} onOk={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar' }));
+    fireEvent.change(screen.getByLabelText('Venta mínima de Gold'), { target: { value: '2100' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar escala' }));
+    await waitFor(() => expect(api.editarEscala).toHaveBeenCalled());
+    const [id, cuerpo] = vi.mocked(api.editarEscala).mock.calls[0];
+    expect(id).toBe(1);
+    expect(cuerpo.niveles[0]).toEqual({ nombre: 'Gold', ventaMinima: 2100, bono: 60 });
+  });
+
+  it('no deja guardar niveles que no crecen', async () => {
+    vi.mocked(api.listarEscalas).mockResolvedValue([lv]);
+    render(<BonoRendimientoTab onError={vi.fn()} onOk={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar' }));
+    fireEvent.change(screen.getByLabelText('Venta mínima de Platinum'), { target: { value: '1500' } });
+    expect(screen.getByRole('button', { name: 'Guardar escala' })).toBeDisabled();
+  });
+
+  it('un día sin cierre se confirma con motivo de al menos 10 letras', async () => {
+    vi.mocked(api.listarEscalas).mockResolvedValue([lv]);
+    vi.mocked(api.forzarDiaBono).mockResolvedValue({} as any);
+    render(<BonoRendimientoTab onError={vi.fn()} onOk={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirmar sin cierre' }));
+    const motivo = screen.getByLabelText('Motivo para confirmar 2026-12-06');
+    fireEvent.change(motivo, { target: { value: 'corto' } });
+    expect(screen.getByRole('button', { name: 'Confirmar' })).toBeDisabled();
+    fireEvent.change(motivo, { target: { value: 'No se cerró la caja ese día' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
+    await waitFor(() => expect(api.forzarDiaBono).toHaveBeenCalledWith('2026-12-06', 'No se cerró la caja ese día'));
+  });
+});

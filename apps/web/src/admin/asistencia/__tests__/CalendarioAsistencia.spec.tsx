@@ -62,7 +62,7 @@ describe('Estructura de pestañas', () => {
   it('muestra Hoy, Calendario, Planilla y Configuración (con el contador de solicitudes) y sin las viejas', async () => {
     abrir('/admin/asistencia');
     const tabs = await screen.findAllByRole('tab');
-    expect(tabs.map((t) => t.textContent?.replace(/ \(\d+\)/, ''))).toEqual(['Hoy', 'Calendario', 'Planilla', 'Configuración']);
+    expect(tabs.map((t) => t.textContent?.replace(/ \(\d+\)/, ''))).toEqual(['Hoy', 'Calendario', 'Planilla', 'Bono', 'Configuración']);
     expect(await screen.findByRole('tab', { name: 'Calendario (3)' })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /Cronograma|Marcas|Mensual|Feriados|Pantalla/ })).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'Calendario (3)' }));

@@ -121,5 +121,13 @@ En [[mi-asistencia]], marca con un solo boton y ve cada marca con lo que se inte
 - Un trabajador dice "Estas a N m del local": ver [[mi-asistencia]]; si es por mala senal puedes ampliar el Radio o corregir la marca.
 - Una persona sin turno: aparece como Descanso; los turnos se cargan en Horarios y turnos de [[usuarios]].
 
+## Bono por rendimiento diario (pestana Bono)
+1. Abre Asistencia y la pestana Bono. Si no hay escalas, pulsa Cargar escalas sugeridas (lunes a viernes, sabado y domingo con Gold, Platinum y Diamond) y ajusta los montos con Editar.
+2. Cada escala tiene: los dias de la semana donde aplica, fechas especiales (mandan sobre el dia de la semana), y 3 niveles con la venta del dia desde la que se gana y el bono total del dia. Todos los montos son editables; cada nivel debe pedir mas venta que el anterior.
+3. La venta del dia es el total de los pedidos (con envio, sin propina; sin anulados, rechazados ni del personal). Si llega a un nivel, el bono de ese nivel se reparte entre todos los que marcaron asistencia ese dia, segun sus horas, y aparece en su planilla como Bono por rendimiento, dia por dia.
+4. El resultado de un dia queda definitivo al cerrar la caja de ese dia y ya no cambia por devoluciones tardias. Si un dia no se cerro la caja, en la tabla Ultimos 14 dias aparece Pendiente de cierre: pulsa Confirmar sin cierre y escribe el motivo (minimo 10 letras); queda auditado.
+5. Un dia o una fecha no puede estar en dos escalas activas a la vez. Cambiar los montos no modifica dias ya definitivos ni periodos ya pagados; al reabrir un periodo pagado, sus dias de bono se liberan.
+6. El personal que marco asistencia ve la meta en vivo en Mi asistencia y en el Escritorio: solo cuanto falta para el siguiente nivel, sin la venta ni los montos.
+
 ## Quien puede hacerlo
 Solo el Administrador (permiso asistencia/administrar): reportes, selfies, correcciones, configuracion y enlace de la pantalla. El resto del personal solo marca y ve lo suyo en [[mi-asistencia]].

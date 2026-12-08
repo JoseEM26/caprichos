@@ -20,14 +20,15 @@ import { PlanillaTab } from './PlanillaTab';
 import { CalendarioTab } from './CalendarioTab';
 import { calendarioFilas } from './calendarioApi';
 import { contadorSolicitudes } from './correccionesApi';
+import { BonoRendimientoTab } from './BonoRendimientoTab';
 import { ConfiguracionAsistenciaTab } from './ConfiguracionAsistenciaTab';
 import { coincide } from './buscar';
 import './asistencia.css';
 
-type Pestana = 'hoy' | 'calendario' | 'planilla' | 'config';
+type Pestana = 'hoy' | 'calendario' | 'planilla' | 'bono' | 'config';
 /** Enlaces viejos (?pestana=cronograma, feriados, pantalla…) caen en la pestaña que ahora los reúne. */
 const PESTANA_ANTIGUA: Record<string, Pestana> = { cronograma: 'calendario', solicitudes: 'calendario', mes: 'calendario', marcas: 'calendario', feriados: 'config', pantalla: 'hoy' };
-const PESTANAS: Pestana[] = ['hoy', 'calendario', 'planilla', 'config'];
+const PESTANAS: Pestana[] = ['hoy', 'calendario', 'planilla', 'bono', 'config'];
 const pestanaDe = (v: string | null): Pestana | null => (v && (PESTANAS.includes(v as Pestana) ? (v as Pestana) : PESTANA_ANTIGUA[v])) || null;
 type Avisar = (m: string | null) => void;
 
@@ -89,6 +90,7 @@ export function AsistenciaAdminView() {
     ['hoy', 'Hoy'],
     ['calendario', pendientes > 0 ? `Calendario (${pendientes})` : 'Calendario'],
     ['planilla', 'Planilla'],
+    ['bono', 'Bono'],
     ['config', 'Configuración'],
   ];
   const sinUbicacion = cfg !== null && (cfg.localLat === null || cfg.localLng === null);
@@ -121,6 +123,7 @@ export function AsistenciaAdminView() {
       {pestana === 'hoy' && <HoyTab key={intento} onError={setError} onOk={setMensaje} />}
       {pestana === 'calendario' && <CalendarioTab key={intento} onError={setError} onOk={setMensaje} alCambiar={contar} />}
       {pestana === 'planilla' && <PlanillaTab key={intento} onError={setError} onOk={setMensaje} />}
+      {pestana === 'bono' && <BonoRendimientoTab key={intento} onError={setError} onOk={setMensaje} />}
       {pestana === 'config' && <ConfiguracionAsistenciaTab key={intento} onError={setError} onOk={setMensaje} alGuardar={setCfg} />}
     </div>
   );

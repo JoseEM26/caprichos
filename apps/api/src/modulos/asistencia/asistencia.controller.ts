@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { AccesoGuard } from '../acceso/acceso.guard';
+import { BonoRendimientoService } from './bono-rendimiento.service';
 import { Permiso } from '../acceso/permiso.decorator';
 import { CrearSolicitudDto, MarcarDto, MarcarManualDto, MiHistorialDto, MiCalendarioDto } from './dto/asistencia.dto';
 import { AsistenciaCorreccionesService } from './asistencia-correcciones.service';
@@ -109,7 +110,14 @@ export class AsistenciaController {
 @Controller('admin/mi-asistencia')
 @UseGuards(AccesoGuard)
 export class MiAsistenciaController {
-  constructor(private readonly asistencia: AsistenciaService, private readonly calendario: AsistenciaCalendarioService) {}
+  constructor(private readonly asistencia: AsistenciaService, private readonly calendario: AsistenciaCalendarioService, private readonly bono: BonoRendimientoService) {}
+
+  /** Meta del bono del día, solo para quien marcó asistencia hoy. */
+  @Get('bono')
+  @Permiso('asistencia', 'marcar')
+  bonoHoy(@Req() req: any) {
+    return this.bono.metaEnVivo(req.usuario.partyId);
+  }
 
   @Get('hoy')
   @Permiso('asistencia', 'marcar')
