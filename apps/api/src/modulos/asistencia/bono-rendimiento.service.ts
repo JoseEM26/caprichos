@@ -92,17 +92,23 @@ export class BonoRendimientoService {
   }
 
   /**
-   * Meta en vivo para quien marcó asistencia hoy: nivel actual y lo que falta para el siguiente. Nunca devuelve la venta
-   * ni los montos del bono. Quien no marcó, o un día sin escala, recibe `visible: false`.
+   * Meta en vivo del día: nivel actual, lo que falta para el siguiente y el avance (%) hacia él. PRENDIDO: la ve quien marcó
+   * asistencia hoy (y el administrador, que no marca). SIMULADO: solo el administrador, con `simulado: true`, para probar el
+   * avance sin que el personal vea metas todavía. Nunca devuelve la venta ni los montos del bono. Sin escala, `visible: false`.
    */
-  async metaEnVivo(partyId: bigint, ahora = new Date()) {
-    if (!(await this.activo())) return { visible: false as const };
-    const { jornada } = jornadaDe(ahora);
-    const marco = await this.prisma.asistenciaMarca.findFirst({ where: { party_id: partyId, jornada: fechaDb(jornada), estado: { not: 'ANULADA' } }, select: { id: true } });
-    if (!marco) return { visible: false as const };
+  async metaEnVivo(partyId: bigint, ahora = new Date(), esAdmin = false) {
+    const { modo } = await this.interruptor();
+    if (modo === 'APAGADO' || (modo === 'SIMULADO' && !esAdmin)) return { visible: false as const };
+    if (!esAdmin) {
+      const { jornada } = jornadaDe(ahora);
+      const marco = await this.prisma.asistenciaMarca.findFirst({ where: { party_id: partyId, jornada: fechaDb(jornada), estado: { not: 'ANULADA' } }, select: { id: true } });
+      if (!marco) return { visible: false as const };
+    }
     const e = await this.estado(hoyLimaIso(ahora));
     if (!e.escala) return { visible: false as const };
-    return { visible: true as const, nivel: e.nivel?.nombre ?? null, siguiente: e.siguiente?.nombre ?? null, falta: e.falta };
+    // Avance hacia el siguiente nivel (sobre cero); en el nivel más alto, 100
+    const porcentaje = e.siguiente ? Math.min(99, Math.max(0, Math.floor((e.venta / e.siguiente.ventaMinima) * 100))) : 100;
+    return { visible: true as const, simulado: modo === 'SIMULADO', nivel: e.nivel?.nombre ?? null, siguiente: e.siguiente?.nombre ?? null, falta: e.falta, porcentaje };
   }
 
   /** Primer día cubierto por el bono: el de la creación de la primera escala (no se pagan días anteriores). */

@@ -1,3 +1,4 @@
+import { MetaBonoHoy } from '../asistencia/MetaBonoHoy';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../../comun/api';
@@ -162,6 +163,8 @@ export function EscritorioAdminView() {
       <p className="esc-saludo">Hola, {nombres}. Este es tu escritorio de Administrador.</p>
 
       <TarjetaCumpleanos />
+
+      <MetaBonoHoy />
 
       <section className="esc-filtros" aria-label="Filtros del escritorio">
         <p className="esc-rango">{rangoTexto}</p>

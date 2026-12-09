@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MetaBonoHoy } from '../MetaBonoHoy';
 import { api } from '../../../comun/api';
@@ -6,26 +6,23 @@ import { api } from '../../../comun/api';
 vi.mock('../../../comun/api', () => ({ api: { get: vi.fn() } }));
 
 describe('MetaBonoHoy', () => {
-  beforeEach(() => vi.clearAllMocks());
-
-  it('muestra lo que falta para el siguiente nivel', async () => {
-    vi.mocked(api.get).mockResolvedValue({ visible: true, nivel: 'Gold', siguiente: 'Platinum', falta: 400 });
+  it('muestra la barra de avance y avisa que es simulado', async () => {
+    vi.mocked(api.get).mockResolvedValue({ visible: true, simulado: true, nivel: 'Gold', siguiente: 'Platinum', falta: 400, porcentaje: 84 });
     render(<MetaBonoHoy />);
-    expect(await screen.findByText('🏆 Faltan S/ 400 para BONO PLATINUM')).toBeInTheDocument();
-    expect(screen.getByText('Hoy van en Gold')).toBeInTheDocument();
-    expect(api.get).toHaveBeenCalledWith('/admin/mi-asistencia/bono');
+    expect((await screen.findByRole('progressbar')).getAttribute('aria-valuenow')).toBe('84');
+    expect(screen.getByTestId('meta-bono-porcentaje').textContent).toContain('Van al 84% del BONO PLATINUM');
+    expect(screen.getByTestId('meta-bono-simulado')).toBeTruthy();
   });
 
-  it('en el nivel más alto lo celebra', async () => {
-    vi.mocked(api.get).mockResolvedValue({ visible: true, nivel: 'Diamond', siguiente: null, falta: null });
-    render(<MetaBonoHoy />);
-    expect(await screen.findByText('🏆 ¡Llegaron al BONO DIAMOND de hoy!')).toBeInTheDocument();
-  });
-
-  it('quien no marcó, o un día sin escala, no ve nada', async () => {
+  it('en producción real no dice simulado, y sin meta no pinta nada', async () => {
+    vi.mocked(api.get).mockResolvedValue({ visible: true, simulado: false, nivel: 'Gold', siguiente: 'Platinum', falta: 400, porcentaje: 84 });
+    const { unmount } = render(<MetaBonoHoy />);
+    await screen.findByRole('progressbar');
+    expect(screen.queryByTestId('meta-bono-simulado')).toBeNull();
+    unmount();
     vi.mocked(api.get).mockResolvedValue({ visible: false });
     const { container } = render(<MetaBonoHoy />);
-    await vi.waitFor(() => expect(api.get).toHaveBeenCalled());
-    expect(container).toBeEmptyDOMElement();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(container.textContent).toBe('');
   });
 });

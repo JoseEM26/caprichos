@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../comun/api';
 
-interface MetaBono { visible: boolean; nivel?: string | null; siguiente?: string | null; falta?: number | null }
+interface MetaBono { visible: boolean; simulado?: boolean; nivel?: string | null; siguiente?: string | null; falta?: number | null; porcentaje?: number }
 
 const soles = (n: number) => `S/ ${n.toLocaleString('es-PE', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 const CADA_MS = 60_000;
@@ -37,7 +37,29 @@ export function MetaBonoHoy() {
       ) : (
         <span>🏆 ¡Llegaron al BONO {meta.nivel?.toUpperCase()} de hoy!</span>
       )}
-      {meta.nivel && siguiente && <small style={{ fontWeight: 600 }}>Hoy van en {meta.nivel}</small>}
+      {typeof meta.porcentaje === 'number' && (
+        <div
+          role="progressbar"
+          aria-label="Avance hacia el siguiente bono"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={meta.porcentaje}
+          style={{ height: 14, borderRadius: 9999, background: 'var(--cp-sand)', overflow: 'hidden', marginTop: 4 }}
+        >
+          <div style={{ width: `${meta.porcentaje}%`, height: '100%', background: 'var(--cp-orange)', transition: 'width .4s' }} />
+        </div>
+      )}
+      {typeof meta.porcentaje === 'number' && (
+        <small data-testid="meta-bono-porcentaje" style={{ fontWeight: 600 }}>
+          {siguiente ? `Van al ${meta.porcentaje}% del BONO ${siguiente}` : 'Meta del día cumplida'}
+          {meta.nivel ? ` · hoy van en ${meta.nivel}` : ''}
+        </small>
+      )}
+      {meta.simulado && (
+        <small data-testid="meta-bono-simulado" style={{ fontWeight: 600, color: 'var(--cp-rust)' }}>
+          SIMULADO · prueba que solo ve el administrador; no cuenta para la planilla
+        </small>
+      )}
     </section>
   );
 }

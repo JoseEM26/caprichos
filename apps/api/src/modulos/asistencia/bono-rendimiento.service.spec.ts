@@ -56,7 +56,7 @@ describe('metaEnVivo', () => {
     const { svc, prisma } = armar([fila(1, [1])], 2100);
     prisma.asistenciaMarca = { findFirst: jest.fn().mockResolvedValue({ id: 1n }) };
     const r: any = await svc.metaEnVivo(5n, ahora);
-    expect(r).toEqual({ visible: true, nivel: 'Gold', siguiente: 'Platinum', falta: 400 });
+    expect(r).toEqual({ visible: true, simulado: false, nivel: 'Gold', siguiente: 'Platinum', falta: 400, porcentaje: 84 });
   });
   it('apagado (por defecto, sin parámetro): no hay meta aunque haya escala y asistencia', async () => {
     const { svc, prisma } = armar([fila(1, [1])], 2100);
@@ -88,7 +88,9 @@ describe('metaEnVivo', () => {
     const dias: any[] = await svc.dias('2026-12-07', '2026-12-07');
     expect(dias[0]).toMatchObject({ estado: 'SIMULADO', nivel: 'Platinum', venta: 2600, bono: 120 });
     expect(prisma.bonoRendimientoDia.createMany).not.toHaveBeenCalled();
+    // el personal no ve nada; el administrador sí, con la marca simulado y el avance (2,600 de 3,000 = 86 %)
     expect(await svc.metaEnVivo(5n, ahora)).toEqual({ visible: false });
+    expect(await svc.metaEnVivo(1n, ahora, true)).toEqual({ visible: true, simulado: true, nivel: 'Platinum', siguiente: 'Diamond', falta: 400, porcentaje: 86 });
     await expect(svc.forzarDia('2026-12-01', 'motivo de prueba largo', { partyId: 1n } as any)).rejects.toMatchObject({ response: { codigo: 'BONO_NO_PRENDIDO' } });
   });
 });

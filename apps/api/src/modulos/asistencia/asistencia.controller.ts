@@ -116,7 +116,7 @@ export class MiAsistenciaController {
   @Get('bono')
   @Permiso('asistencia', 'marcar')
   bonoHoy(@Req() req: any) {
-    return this.bono.metaEnVivo(req.usuario.partyId);
+    return this.bono.metaEnVivo(req.usuario.partyId, new Date(), (req.usuario.roles ?? [req.usuario.rol]).includes('ADMIN'));
   }
 
   @Get('hoy')
