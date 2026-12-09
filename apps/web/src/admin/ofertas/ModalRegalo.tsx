@@ -22,7 +22,7 @@ type Alcance = 'PRODUCTO' | 'CATEGORIAS' | 'SOLO_MONTO';
 interface ModalRegaloProps {
   abierto: boolean;
   ofertaAEditar?: OfertaItem | null;
-  productosDisponibles?: Array<{ id: string; nombre: string; categoriaId?: string; tamanos?: TamanoProductoItem[] }>;
+  productosDisponibles?: Array<{ id: string; nombre: string; categoriaId?: string; tamanos?: TamanoProductoItem[]; sabores?: Array<{ id: string }> }>;
   categorias?: Array<{ id: string; nombre: string }>;
   onCerrar: () => void;
   onGuardar: (datos: any) => Promise<void>;
@@ -156,6 +156,9 @@ export function ModalRegalo({ abierto, ofertaAEditar, productosDisponibles = [],
   const errorCuando = (): string | null => {
     if (!nombre.trim()) return 'Escribe el nombre de la promoción, por ejemplo «Regalo por compra de donas».';
     if (independiente && alcance !== 'PRODUCTO') return 'La promo independiente exige elegir el producto que hay que comprar.';
+    // Un regalo «por sabor» (cuchareables, donas) necesita que el cliente elija el sabor: solo la promo independiente se lo pregunta
+    const regaloPorSabor = modoProductos ? regaloIds.map((id) => productosDisponibles.find((p) => p.id === id)).find((p) => (p?.sabores?.length ?? 0) > 0) : undefined;
+    if (!independiente && regaloPorSabor) return `«${regaloPorSabor.nombre}» se elige por sabor: marca «Promo independiente» para que el cliente escoja su regalo desde la carta.`;
     if (tamanoValorId && alcance !== 'PRODUCTO') return 'La presentación solo se puede elegir con un producto.';
     if (alcance === 'SOLO_MONTO') {
       if (!hayMinima || isNaN(minimaNum) || minimaNum <= 0) return 'Pon el monto mínimo de compra en soles (mayor que 0).';
