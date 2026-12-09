@@ -12,7 +12,8 @@ export interface DisposicionCarta {
   franja: { items: { id: IdItemFranja; visible: boolean }[] };
   momentos: { tamano: TamanoTarjeta };
   novedades: { tamano: TamanoTarjeta };
-  carta: { columnasPc: 'auto' | '2' | '3' | '4' };
+  /** Título y nota propios de una sección (clave = nombre de la categoría en mayúsculas). */
+  carta: { columnasPc: 'auto' | '2' | '3' | '4'; categorias: Record<string, { titulo?: string; nota?: string }> };
 }
 
 export const DISPOSICION_DEFECTO: DisposicionCarta = {
@@ -34,7 +35,7 @@ export const DISPOSICION_DEFECTO: DisposicionCarta = {
   },
   momentos: { tamano: 'normal' },
   novedades: { tamano: 'normal' },
-  carta: { columnasPc: 'auto' },
+  carta: { columnasPc: 'auto', categorias: {} },
 };
 
 export const ETIQUETA_SECCION: Record<IdSeccionCarta, string> = {
@@ -82,8 +83,20 @@ export function resolverDisposicion(raw: unknown): DisposicionCarta {
     franja: { items: franjaValida ? items.map((s) => ({ id: s.id, visible: s.visible !== false })) : d.franja.items },
     momentos: { tamano: enum_(r.momentos?.tamano, ['chico', 'normal', 'grande'], d.momentos.tamano) },
     novedades: { tamano: enum_(r.novedades?.tamano, ['chico', 'normal', 'grande'], d.novedades.tamano) },
-    carta: { columnasPc: enum_(r.carta?.columnasPc, ['auto', '2', '3', '4'], d.carta.columnasPc) },
+    carta: { columnasPc: enum_(r.carta?.columnasPc, ['auto', '2', '3', '4'], d.carta.columnasPc), categorias: categoriasDe(r.carta?.categorias) },
   };
+}
+
+/** Títulos y notas propios de las secciones: solo textos no vacíos; cualquier otra cosa se ignora. */
+function categoriasDe(v: unknown): Record<string, { titulo?: string; nota?: string }> {
+  const salida: Record<string, { titulo?: string; nota?: string }> = {};
+  if (!v || typeof v !== 'object') return salida;
+  for (const [clave, e] of Object.entries(v as Record<string, any>)) {
+    const titulo = typeof e?.titulo === 'string' ? e.titulo.trim() : '';
+    const nota = typeof e?.nota === 'string' ? e.nota.trim() : '';
+    if (titulo || nota) salida[clave] = { ...(titulo ? { titulo } : {}), ...(nota ? { nota } : {}) };
+  }
+  return salida;
 }
 
 /** Medidas del banner «Caprichos del mes» según tamaño, en celular o PC. */

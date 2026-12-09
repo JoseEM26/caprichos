@@ -483,7 +483,7 @@ export function DisenadorView() {
         );
       } else if (idSec === 'categorias') {
         acciones = (
-          <BotonBarra onClick={() => setDisposicion((x) => ({ ...x, carta: { columnasPc: siguiente(COLUMNAS, x.carta.columnasPc) } }))}>
+          <BotonBarra onClick={() => setDisposicion((x) => ({ ...x, carta: { ...x.carta, columnasPc: siguiente(COLUMNAS, x.carta.columnasPc) } }))}>
             Columnas: {d.carta.columnasPc === 'auto' ? 'Auto' : d.carta.columnasPc}
           </BotonBarra>
         );
@@ -631,6 +631,19 @@ export function DisenadorView() {
         setPromo(partes[1], { descripcion: valor });
       } else if (partes[0] === 'momento' && partes[2] === 'titulo') {
         if (valor) setMomento(partes[1], { titulo: valor });
+      } else if (partes[0] === 'categoria' && (partes[partes.length - 1] === 'titulo' || partes[partes.length - 1] === 'nota')) {
+        // Título y nota propios de una sección de la carta (vacío = volver al texto de siempre)
+        const cat = partes.slice(1, -1).join(':');
+        const campo = partes[partes.length - 1] as 'titulo' | 'nota';
+        setDisposicion((x) => {
+          const actual = { ...(x.carta.categorias[cat] ?? {}) };
+          if (valor.trim()) actual[campo] = valor.trim();
+          else delete actual[campo];
+          const categorias = { ...x.carta.categorias };
+          if (actual.titulo || actual.nota) categorias[cat] = actual;
+          else delete categorias[cat];
+          return { ...x, carta: { ...x.carta, categorias } };
+        });
       }
     },
     agregar: (clave, etiqueta, estilo) => (

@@ -18,7 +18,8 @@ export interface DisposicionCarta {
   franja: { items: { id: string; visible: boolean }[] };
   momentos: { tamano: string };
   novedades: { tamano: string };
-  carta: { columnasPc: string };
+  /** `categorias`: título y nota propios de una sección de la carta (clave = nombre en mayúsculas); sin entrada, el de siempre. */
+  carta: { columnasPc: string; categorias: Record<string, { titulo?: string; nota?: string }> };
 }
 
 export const DISPOSICION_CARTA_DEFECTO: DisposicionCarta = {
@@ -27,7 +28,7 @@ export const DISPOSICION_CARTA_DEFECTO: DisposicionCarta = {
   franja: { items: ITEMS_FRANJA.map((id) => ({ id, visible: true })) },
   momentos: { tamano: 'normal' },
   novedades: { tamano: 'normal' },
-  carta: { columnasPc: 'auto' },
+  carta: { columnasPc: 'auto', categorias: {} },
 };
 
 const esObjeto = (v: unknown): v is Record<string, any> =>
@@ -38,6 +39,27 @@ const esObjeto = (v: unknown): v is Record<string, any> =>
  * catálogo (al guardar el borrador); sin `estricto` cae al valor por defecto (al leer la carta
  * pública, para que un dato viejo nunca rompa la carta).
  */
+const MAX_CATEGORIAS_TEXTO = 30;
+
+/** Títulos y notas propios de las secciones: máximo 30 secciones, título hasta 60 letras y nota hasta 140; lo vacío no se guarda. */
+function categoriasValidas(v: unknown, errores: string[]): Record<string, { titulo?: string; nota?: string }> {
+  const salida: Record<string, { titulo?: string; nota?: string }> = {};
+  if (v === undefined || v === null) return salida;
+  if (!esObjeto(v)) { errores.push('carta.categorias debe ser un objeto'); return salida; }
+  const claves = Object.keys(v);
+  if (claves.length > MAX_CATEGORIAS_TEXTO) { errores.push(`carta.categorias admite hasta ${MAX_CATEGORIAS_TEXTO} secciones`); return salida; }
+  for (const clave of claves) {
+    const e = v[clave];
+    if (clave.length === 0 || clave.length > 60 || !esObjeto(e)) { errores.push(`carta.categorias.${clave.slice(0, 20)} no es válida`); continue; }
+    const titulo = typeof e.titulo === 'string' ? e.titulo.trim() : '';
+    const nota = typeof e.nota === 'string' ? e.nota.trim() : '';
+    if (titulo.length > 60) errores.push(`carta.categorias.${clave}.titulo admite hasta 60 letras`);
+    if (nota.length > 140) errores.push(`carta.categorias.${clave}.nota admite hasta 140 letras`);
+    if (titulo || nota) salida[clave] = { ...(titulo ? { titulo } : {}), ...(nota ? { nota } : {}) };
+  }
+  return salida;
+}
+
 export function resolverDisposicionCarta(raw: unknown, estricto = false): DisposicionCarta {
   const errores: string[] = [];
   const d = DISPOSICION_CARTA_DEFECTO;
@@ -100,7 +122,7 @@ export function resolverDisposicionCarta(raw: unknown, estricto = false): Dispos
     franja: { items },
     momentos: { tamano: enumerado(momentos.tamano, TAMANOS_TARJETA, d.momentos.tamano, 'momentos.tamano') },
     novedades: { tamano: enumerado(novedades.tamano, TAMANOS_TARJETA, d.novedades.tamano, 'novedades.tamano') },
-    carta: { columnasPc: enumerado(carta.columnasPc, COLUMNAS_CARTA, d.carta.columnasPc, 'carta.columnasPc') },
+    carta: { columnasPc: enumerado(carta.columnasPc, COLUMNAS_CARTA, d.carta.columnasPc, 'carta.columnasPc'), categorias: categoriasValidas(carta.categorias, errores) },
   };
 
   if (estricto && errores.length > 0) {

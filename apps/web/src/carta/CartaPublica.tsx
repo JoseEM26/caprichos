@@ -635,7 +635,10 @@ function ContenidoCartaPublica({ vistaPrevia, paginaInicial }: { vistaPrevia?: V
             {categoriaActivaId !== 'promociones' &&
               secciones.map((cat) => {
                 const clave = cat.nombre.trim().toUpperCase();
-                const infoCat = INFO_CATEGORIA[clave] ?? { title: cat.nombre, note: '' };
+                const base = INFO_CATEGORIA[clave] ?? { title: cat.nombre, note: '' };
+                // El dueño puede cambiar el título y la nota de cada sección desde el diseñador
+                const propio = disp.carta.categorias[clave];
+                const infoCat = { title: propio?.titulo ?? base.title, note: propio?.nota ?? base.note };
                 const seccionCategoria = (
                   <section
                     key={cat.id}
@@ -674,7 +677,7 @@ function ContenidoCartaPublica({ vistaPrevia, paginaInicial }: { vistaPrevia?: V
                           textAlign: 'center',
                         }}
                       >
-                        {infoCat.title}
+                        <TextoEd clave={`categoria:${clave}:titulo`} valor={infoCat.title} ayuda="Título de la sección" />
                       </h2>
                       <span
                         style={{
@@ -685,9 +688,9 @@ function ContenidoCartaPublica({ vistaPrevia, paginaInicial }: { vistaPrevia?: V
                         }}
                       />
                     </div>
-                    {infoCat.note && (
+                    {(infoCat.note || ed) && (
                       <div style={{ textAlign: 'center', fontSize: '13px', color: 'var(--cp-soft)', margin: '-8px 0 16px' }}>
-                        {infoCat.note}
+                        <TextoEd clave={`categoria:${clave}:nota`} valor={infoCat.note} ayuda="Nota bajo el título (opcional)" />
                       </div>
                     )}
 
