@@ -6,6 +6,7 @@ import { Insignia } from '../../comun/Insignia';
 import { Tarjeta } from '../../comun/Tarjeta';
 import { DIAS_SEMANA, DiaBono, ESCALAS_SUGERIDAS, ETIQUETA_ESTADO_DIA, EscalaBono, EscalaEditable, InterruptorBono, ModoBono, cambiarBono, crearEscala, diasDelBono, editarEscala, estadoBono, forzarDiaBono, listarEscalas } from './bonoApi';
 import { jornadaActual } from './jornada';
+import { BanderasDia } from './BanderasBono';
 
 type Avisar = (m: string | null) => void;
 const mensajeDe = (e: unknown, fallback: string) => (e as any)?.mensaje ?? (e as any)?.message ?? fallback;
@@ -71,11 +72,46 @@ function FormEscala({ inicial, ocupado, alGuardar, alCancelar }: { inicial: Esca
   );
 }
 
+/** Nombres de los niveles de una escala, de menor a mayor. */
+const nivelesDe = (escalas: EscalaBono[], nombre: string | null): string[] =>
+  [...(escalas.find((e) => e.nombre === nombre)?.niveles ?? [])].sort((a, b) => a.ventaMinima - b.ventaMinima).map((n) => n.nombre);
+
+/** Resumen del período: cuántos días llegó a cada nivel y el bono que se habría repartido (simulado) o se reparte. */
+function ResumenSeguimiento({ dias, escalas }: { dias: DiaBono[]; escalas: EscalaBono[] }) {
+  const nombres = Array.from(new Set(escalas.flatMap((e) => nivelesDe([e], e.nombre))));
+  const cuenta = (n: string | null) => dias.filter((d) => d.nivel === n).length;
+  const total = dias.reduce((a, d) => a + d.bono, 0);
+  const mejor = dias.reduce<DiaBono | null>((m, d) => (m === null || d.venta > m.venta ? d : m), null);
+  return (
+    <section aria-label="Resumen del seguimiento" data-testid="resumen-bono" style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+      {[...nombres].reverse().map((n) => (
+        <div key={n} style={{ border: '1.5px solid var(--cp-line)', borderRadius: 12, padding: '8px 12px', minWidth: 110 }}>
+          <div style={{ fontSize: 22 }} aria-hidden="true">🚩</div>
+          <strong>{cuenta(n)} {cuenta(n) === 1 ? 'día' : 'días'}</strong>
+          <div style={{ fontSize: 12, color: 'var(--cp-soft)' }}>llegó a {n}</div>
+        </div>
+      ))}
+      <div style={{ border: '1.5px solid var(--cp-line)', borderRadius: 12, padding: '8px 12px', minWidth: 110 }}>
+        <div style={{ fontSize: 22 }} aria-hidden="true">⚑</div>
+        <strong>{cuenta(null)} {cuenta(null) === 1 ? 'día' : 'días'}</strong>
+        <div style={{ fontSize: 12, color: 'var(--cp-soft)' }}>sin bono</div>
+      </div>
+      <div style={{ border: '1.5px solid var(--cp-gold)', background: 'var(--cp-cream)', borderRadius: 12, padding: '8px 12px', minWidth: 140 }}>
+        <div style={{ fontSize: 22 }} aria-hidden="true">💰</div>
+        <strong data-testid="bono-acumulado">{soles(total)}</strong>
+        <div style={{ fontSize: 12, color: 'var(--cp-soft)' }}>bono del período{mejor ? ` · mejor día ${mejor.fecha} (${soles(mejor.venta)})` : ''}</div>
+      </div>
+    </section>
+  );
+}
+
 /** Bono por rendimiento diario: escalas editables y estado de cada día (el ADMIN confirma los días sin cierre de caja). */
 export function BonoRendimientoTab({ onError, onOk }: { onError: Avisar; onOk: Avisar }) {
   const [escalas, setEscalas] = useState<EscalaBono[] | null>(null);
   const [interruptor, setInterruptor] = useState<InterruptorBono | null>(null);
   const [dias, setDias] = useState<DiaBono[] | null>(null);
+  // Cuántos días hacia atrás se ve el seguimiento
+  const [rangoDias, setRangoDias] = useState<14 | 30>(14);
   const [editando, setEditando] = useState<number | 'nueva' | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [forzando, setForzando] = useState<string | null>(null);
@@ -85,8 +121,8 @@ export function BonoRendimientoTab({ onError, onOk }: { onError: Avisar; onOk: A
     const hoy = jornadaActual();
     estadoBono().then(setInterruptor).catch((e) => onError(mensajeDe(e, 'No pudimos leer si el bono está prendido.')));
     listarEscalas().then(setEscalas).catch((e) => onError(mensajeDe(e, 'No pudimos cargar las escalas.')));
-    diasDelBono(haceDias(hoy, 13), hoy).then(setDias).catch((e) => onError(mensajeDe(e, 'No pudimos cargar los días.')));
-  }, [onError]);
+    diasDelBono(haceDias(hoy, rangoDias - 1), hoy).then(setDias).catch((e) => onError(mensajeDe(e, 'No pudimos cargar los días.')));
+  }, [onError, rangoDias]);
   useEffect(cargar, [cargar]);
 
   const ejecutar = async (f: () => Promise<unknown>, ok: string) => {
@@ -165,17 +201,26 @@ export function BonoRendimientoTab({ onError, onOk }: { onError: Avisar; onOk: A
         <div><Boton type="button" variante="secundario" onClick={() => setEditando('nueva')}>Nueva escala</Boton></div>
       )}
 
-      <h3>Últimos 14 días</h3>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+        <h3 style={{ margin: 0 }}>Seguimiento: últimos {rangoDias} días</h3>
+        <div role="group" aria-label="Rango del seguimiento" style={{ display: 'flex', gap: 6 }}>
+          {([14, 30] as const).map((n) => (
+            <Boton key={n} type="button" tamano="pequeno" variante={rangoDias === n ? 'primario' : 'secundario'} aria-pressed={rangoDias === n} onClick={() => setRangoDias(n)}>{n} días</Boton>
+          ))}
+        </div>
+      </div>
+      {dias && dias.length > 0 && <ResumenSeguimiento dias={dias} escalas={escalas ?? []} />}
       {!dias ? <Cargando mensaje="Cargando" /> : dias.length === 0 ? <EstadoVacio titulo="Sin días con escala" descripcion="Aparecerán desde el día en que se crea la primera escala." /> : (
         <div className="as-tabla-wrap">
           <table className="as-tabla">
-            <thead><tr><th>Día</th><th>Escala</th><th>Venta</th><th>Nivel</th><th>Bono del día</th><th>Estado</th><th>Acciones</th></tr></thead>
+            <thead><tr><th>Día</th><th>Escala</th><th>Venta</th><th>Banderas</th><th>Nivel</th><th>Bono del día</th><th>Estado</th><th>Acciones</th></tr></thead>
             <tbody>
               {dias.map((d) => (
                 <tr key={d.fecha}>
                   <td data-label="Día" className="as-num">{d.fecha}</td>
                   <td data-label="Escala">{d.escala ?? '—'}</td>
                   <td data-label="Venta" className="as-num">{soles(d.venta)}</td>
+                  <td data-label="Banderas"><BanderasDia niveles={nivelesDe(escalas ?? [], d.escala)} nivel={d.nivel} /></td>
                   <td data-label="Nivel">{d.nivel ?? 'Sin nivel'}</td>
                   <td data-label="Bono" className="as-num">{soles(d.bono)}</td>
                   <td data-label="Estado"><Insignia variante={d.estado === 'DEFINITIVO' ? 'exito' : d.estado === 'FORZADO' ? 'acento' : d.estado === 'PENDIENTE_CIERRE' ? 'aviso' : 'neutro'}>{ETIQUETA_ESTADO_DIA[d.estado]}</Insignia></td>

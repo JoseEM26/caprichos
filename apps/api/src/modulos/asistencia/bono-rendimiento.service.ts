@@ -108,7 +108,18 @@ export class BonoRendimientoService {
     if (!e.escala) return { visible: false as const };
     // Avance hacia el siguiente nivel (sobre cero); en el nivel más alto, 100
     const porcentaje = e.siguiente ? Math.min(99, Math.max(0, Math.floor((e.venta / e.siguiente.ventaMinima) * 100))) : 100;
-    return { visible: true as const, simulado: modo === 'SIMULADO', nivel: e.nivel?.nombre ?? null, siguiente: e.siguiente?.nombre ?? null, falta: e.falta, porcentaje };
+    // Banderas: un tramo por nivel, del mismo ancho (así no se deduce el monto de cada nivel); la barra llena cada tramo según
+    // lo avanzado entre un nivel y el siguiente. Los montos y la venta solo los recibe el administrador.
+    const escala = escalaDelDia(hoyLimaIso(ahora), await this.listar());
+    const ordenados = [...(escala?.niveles ?? [])].sort((x, y) => x.ventaMinima - y.ventaMinima);
+    let avanceBarra = 0;
+    ordenados.forEach((n, i) => {
+      const piso = i === 0 ? 0 : ordenados[i - 1].ventaMinima;
+      avanceBarra += Math.min(1, Math.max(0, (e.venta - piso) / (n.ventaMinima - piso)));
+    });
+    avanceBarra = ordenados.length ? Math.round((avanceBarra / ordenados.length) * 100) : 0;
+    const niveles = ordenados.map((n) => ({ nombre: n.nombre, alcanzado: e.venta >= n.ventaMinima, ...(esAdmin ? { ventaMinima: n.ventaMinima, bono: n.bono } : {}) }));
+    return { visible: true as const, simulado: modo === 'SIMULADO', nivel: e.nivel?.nombre ?? null, siguiente: e.siguiente?.nombre ?? null, falta: e.falta, porcentaje, avanceBarra, niveles, ...(esAdmin ? { venta: e.venta } : {}) };
   }
 
   /** Primer día cubierto por el bono: el de la creación de la primera escala (no se pagan días anteriores). */

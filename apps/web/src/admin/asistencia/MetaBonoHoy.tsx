@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../comun/api';
+import { BanderasBono, NivelBandera } from './BanderasBono';
 
-interface MetaBono { visible: boolean; simulado?: boolean; nivel?: string | null; siguiente?: string | null; falta?: number | null; porcentaje?: number }
+interface MetaBono { visible: boolean; simulado?: boolean; nivel?: string | null; siguiente?: string | null; falta?: number | null; porcentaje?: number; avanceBarra?: number; niveles?: NivelBandera[]; venta?: number }
 
 const soles = (n: number) => `S/ ${n.toLocaleString('es-PE', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 const CADA_MS = 60_000;
@@ -30,36 +31,32 @@ export function MetaBonoHoy() {
     <section
       data-testid="meta-bono-hoy"
       aria-label="Meta del bono de hoy"
-      style={{ border: '1.5px solid var(--cp-gold)', background: 'var(--cp-cream)', color: 'var(--cp-navy)', borderRadius: 14, padding: '10px 14px', fontWeight: 700, display: 'flex', flexDirection: 'column', gap: 2 }}
+      style={{ border: '1.5px solid var(--cp-gold)', background: 'var(--cp-cream)', color: 'var(--cp-navy)', borderRadius: 16, padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}
     >
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+        <strong style={{ fontSize: 15 }}>🏆 Bono del día</strong>
+        {meta.simulado && (
+          <span data-testid="meta-bono-simulado" style={{ fontSize: 11, fontWeight: 800, color: 'var(--cp-rust)', border: '1.5px solid var(--cp-rust)', borderRadius: 9999, padding: '1px 8px' }}>
+            SIMULADO · solo la ve el administrador
+          </span>
+        )}
+      </div>
       {siguiente && meta.falta != null ? (
-        <span>🏆 Faltan {soles(meta.falta)} para BONO {siguiente}</span>
+        <span style={{ fontWeight: 700 }}>Faltan {soles(meta.falta)} para BONO {siguiente}</span>
       ) : (
-        <span>🏆 ¡Llegaron al BONO {meta.nivel?.toUpperCase()} de hoy!</span>
+        <span style={{ fontWeight: 700 }}>¡Llegaron al BONO {meta.nivel?.toUpperCase()} de hoy!</span>
       )}
-      {typeof meta.porcentaje === 'number' && (
-        <div
-          role="progressbar"
-          aria-label="Avance hacia el siguiente bono"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={meta.porcentaje}
-          style={{ height: 14, borderRadius: 9999, background: 'var(--cp-sand)', overflow: 'hidden', marginTop: 4 }}
-        >
-          <div style={{ width: `${meta.porcentaje}%`, height: '100%', background: 'var(--cp-orange)', transition: 'width .4s' }} />
-        </div>
-      )}
+      {meta.niveles && meta.niveles.length > 0 && typeof meta.avanceBarra === 'number' ? (
+        <BanderasBono niveles={meta.niveles} avance={meta.avanceBarra} />
+      ) : null}
       {typeof meta.porcentaje === 'number' && (
         <small data-testid="meta-bono-porcentaje" style={{ fontWeight: 600 }}>
           {siguiente ? `Van al ${meta.porcentaje}% del BONO ${siguiente}` : 'Meta del día cumplida'}
           {meta.nivel ? ` · hoy van en ${meta.nivel}` : ''}
+          {meta.venta != null ? ` · venta de hoy ${soles(meta.venta)}` : ''}
         </small>
       )}
-      {meta.simulado && (
-        <small data-testid="meta-bono-simulado" style={{ fontWeight: 600, color: 'var(--cp-rust)' }}>
-          SIMULADO · prueba que solo ve el administrador; no cuenta para la planilla
-        </small>
-      )}
+      {meta.simulado && <small style={{ color: 'var(--cp-soft)' }}>No cuenta para la planilla: es solo para ver el avance.</small>}
     </section>
   );
 }

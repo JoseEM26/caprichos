@@ -96,4 +96,21 @@ describe('BonoRendimientoTab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apagar bono' }));
     await waitFor(() => expect(api.cambiarBono).toHaveBeenCalledWith('APAGADO'));
   });
+
+  it('seguimiento: cuenta los días por bandera, suma el bono del período y deja ver 30 días', async () => {
+    vi.mocked(api.listarEscalas).mockResolvedValue([lv]);
+    vi.mocked(api.diasDelBono).mockResolvedValue([
+      { fecha: '2026-12-08', estado: 'SIMULADO', escala: 'Lunes a viernes', nivel: 'Platinum', venta: 2558, bono: 120, motivo: null },
+      { fecha: '2026-12-07', estado: 'SIMULADO', escala: 'Lunes a viernes', nivel: 'Gold', venta: 2100, bono: 60, motivo: null },
+      { fecha: '2026-12-04', estado: 'SIMULADO', escala: 'Lunes a viernes', nivel: null, venta: 1500, bono: 0, motivo: null },
+    ]);
+    render(<BonoRendimientoTab onError={vi.fn()} onOk={vi.fn()} />);
+    const resumen = await screen.findByTestId('resumen-bono');
+    expect(resumen.textContent).toContain('1 día');
+    expect(screen.getByTestId('bono-acumulado').textContent).toBe('S/ 180');
+    expect(screen.getByLabelText('Llegó a Platinum')).toBeTruthy();
+    expect(screen.getByLabelText('No llegó a ningún nivel')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '30 días' }));
+    await waitFor(() => expect(api.diasDelBono).toHaveBeenCalledTimes(2));
+  });
 });

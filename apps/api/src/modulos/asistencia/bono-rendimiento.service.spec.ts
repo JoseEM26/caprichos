@@ -56,7 +56,11 @@ describe('metaEnVivo', () => {
     const { svc, prisma } = armar([fila(1, [1])], 2100);
     prisma.asistenciaMarca = { findFirst: jest.fn().mockResolvedValue({ id: 1n }) };
     const r: any = await svc.metaEnVivo(5n, ahora);
-    expect(r).toEqual({ visible: true, simulado: false, nivel: 'Gold', siguiente: 'Platinum', falta: 400, porcentaje: 84 });
+    // el personal recibe las banderas sin montos ni venta
+    expect(r).toEqual({
+      visible: true, simulado: false, nivel: 'Gold', siguiente: 'Platinum', falta: 400, porcentaje: 84, avanceBarra: 40,
+      niveles: [{ nombre: 'Gold', alcanzado: true }, { nombre: 'Platinum', alcanzado: false }, { nombre: 'Diamond', alcanzado: false }],
+    });
   });
   it('apagado (por defecto, sin parámetro): no hay meta aunque haya escala y asistencia', async () => {
     const { svc, prisma } = armar([fila(1, [1])], 2100);
@@ -90,7 +94,10 @@ describe('metaEnVivo', () => {
     expect(prisma.bonoRendimientoDia.createMany).not.toHaveBeenCalled();
     // el personal no ve nada; el administrador sí, con la marca simulado y el avance (2,600 de 3,000 = 86 %)
     expect(await svc.metaEnVivo(5n, ahora)).toEqual({ visible: false });
-    expect(await svc.metaEnVivo(1n, ahora, true)).toEqual({ visible: true, simulado: true, nivel: 'Platinum', siguiente: 'Diamond', falta: 400, porcentaje: 86 });
+    expect(await svc.metaEnVivo(1n, ahora, true)).toEqual({
+      visible: true, simulado: true, nivel: 'Platinum', siguiente: 'Diamond', falta: 400, porcentaje: 86, avanceBarra: 73, venta: 2600,
+      niveles: [{ nombre: 'Gold', alcanzado: true, ventaMinima: 2000, bono: 60 }, { nombre: 'Platinum', alcanzado: true, ventaMinima: 2500, bono: 120 }, { nombre: 'Diamond', alcanzado: false, ventaMinima: 3000, bono: 200 }],
+    });
     await expect(svc.forzarDia('2026-12-01', 'motivo de prueba largo', { partyId: 1n } as any)).rejects.toMatchObject({ response: { codigo: 'BONO_NO_PRENDIDO' } });
   });
 });
