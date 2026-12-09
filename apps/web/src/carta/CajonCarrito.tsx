@@ -62,6 +62,8 @@ export function CajonCarrito({
   const [mensajeCupon, setMensajeCupon] = useState<string | null>(null);
   // Promo independiente cuyo regalo se elige o se cambia (id de la promo)
   const [regaloCambiando, setRegaloCambiando] = useState<string | null>(null);
+  // Paquete cuyo regalo se elige o cambia (cada paquete de la promo tiene el suyo)
+  const [paqueteCambiando, setPaqueteCambiando] = useState<string | undefined>(undefined);
 
   const aplicarCupon = async () => {
     if (!cuponCodigo.trim()) return;
@@ -108,12 +110,62 @@ export function CajonCarrito({
   // Elegir o cambiar el regalo ocupa la pantalla: sus ventanas quedarían debajo del carrito (z-index 60)
   const ofertaCambiando = regaloCambiando ? ofertas.find((o) => String(o.id) === regaloCambiando) : undefined;
   if (ofertaCambiando) {
-    return <ElegirRegaloPromo oferta={ofertaCambiando} categorias={categorias} onCerrar={() => setRegaloCambiando(null)} />;
+    return <ElegirRegaloPromo oferta={ofertaCambiando} categorias={categorias} paqueteId={paqueteCambiando} onCerrar={() => setRegaloCambiando(null)} />;
   }
   // Paquete de una promo independiente cuyo regalo aún no se eligió
   const esPaqueteSinRegalo = (linea: LineaCarrito): boolean => {
     const o = ofertas.find((x) => String(x.id) === String(linea.ofertaId));
-    return !!o && o.tipo === 'REGALO' && o.independiente === true && !lineas.some((x) => x.esRegalo && String(x.regaloDeOfertaId) === String(linea.ofertaId));
+    if (!o || o.tipo !== 'REGALO' || o.independiente !== true) return false;
+    return !regaloDe(linea);
+  };
+  // Regalo de un paquete: el de su paqueteId; en carritos viejos (sin paqueteId), el de su promo
+  const regaloDe = (linea: LineaCarrito): LineaCarrito | undefined =>
+    linea.paqueteId
+      ? lineas.find((x) => x.esRegalo && x.regaloDePaqueteId === linea.paqueteId)
+      : lineas.find((x) => x.esRegalo && !x.regaloDePaqueteId && String(x.regaloDeOfertaId) === String(linea.ofertaId));
+  const paqueteDeRegalo = (regalo: LineaCarrito): LineaCarrito | undefined =>
+    lineas.find((x) => !x.esRegalo && x.ofertaId && (regalo.regaloDePaqueteId ? x.paqueteId === regalo.regaloDePaqueteId : !x.paqueteId && String(x.ofertaId) === String(regalo.regaloDeOfertaId)));
+
+  // Tarjeta del regalo de un paquete; va dentro de la tarjeta de su paquete (anidada) o sola si el carrito es viejo
+  const tarjetaRegalo = (linea: LineaCarrito, anidada: boolean) => {
+        // Regalo: sin cantidad ni quitar; viene con la promo y solo se cambia
+        const personasRegalo = (linea.personas || []).filter(Boolean).join(', ');
+        return (
+          <div
+            key={linea.id}
+            data-testid="linea-regalo"
+            style={{ backgroundColor: anidada ? 'var(--cp-cream)' : 'var(--cp-white)', border: '1.5px solid var(--cp-gold)', borderRadius: '14px', padding: '12px', display: 'flex', gap: '12px', alignItems: 'flex-start', marginTop: anidada ? '8px' : 0 }}
+          >
+            <FotoRegalo url={linea.fotoUrl} nombre={linea.nombre} tamano={60} />
+            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
+              <span
+                data-testid="chip-regalo"
+                style={{ alignSelf: 'flex-start', fontSize: '11px', fontWeight: 800, background: 'var(--cp-gold)', color: 'var(--cp-navy)', borderRadius: '9999px', padding: '2px 8px', marginBottom: '2px' }}
+              >
+                🎁 REGALO
+              </span>
+              <div style={{ fontFamily: 'var(--fuente-titulos)', fontWeight: 700, fontSize: '14px', lineHeight: '18px', color: 'var(--cp-navy)' }}>{linea.nombre}</div>
+              {linea.tamanoNombre && <div style={{ fontSize: '12px', color: 'var(--cp-soft)' }}>Tamaño: {linea.tamanoNombre}</div>}
+              {linea.opciones && linea.opciones.length > 0 && (
+                <div style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>{linea.opciones.map((o) => o.nombre).join(', ')}</div>
+              )}
+              {personasRegalo && <div style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>Para: {personasRegalo}</div>}
+              {linea.nota && <div style={{ fontSize: '11px', color: 'var(--cp-soft)', fontStyle: 'italic' }}>Nota: {linea.nota}</div>}
+              <div style={{ fontFamily: 'var(--fuente-titulos)', fontWeight: 800, fontSize: '14px', color: 'var(--cp-green)', marginTop: '4px' }}>{Number(linea.subtotal) > 0 ? `Gratis + extras S/ ${Number(linea.subtotal).toFixed(2)}` : 'Gratis'}</div>
+              <button
+                type="button"
+                onClick={() => {
+                  eliminarLinea(linea.id);
+                  setPaqueteCambiando(linea.regaloDePaqueteId);
+                  setRegaloCambiando(String(linea.regaloDeOfertaId));
+                }}
+                style={{ alignSelf: 'flex-start', border: 0, backgroundColor: 'transparent', color: 'var(--cp-navy)', fontSize: '12px', fontWeight: 700, textDecoration: 'underline', minHeight: '32px', padding: 0, cursor: 'pointer' }}
+              >
+                Cambiar regalo
+              </button>
+            </div>
+          </div>
+        );
   };
 
   // Cerrado por horario pero se puede programar: no se bloquea (se avisa con amabilidad)
@@ -259,43 +311,8 @@ export function CajonCarrito({
           ) : (
             lineas.map((linea) => {
               if (linea.esRegalo) {
-                // Regalo: sin cantidad ni quitar; viene con la promo y solo se cambia
-                const personasRegalo = (linea.personas || []).filter(Boolean).join(', ');
-                return (
-                  <div
-                    key={linea.id}
-                    data-testid="linea-regalo"
-                    style={{ backgroundColor: 'var(--cp-white)', border: '1.5px solid var(--cp-gold)', borderRadius: '14px', padding: '12px', display: 'flex', gap: '12px', alignItems: 'flex-start' }}
-                  >
-                    <FotoRegalo url={linea.fotoUrl} nombre={linea.nombre} tamano={60} />
-                    <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                      <span
-                        data-testid="chip-regalo"
-                        style={{ alignSelf: 'flex-start', fontSize: '11px', fontWeight: 800, background: 'var(--cp-gold)', color: 'var(--cp-navy)', borderRadius: '9999px', padding: '2px 8px', marginBottom: '2px' }}
-                      >
-                        🎁 REGALO
-                      </span>
-                      <div style={{ fontFamily: 'var(--fuente-titulos)', fontWeight: 700, fontSize: '14px', lineHeight: '18px', color: 'var(--cp-navy)' }}>{linea.nombre}</div>
-                      {linea.tamanoNombre && <div style={{ fontSize: '12px', color: 'var(--cp-soft)' }}>Tamaño: {linea.tamanoNombre}</div>}
-                      {linea.opciones && linea.opciones.length > 0 && (
-                        <div style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>{linea.opciones.map((o) => o.nombre).join(', ')}</div>
-                      )}
-                      {personasRegalo && <div style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>Para: {personasRegalo}</div>}
-                      {linea.nota && <div style={{ fontSize: '11px', color: 'var(--cp-soft)', fontStyle: 'italic' }}>Nota: {linea.nota}</div>}
-                      <div style={{ fontFamily: 'var(--fuente-titulos)', fontWeight: 800, fontSize: '14px', color: 'var(--cp-green)', marginTop: '4px' }}>{Number(linea.subtotal) > 0 ? `Gratis + extras S/ ${Number(linea.subtotal).toFixed(2)}` : 'Gratis'}</div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          eliminarLinea(linea.id);
-                          setRegaloCambiando(String(linea.regaloDeOfertaId));
-                        }}
-                        style={{ alignSelf: 'flex-start', border: 0, backgroundColor: 'transparent', color: 'var(--cp-navy)', fontSize: '12px', fontWeight: 700, textDecoration: 'underline', minHeight: '32px', padding: 0, cursor: 'pointer' }}
-                      >
-                        Cambiar regalo
-                      </button>
-                    </div>
-                  </div>
-                );
+                // El regalo de un paquete se muestra dentro de la tarjeta de su paquete
+                return paqueteDeRegalo(linea) ? null : tarjetaRegalo(linea, false);
               }
               const info = inventario[String(linea.productoId)];
               const esMezcla = linea.unidadesPorMezcla !== undefined;
@@ -394,12 +411,17 @@ export function CajonCarrito({
                       </div>
                     )}
 
+                    {regaloDe(linea) && tarjetaRegalo(regaloDe(linea)!, true)}
+
                     {esPaqueteSinRegalo(linea) && (
                       <div data-testid="falta-regalo" role="status" style={{ fontSize: '12px', fontWeight: 700, color: 'var(--cp-rust)', marginTop: '2px' }}>
                         Falta elegir tu regalo{' '}
                         <button
                           type="button"
-                          onClick={() => setRegaloCambiando(String(linea.ofertaId))}
+                          onClick={() => {
+                            setPaqueteCambiando(linea.paqueteId);
+                            setRegaloCambiando(String(linea.ofertaId));
+                          }}
                           style={{ marginLeft: '6px', minHeight: '36px', padding: '0 10px', borderRadius: '9999px', border: '1.5px solid var(--cp-navy)', background: 'transparent', color: 'var(--cp-navy)', fontWeight: 800, fontSize: '12px', cursor: 'pointer' }}
                         >
                           Elegir regalo
@@ -485,6 +507,12 @@ export function CajonCarrito({
                       flex: 'none',
                     }}
                   >
+                    {/* Un paquete de promo es cerrado: no se le sube ni baja la cantidad (se quita o se pide otro paquete) */}
+                    {linea.paqueteId ? (
+                      <span data-testid="paquete-cerrado" style={{ fontSize: '12px', fontWeight: 800, color: 'var(--cp-navy)', background: 'var(--cp-sand)', borderRadius: '9999px', padding: '4px 10px' }}>
+                        📦 Paquete de {linea.cantidad}
+                      </span>
+                    ) : (
                     <div
                       style={{
                         display: 'flex',
@@ -538,6 +566,7 @@ export function CajonCarrito({
                         +
                       </button>
                     </div>
+                    )}
 
                     <button
                       onClick={() => eliminarLinea(linea.id)}

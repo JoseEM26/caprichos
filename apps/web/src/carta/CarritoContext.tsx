@@ -88,8 +88,9 @@ function cargarLineasIniciales(): LineaCarrito[] {
 
 /** El regalo de una promo independiente sale del carrito con su paquete: sin la línea del paquete no hay regalo. */
 function sinRegalosHuerfanos(lineas: LineaCarrito[]): LineaCarrito[] {
-  const paquetes = new Set(lineas.filter((l) => l.ofertaId).map((l) => String(l.ofertaId)));
-  return lineas.filter((l) => !l.esRegalo || paquetes.has(String(l.regaloDeOfertaId)));
+  const ofertas = new Set(lineas.filter((l) => l.ofertaId).map((l) => String(l.ofertaId)));
+  const paquetes = new Set(lineas.filter((l) => l.paqueteId).map((l) => String(l.paqueteId)));
+  return lineas.filter((l) => !l.esRegalo || (l.regaloDePaqueteId ? paquetes.has(String(l.regaloDePaqueteId)) : ofertas.has(String(l.regaloDeOfertaId))));
 }
 
 export function CarritoProvider({ children }: { children: React.ReactNode }) {

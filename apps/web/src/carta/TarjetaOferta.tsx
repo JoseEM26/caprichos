@@ -33,12 +33,18 @@ export function TarjetaOferta({
   onSeleccionarCategoria,
   esMovilPreview,
 }: TarjetaOfertaProps) {
-  const { abrirModalProducto, inventario } = useCarrito();
+  const { abrirModalProducto, inventario, lineas, eliminarLinea } = useCarrito();
   const esMovilDetectado = useEsMovil();
   const movil = esMovilPreview !== undefined ? esMovilPreview : esMovilDetectado;
   const [pidiendoPromo, setPidiendoPromo] = useState(false);
   // Tras agregar el paquete, el paso «Elige tu regalo» (lista o ventana directa)
   const [eligiendoRegalo, setEligiendoRegalo] = useState(false);
+  // Cada vez que se pide la promo es un paquete aparte (2 + su regalo); el id une sus líneas con su regalo
+  const [paqueteId, setPaqueteId] = useState('');
+  // Sin regalo elegido no hay paquete: si el cliente cierra el paso del regalo, el paquete recién agregado se quita
+  const cancelarPaquete = () => {
+    for (const l of lineas) if (l.paqueteId === paqueteId) eliminarLinea(l.id);
+  };
 
   // Buscar el producto vinculado si tiene alcanceProductoId
   const productoVinculado = useMemo(() => {
@@ -156,7 +162,10 @@ export function TarjetaOferta({
 
   const handleAccion = () => {
     if (independiente) {
-      if (!motivoNoPedir) setPidiendoPromo(true);
+      if (!motivoNoPedir) {
+        setPaqueteId(`paq-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+        setPidiendoPromo(true);
+      }
       return;
     }
     if (productoVinculado) {
@@ -580,7 +589,7 @@ export function TarjetaOferta({
           producto={productoVinculado}
           esBebida={esBebidaProducto}
           onCerrar={() => setPidiendoPromo(false)}
-          promoIndependiente={{ ofertaId: String(oferta.id), nombre: oferta.nombre, lleva, tamanoValorId: oferta.alcanceTamanoValorId ?? null }}
+          promoIndependiente={{ ofertaId: String(oferta.id), nombre: oferta.nombre, lleva, tamanoValorId: oferta.alcanceTamanoValorId ?? null, paqueteId, conRegalo: true }}
           onAgregado={() => {
             setPidiendoPromo(false);
             setEligiendoRegalo(true);
@@ -589,7 +598,7 @@ export function TarjetaOferta({
         document.body,
       )}
       {eligiendoRegalo && independiente && (
-        <ElegirRegaloPromo oferta={oferta} categorias={categorias} onCerrar={() => setEligiendoRegalo(false)} />
+        <ElegirRegaloPromo oferta={oferta} categorias={categorias} paqueteId={paqueteId} alCancelar={cancelarPaquete} onCerrar={() => setEligiendoRegalo(false)} />
       )}
     </article>
   );

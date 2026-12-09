@@ -110,4 +110,17 @@ describe('carrito: la línea de regalo', () => {
     expect(screen.queryByTestId('linea-regalo')).toBeNull();
     expect(screen.getByTestId('falta-regalo')).toBeInTheDocument();
   });
+
+  it('con dos paquetes: cada regalo va dentro de su paquete, sin selector de cantidad, y quitar un paquete deja el otro entero', () => {
+    const paq = (id: string) => ({ ...paquete, paqueteId: id, cantidad: 2, subtotal: 44 }) as Omit<LineaCarrito, 'id' | 'llevar'>;
+    const reg = (id: string, nombre: string) => ({ ...regalo, nombre, regaloDePaqueteId: id }) as Omit<LineaCarrito, 'id' | 'llevar'>;
+    abrir([paq('A'), reg('A', 'Regalo de A'), paq('B'), reg('B', 'Regalo de B')]);
+    expect(screen.getAllByTestId('linea-regalo')).toHaveLength(2);
+    expect(screen.getAllByTestId('paquete-cerrado').map((e) => e.textContent)).toEqual(['📦 Paquete de 2', '📦 Paquete de 2']);
+    expect(screen.queryByRole('button', { name: /Agregar uno más a Donas/ })).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Quitar' })[0]);
+    expect(screen.getAllByTestId('linea-regalo')).toHaveLength(1);
+    expect(screen.getByText('Regalo de B')).toBeInTheDocument();
+    expect(screen.queryByText('Regalo de A')).toBeNull();
+  });
 });

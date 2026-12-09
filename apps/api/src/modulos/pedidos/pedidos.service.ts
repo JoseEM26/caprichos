@@ -281,6 +281,37 @@ export class PedidosService {
    * Promo REGALO que aplica a la compra: la que eligió el cliente si cumple; si no, la primera que cumple.
    * Devuelve la oferta y la línea a S/ 0 del producto regalado (sin precio, total, puntos ni comisión).
    */
+  /**
+   * Regalos del pedido. Una promo independiente da UN regalo por cada paquete completo (cada `lleva` unidades marcadas con
+   * la promo): el cliente manda un regalo elegido por paquete (`regalosElegidos`, en orden). Las demás promos dan uno solo.
+   * Un paquete sin su regalo elegido no se rechaza: el regalo no se da (la carta no deja agregar el paquete sin regalo).
+   */
+  private async regalosDelPedido(
+    lineas: any[],
+    subtotal: number,
+    canal: string,
+    modalidad: string | undefined,
+    dto: { regaloElegido?: RegaloElegidoDto; regalosElegidos?: RegaloElegidoDto[] },
+    origen?: OrigenPedido,
+  ): Promise<Array<{ oferta: { id: bigint; nombre: string; regalo_cantidad: number }; linea: any }>> {
+    const elegidos = dto.regalosElegidos?.length ? dto.regalosElegidos : dto.regaloElegido ? [dto.regaloElegido] : [];
+    const primero = await this.regaloDelPedido(lineas, subtotal, canal, modalidad, elegidos[0], origen);
+    if (!primero) return [];
+    const regalos = [primero];
+    const oferta: any = primero.oferta;
+    if (oferta.independiente === true && Number(oferta.lleva) > 0) {
+      const unidades = lineas.filter((l) => !l.cortesia && !l.esRegalo && String(l.ofertaMarcaId ?? '') === String(oferta.id)).reduce((a, l) => a + Number(l.cantidad), 0);
+      const paquetes = Math.floor(unidades / Number(oferta.lleva));
+      for (let i = 1; i < paquetes; i++) {
+        if (!elegidos[i]) break;
+        const otro = await this.regaloDelPedido([...lineas, ...regalos.map((r) => r.linea)], subtotal, canal, modalidad, elegidos[i], origen);
+        if (!otro) break;
+        regalos.push(otro);
+      }
+    }
+    return regalos;
+  }
+
   private async regaloDelPedido(
     lineas: any[],
     subtotal: number,
@@ -292,7 +323,8 @@ export class PedidosService {
     const cumplen = (
       await regalosDisponibles(this.prisma, {
         lineas: lineas
-          .filter((l) => !l.cortesia)
+          // Los regalos ya armados no cuentan como compra (si no, regalar pediría más regalos)
+          .filter((l) => !l.cortesia && !l.esRegalo)
           .map((l) => ({
             productoId: l.productoId,
             categoriaId: l.categoriaId,
@@ -1445,16 +1477,16 @@ export class PedidosService {
 
     // Promo REGALO («compra N y lleva un regalo»): si la compra cumple, el producto va como línea a S/ 0.
     // Va después de la promo de envío para que ambas consultas no se mezclen; el regalo no suma al total ni a puntos.
-    const regalo = await this.regaloDelPedido(lineasCalculadas, subtotalCalculado, canalPedido, dto.modalidad, dto.regaloElegido, origen);
+    const regalos = await this.regalosDelPedido(lineasCalculadas, subtotalCalculado, canalPedido, dto.modalidad, dto, origen);
     // Combo o regalo que trae envío gratis: con delivery el envío queda en 0 (gana sobre la tarifa y sobre la promo de envío)
     const envioGratisOferta = await incluyeEnvioGratisPorOferta(this.prisma, {
       lineas: lineasCalculadas.filter((lin) => !lin.cortesia),
       subtotal: subtotalCalculado,
       canal: canalPedido,
       modalidad: dto.modalidad,
-      ofertaIdsEnPedido: [...lineasCalculadas.filter((lin) => lin.ofertaId).map((lin) => lin.ofertaId), ...(regalo ? [regalo.oferta.id] : [])],
+      ofertaIdsEnPedido: [...lineasCalculadas.filter((lin) => lin.ofertaId).map((lin) => lin.ofertaId), ...regalos.map((r) => r.oferta.id)],
     });
-    if (regalo) lineasCalculadas.push(regalo.linea);
+    for (const r of regalos) lineasCalculadas.push(r.linea);
     if (envioGratisOferta) {
       envio = 0;
       envioPromo = null;
@@ -1844,8 +1876,8 @@ export class PedidosService {
         });
       }
       // Promo REGALO: cuenta un uso al crear el pedido con el regalo
-      if (regalo) {
-        await tx.oferta.update({ where: { id: regalo.oferta.id }, data: { usos_actuales: { increment: 1 } } });
+      for (const r of regalos) {
+        await tx.oferta.update({ where: { id: r.oferta.id }, data: { usos_actuales: { increment: 1 } } });
       }
       // Envío gratis por promo: cuenta un uso solo si de verdad dejó el envío en 0
       if (envioPromo) {

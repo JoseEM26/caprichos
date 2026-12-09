@@ -68,9 +68,9 @@ interface Props {
   /** Solo la vista previa del editor: resalta (borde suave) la pregunta de este grupo. */
   destacarGrupoId?: string | null;
   /** Promo independiente pedida como paquete: la línea que se agrega lleva su ofertaId, la presentación y la cantidad de la promo. */
-  promoIndependiente?: { ofertaId: string; nombre: string; lleva: number; tamanoValorId: string | null } | null;
+  promoIndependiente?: { ofertaId: string; nombre: string; lleva: number; tamanoValorId: string | null; paqueteId?: string; conRegalo?: boolean } | null;
   /** Regalo de una promo independiente: precio 0, tamaño más barato fijo, cantidad de la promo y sin botones de cantidad. */
-  modoRegalo?: { ofertaId: string; nombre: string; cantidad: number; tamanoValorId?: string | null; tamanoLibre?: boolean } | null;
+  modoRegalo?: { ofertaId: string; nombre: string; cantidad: number; tamanoValorId?: string | null; tamanoLibre?: boolean; paqueteId?: string } | null;
   /** Si se pasa, reemplaza a onCerrar al agregar la línea (la ventana no cierra dos veces). */
   onAgregado?: () => void;
 }
@@ -340,7 +340,9 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
   const saborMode = producto.saboresConStock === true;
   const unidadesMezcla = tamano?.unidades ?? 1;
   // Unidades sueltas (sin tamano o tamano de 1): el cliente reparte lo que quiera entre los sabores y la cantidad es la suma
-  const libre = saborMode && unidadesMezcla === 1;
+  // Paquete de una promo o regalo: lleva un número EXACTO de unidades (2 cuchareables, 1 de regalo); no es «lo que quiera»
+  const cuposExactos = saborMode && unidadesMezcla === 1 ? (modoRegalo ? modoRegalo.cantidad : promoIndependiente?.lleva ?? 0) : 0;
+  const libre = saborMode && unidadesMezcla === 1 && !(cuposExactos > 0);
   const total = libre ? Infinity : unidadesMezcla * cantidad;
   const saboresDisp = saborMode ? saboresParaLinea(info, lineas, String(producto.id)) : [];
   // al cambiar tamaño o cantidad el reparto se recorta al nuevo total y a lo que queda de cada sabor
@@ -486,6 +488,7 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
           : {}),
         nota: notaFinal,
         regaloDeOfertaId: modoRegalo.ofertaId,
+        ...(modoRegalo.paqueteId ? { regaloDePaqueteId: modoRegalo.paqueteId } : {}),
         esRegalo: true,
         precioUnitario: unitario,
         subtotal: Number((unitario * cantidad).toFixed(2)),
@@ -507,7 +510,7 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
           unidadesTamano: unidadesMezcla,
           precioBase,
           cantidad: grupo.length,
-          ...(promoIndependiente ? { ofertaId: promoIndependiente.ofertaId, promoNombre: promoIndependiente.nombre } : {}),
+          ...(promoIndependiente ? { ofertaId: promoIndependiente.ofertaId, promoNombre: promoIndependiente.nombre, ...(promoIndependiente.paqueteId ? { paqueteId: promoIndependiente.paqueteId } : {}) } : {}),
           opciones: grupo[0].opciones,
           personas: grupo.map((u) => u.persona ?? ''),
           unidades: grupo,
@@ -543,7 +546,7 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
       ...(saborMode ? {} : { unidadesTamano: unidadesMezcla }),
       nota: [notaReemplazos(partesRe, reemplazos), nota.trim()].filter(Boolean).join(' · ') || undefined,
       ...(oferta && elecciones.length > 0 ? { ofertaId: String(oferta.id), comboElecciones: elecciones } : {}),
-      ...(promoIndependiente ? { ofertaId: promoIndependiente.ofertaId, promoNombre: promoIndependiente.nombre } : {}),
+      ...(promoIndependiente ? { ofertaId: promoIndependiente.ofertaId, promoNombre: promoIndependiente.nombre, ...(promoIndependiente.paqueteId ? { paqueteId: promoIndependiente.paqueteId } : {}) } : {}),
       precioUnitario: unitario,
       subtotal: Number((unitario * cantidad).toFixed(2)),
     });
@@ -701,6 +704,20 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
             </button>
           </div>
         )}
+        {promoIndependiente?.conRegalo && !modoRegalo && (
+          <div
+            data-testid="paso-paquete"
+            role="note"
+            style={{ flex: 'none', ...titulo, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, background: 'var(--cp-cream)', border: '1.5px solid var(--cp-orange)', borderRadius: 12, padding: '8px 12px', margin: movil ? '8px 16px 0' : '12px 24px 0', fontSize: 13, fontWeight: 700, color: 'var(--cp-navy)' }}
+          >
+            {`Paso 1 de 2 · Elige tus ${promoIndependiente.lleva} · luego escoges tu regalo 🎁`}
+          </div>
+        )}
+        {modoRegalo?.paqueteId && (
+          <div data-testid="paso-regalo" role="note" style={{ flex: 'none', ...titulo, background: 'var(--cp-orange)', borderRadius: 12, padding: '8px 12px', margin: movil ? '8px 16px 0' : '12px 24px 0', fontSize: 13, fontWeight: 800, color: 'var(--cp-navy)' }}>
+            Paso 2 de 2 · ¡Ya casi! Elige tu regalo 🎁
+          </div>
+        )}
         {modoRegalo && (
           <div
             data-testid="aviso-regalo"
@@ -723,7 +740,7 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
           precio={totalPrecio}
           resumen={resumenCombo}
           resumenTexto={<TextoResumenCombo d={datosResumen} />}
-          cantidad={!libre ? controlCantidad : undefined}
+          cantidad={!libre && !promoIndependiente ? controlCantidad : undefined}
           puedeAgregar={puedeAgregar && (nB === 0 || indicesSinNombre().length === 0)}
           textoAgregar={nB > 0 && indicesSinNombre().length > 0 ? textoFaltaNombre(indicesSinNombre()[0]) : textoFalta}
           alAgregar={agregar}
@@ -1228,7 +1245,7 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
                   {`Tu combo: ${resumenCombo}`}
                 </div>
               )}
-              {!libre && !modoRegalo && controlCantidad}
+              {!libre && !modoRegalo && !promoIndependiente && controlCantidad}
               {!soloLectura && !valido && !comboAgotado && faltantes.length > 0 && (
                 <button type="button" onClick={verFalta} style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', minHeight: 44, border: '1.5px solid var(--cp-orange)', borderRadius: 12, background: 'var(--cp-white)', color: 'var(--cp-rust)', fontWeight: 800, fontSize: 13, cursor: 'pointer' }}>
                   Ver qué falta ({faltantes.length})
@@ -1272,7 +1289,7 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
                         : valido && !saboresListos
                           ? 'Elige los sabores'
                           : valido
-                            ? libre ? `Agregar ${llevas} al pedido` : modoRegalo ? 'Agregar regalo al pedido' : 'Agregar al pedido'
+                            ? libre ? `Agregar ${llevas} al pedido` : modoRegalo ? 'Agregar regalo al pedido' : promoIndependiente?.conRegalo ? 'Siguiente: elegir mi regalo 🎁' : 'Agregar al pedido'
                             : textoFalta}
                 </span>
                 <span style={{ flex: 'none', whiteSpace: 'nowrap' }}>{precioTexto(totalPrecio)}</span>

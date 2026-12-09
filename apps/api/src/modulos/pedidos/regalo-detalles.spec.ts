@@ -262,3 +262,42 @@ describe('Regalo con detalles (tamaño, opciones, vaso, nota)', () => {
     expect(lineasCalculadas[0]).toMatchObject({ precioUnitario: 14, subtotal: 14, nombresPersona: ['Ana'] });
   });
 });
+
+describe('Varios paquetes de una promo independiente: un regalo por paquete', () => {
+  let service: PedidosService;
+  const prismaMock = {
+    producto: { findMany: jest.fn(async ({ where }) => [productoDona].filter((p) => where.id.in.includes(p.id))) },
+    opcionRequiere: { findMany: jest.fn().mockResolvedValue([]) },
+  };
+  const independiente = { id: 10n, nombre: 'Dona de regalo', tipo: 'REGALO', regalo_cantidad: 1, regalo_producto_ids: [41n], regalo_categoria_ids: [], independiente: true, lleva: 2 };
+  const paquete = (cantidad: number) => ({ productoId: 41n, cantidad, ofertaMarcaId: 10n, subtotal: cantidad * 4 });
+  const elegido = { ofertaId: '10', productoId: '41' };
+
+  beforeEach(() => {
+    regalosMock.mockReset();
+    regalosMock.mockResolvedValue([{ oferta: independiente, cumple: true }]);
+    const stub = (o: any) => o;
+    service = new PedidosService(prismaMock as any, stub({}), stub({}), stub({ emitirAdmin: () => undefined }), stub({}), new PagoPlanService());
+  });
+  const regalos = (lineas: any[], dto: any) => (service as any).regalosDelPedido(lineas, 16, 'CARTA', 'MESA', dto, { canal: 'CARTA' });
+
+  it('2 paquetes (4 unidades) con 2 regalos elegidos: 2 líneas de regalo a S/ 0', async () => {
+    const r = await regalos([paquete(2), paquete(2)], { regalosElegidos: [elegido, elegido] });
+    expect(r).toHaveLength(2);
+    expect(r.every((x: any) => x.linea.esRegalo && x.linea.regaloOfertaId === 10n)).toBe(true);
+  });
+
+  it('un paquete sin su regalo elegido no recibe regalo, y 1 paquete solo da 1', async () => {
+    expect(await regalos([paquete(2), paquete(2)], { regalosElegidos: [elegido] })).toHaveLength(1);
+    expect(await regalos([paquete(2)], { regalosElegidos: [elegido, elegido] })).toHaveLength(1);
+  });
+
+  it('el campo viejo regaloElegido sigue valiendo para un paquete', async () => {
+    expect(await regalos([paquete(2)], { regaloElegido: elegido })).toHaveLength(1);
+  });
+
+  it('unidades sueltas (sin marca de la promo) no dan regalo extra', async () => {
+    const r = await regalos([paquete(2), { productoId: 41n, cantidad: 2, ofertaMarcaId: null, subtotal: 8 }], { regalosElegidos: [elegido, elegido] });
+    expect(r).toHaveLength(1);
+  });
+});

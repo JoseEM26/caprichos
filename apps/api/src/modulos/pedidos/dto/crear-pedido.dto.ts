@@ -334,6 +334,14 @@ export class CrearPedidoDto {
   @Type(() => RegaloElegidoDto)
   regaloElegido?: RegaloElegidoDto;
 
+  /** Promo independiente con varios paquetes: un regalo elegido por paquete, en orden (el primero equivale a regaloElegido). */
+  @IsOptional()
+  @IsArray({ message: 'regalosElegidos debe ser una lista' })
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => RegaloElegidoDto)
+  regalosElegidos?: RegaloElegidoDto[];
+
   /** Puntos de la cuenta que se canjean como descuento; solo con sesión de cliente */
   @IsOptional()
   @Type(() => Number)

@@ -6,9 +6,10 @@ import { OfertaCarta } from '../regaloPromo';
 import * as cuentaModulo from '../cuenta/CuentaContext';
 
 const agregarLinea = vi.fn();
+const eliminarLinea = vi.fn();
 let inventario: Record<string, unknown> = {};
 vi.mock('../CarritoContext', () => ({
-  useCarrito: () => ({ abrirModalProducto: vi.fn(), agregarLinea, cantidadTotal: 0, subtotal: 0, lineas: [], inventario }),
+  useCarrito: () => ({ abrirModalProducto: vi.fn(), agregarLinea, cantidadTotal: 0, subtotal: 0, lineas: [], eliminarLinea, inventario }),
 }));
 
 const opcionesVacias = { descripcion: null, fotoUrl: null, sabores: [], grupos: [], noSumaBeneficios: false, agotadoHasta: null };
@@ -47,7 +48,7 @@ describe('TarjetaOferta de promo independiente', () => {
   it('«Pedir esta promo» abre el producto con la presentación de la promo y agrega la línea con su ofertaId', () => {
     render(<TarjetaOferta oferta={base} productos={[dona]} categorias={categorias} esMovilPreview={false} />);
     fireEvent.click(screen.getByRole('button', { name: 'Pedir esta promo Media docena + Frappé' }));
-    fireEvent.click(screen.getByRole('button', { name: /Agregar al pedido/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Agregar al pedido|Siguiente: elegir mi regalo/i }));
     expect(agregarLinea).toHaveBeenCalledTimes(1);
     const linea = agregarLinea.mock.calls[0][0];
     expect(linea.productoId).toBe('10');
@@ -62,7 +63,7 @@ describe('TarjetaOferta de promo independiente', () => {
   it('la ventana de la promo se monta fuera de la tarjeta (la tarjeta se mueve con transform al pasar el mouse y encerraba la ventana fija)', () => {
     render(<TarjetaOferta oferta={base} productos={[dona]} categorias={categorias} esMovilPreview={false} />);
     fireEvent.click(screen.getByRole('button', { name: 'Pedir esta promo Media docena + Frappé' }));
-    const agregar = screen.getByRole('button', { name: /Agregar al pedido/i });
+    const agregar = screen.getByRole('button', { name: /Agregar al pedido|Siguiente: elegir mi regalo/i });
     expect(agregar.closest('article')).toBeNull();
     expect(document.body.contains(agregar)).toBe(true);
   });

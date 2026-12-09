@@ -6,8 +6,9 @@ import { OfertaCarta } from '../regaloPromo';
 import * as cuentaModulo from '../cuenta/CuentaContext';
 
 const agregarLinea = vi.fn();
+const eliminarLinea = vi.fn();
 vi.mock('../CarritoContext', () => ({
-  useCarrito: () => ({ abrirModalProducto: vi.fn(), agregarLinea, cantidadTotal: 0, subtotal: 0, lineas: [], inventario: {} }),
+  useCarrito: () => ({ abrirModalProducto: vi.fn(), agregarLinea, cantidadTotal: 0, subtotal: 0, lineas: [], eliminarLinea, inventario: {} }),
 }));
 
 const base = { descripcion: null, fotoUrl: null, sabores: [], noSumaBeneficios: false, agotadoHasta: null, disponible: true };
@@ -48,7 +49,7 @@ const promo = {
 } as unknown as OfertaCarta;
 
 const pedirPromo = () => fireEvent.click(screen.getByRole('button', { name: 'Pedir esta promo Media docena + Frappé' }));
-const agregarPaquete = () => fireEvent.click(screen.getByRole('button', { name: /Agregar al pedido/i }));
+const agregarPaquete = () => fireEvent.click(screen.getByRole('button', { name: /Agregar al pedido|Siguiente: elegir mi regalo/i }));
 
 describe('Pedir esta promo: el paso «Elige tu regalo» y la ventana del regalo', () => {
   beforeEach(() => {
@@ -136,12 +137,14 @@ describe('Pedir esta promo: el paso «Elige tu regalo» y la ventana del regalo'
     expect(screen.getByRole('dialog', { name: 'Detalles de Frappé Oreo' })).toBeInTheDocument();
   });
 
-  it('cancelar la lista deja el paquete en el carrito y cierra el paso sin regalo', () => {
+  it('cancelar la promo en el paso del regalo cierra todo y quita el paquete (sin regalo no hay paquete)', () => {
     render(<TarjetaOferta oferta={promo} productos={[dona]} categorias={categorias} esMovilPreview={false} />);
     pedirPromo();
     agregarPaquete();
-    fireEvent.click(screen.getByRole('button', { name: 'Ahora no' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar la promo' }));
     expect(screen.queryByRole('dialog', { name: 'Elige tu regalo' })).toBeNull();
     expect(agregarLinea).toHaveBeenCalledTimes(1);
+    // el paquete agregado lleva el paqueteId con el que se quita; las líneas del mock están vacías, así que no hay a quién quitar
+    expect(agregarLinea.mock.calls[0][0].paqueteId).toMatch(/^paq-/);
   });
 });

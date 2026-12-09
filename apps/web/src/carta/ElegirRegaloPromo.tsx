@@ -12,6 +12,10 @@ interface ElegirRegaloPromoProps {
   categorias: CategoriaCarta[];
   /** Se cierra sin agregar el regalo, o ya se agregó. */
   onCerrar: () => void;
+  /** Paquete al que pertenece el regalo (cada paquete tiene el suyo). */
+  paqueteId?: string;
+  /** El cliente cerró el paso sin elegir regalo (con «Agregar regalo» no se llama). */
+  alCancelar?: () => void;
 }
 
 interface OpcionRegalo {
@@ -26,7 +30,12 @@ interface OpcionRegalo {
  * agrupado por categoría cuando hay más de una, y deja elegir uno antes de abrir su ventana (precio 0, tamaño fijo).
  * Con un solo regalo abre directo su ventana. Todo va en un portal a body: la tarjeta de la carta tiene transform.
  */
-export function ElegirRegaloPromo({ oferta, categorias, onCerrar }: ElegirRegaloPromoProps) {
+export function ElegirRegaloPromo({ oferta, categorias, onCerrar: onCerrarPaso, paqueteId, alCancelar }: ElegirRegaloPromoProps) {
+  // Cerrar sin haber agregado el regalo cancela el paquete; el regalo agregado cierra por onAgregado
+  const onCerrar = () => {
+    alCancelar?.();
+    onCerrarPaso();
+  };
   const regalos = oferta.regaloProductos ?? [];
   const [elegidoId, setElegidoId] = useState<string | null>(() => (regalos.length === 1 ? String(regalos[0].id) : null));
   const [seleccion, setSeleccion] = useState<string | null>(null);
@@ -44,8 +53,8 @@ export function ElegirRegaloPromo({ oferta, categorias, onCerrar }: ElegirRegalo
         esBebida={esBebida}
         // Con varios regalos, cancelar la ventana vuelve a la lista; con uno, cierra el paso
         onCerrar={() => (regalos.length > 1 ? setElegidoId(null) : onCerrar())}
-        onAgregado={onCerrar}
-        modoRegalo={{ ofertaId: String(oferta.id), nombre: oferta.nombre, cantidad, tamanoValorId: oferta.regaloTamanoValorId ?? null, tamanoLibre: oferta.regaloTamanoLibre === true }}
+        onAgregado={onCerrarPaso}
+        modoRegalo={{ ofertaId: String(oferta.id), nombre: oferta.nombre, cantidad, tamanoValorId: oferta.regaloTamanoValorId ?? null, tamanoLibre: oferta.regaloTamanoLibre === true, ...(paqueteId ? { paqueteId } : {}) }}
       />,
       document.body,
     );
@@ -159,7 +168,7 @@ export function ElegirRegaloPromo({ oferta, categorias, onCerrar }: ElegirRegalo
           >
             Elegir este regalo
           </button>
-          <button type="button" onClick={onCerrar} style={botonSecundario}>Ahora no</button>
+          <button type="button" onClick={onCerrar} style={botonSecundario}>{alCancelar ? 'Cancelar la promo' : 'Ahora no'}</button>
         </div>
       </div>
     </>,

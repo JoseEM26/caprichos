@@ -412,6 +412,24 @@ export function FormularioCheckout({
   // Promo independiente: el regalo ya está en el carrito con sus detalles (línea esRegalo), no se elige aquí
   const lineaRegaloCarrito = regalo?.oferta.independiente ? lineas.find((l) => l.esRegalo && String(l.regaloDeOfertaId) === String(regalo.oferta.id)) : undefined;
   // Regalo que viaja al crear el pedido (solo si el carrito lo cumple)
+  // Un regalo elegido por paquete de la promo (cada paquete de 2 trae el suyo)
+  const regalosPaquetes = regalo?.oferta.independiente
+    ? lineas
+        .filter((l) => l.esRegalo && String(l.regaloDeOfertaId) === String(regalo.oferta.id))
+        .map((l) => ({
+          ofertaId: String(regalo.oferta.id),
+          productoId: l.productoId,
+          ...(l.tamanoId ? { tamanoId: l.tamanoId } : {}),
+          opciones: l.opciones.map((o) => o.id),
+          ...(l.sabores?.length ? { sabores: l.sabores.map((x) => ({ saborId: x.saborId, cantidad: x.cantidad })) } : {}),
+          ...((l.personas ?? []).some((p) => p.trim()) ? { personas: (l.personas ?? []).map((p) => p.trim()) } : {}),
+          ...(l.nota ? { nota: l.nota } : {}),
+        }))
+    : [];
+  // Paquetes de la promo sin su regalo: no se puede enviar
+  const paquetesSinRegalo = regalo?.oferta.independiente
+    ? lineas.filter((l) => !l.esRegalo && String(l.ofertaId ?? '') === String(regalo.oferta.id)).filter((l) => !lineas.some((x) => x.esRegalo && (l.paqueteId ? x.regaloDePaqueteId === l.paqueteId : !x.regaloDePaqueteId && String(x.regaloDeOfertaId) === String(l.ofertaId)))).length
+    : 0;
   const regaloElegidoPedido = regalo?.oferta.independiente
     ? lineaRegaloCarrito
       ? {
@@ -938,7 +956,7 @@ export function FormularioCheckout({
     }
 
     // Promo independiente sin regalo elegido: el paquete no se envía sin su regalo
-    if (regalo?.oferta.independiente && !lineaRegaloCarrito) {
+    if (regalo?.oferta.independiente && (!lineaRegaloCarrito || paquetesSinRegalo > 0)) {
       setErrorEnvio(`Elige tu regalo de «${regalo.oferta.nombre}» antes de enviar.`);
       return;
     }
@@ -1056,6 +1074,7 @@ export function FormularioCheckout({
       puntosCanje: !cuponAplicado && puntosAplicados > 0 ? puntosAplicados : undefined,
       propina: !conCredito && propinaCobrable > 0 ? propinaCobrable : undefined,
       regaloElegido: regaloElegidoPedido,
+      ...(regalosPaquetes.length > 1 ? { regalosElegidos: regalosPaquetes } : {}),
     };
 
     try {
