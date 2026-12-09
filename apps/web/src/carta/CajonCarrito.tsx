@@ -130,11 +130,43 @@ export function CajonCarrito({
   const tarjetaRegalo = (linea: LineaCarrito, anidada: boolean) => {
         // Regalo: sin cantidad ni quitar; viene con la promo y solo se cambia
         const personasRegalo = (linea.personas || []).filter(Boolean).join(', ');
+        const cambiar = () => {
+          eliminarLinea(linea.id);
+          setPaqueteCambiando(linea.regaloDePaqueteId);
+          setRegaloCambiando(String(linea.regaloDeOfertaId));
+        };
+        const saboresRegalo = (linea.sabores?.length ?? 0) > 0 ? textoSabores(linea) : '';
+        // Dentro de su paquete: una franja compacta (no otra tarjeta) con el sabor elegido
+        if (anidada) {
+          return (
+            <div
+              key={linea.id}
+              data-testid="linea-regalo"
+              style={{ marginTop: '8px', background: 'var(--cp-cream)', border: '1.5px dashed var(--cp-gold)', borderRadius: '12px', padding: '8px 10px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}
+            >
+              <div style={{ flex: '1 1 140px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '1px' }}>
+                <span data-testid="chip-regalo" style={{ fontSize: '11px', fontWeight: 800, color: 'var(--cp-rust)', letterSpacing: '0.04em' }}>🎁 REGALO</span>
+                <span style={{ fontFamily: 'var(--fuente-titulos)', fontWeight: 700, fontSize: '13px', lineHeight: '17px', color: 'var(--cp-navy)', overflowWrap: 'anywhere' }}>{linea.nombre}</span>
+                {saboresRegalo && <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--cp-navy)', overflowWrap: 'anywhere' }}>{saboresRegalo}</span>}
+                {linea.tamanoNombre && <span style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>Tamaño: {linea.tamanoNombre}</span>}
+                {linea.opciones && linea.opciones.length > 0 && <span style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>{linea.opciones.map((o) => o.nombre).join(', ')}</span>}
+                {personasRegalo && <span style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>Para: {personasRegalo}</span>}
+                {linea.nota && <span style={{ fontSize: '11px', color: 'var(--cp-soft)', fontStyle: 'italic' }}>Nota: {linea.nota}</span>}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px', flex: 'none' }}>
+                <span style={{ fontFamily: 'var(--fuente-titulos)', fontWeight: 800, fontSize: '13px', color: 'var(--cp-green)' }}>{Number(linea.subtotal) > 0 ? `Gratis + S/ ${Number(linea.subtotal).toFixed(2)}` : 'Gratis'}</span>
+                <button type="button" onClick={cambiar} style={{ border: 0, background: 'transparent', color: 'var(--cp-navy)', fontSize: '12px', fontWeight: 700, textDecoration: 'underline', minHeight: '32px', padding: 0, cursor: 'pointer' }}>
+                  Cambiar regalo
+                </button>
+              </div>
+            </div>
+          );
+        }
         return (
           <div
             key={linea.id}
             data-testid="linea-regalo"
-            style={{ backgroundColor: anidada ? 'var(--cp-cream)' : 'var(--cp-white)', border: '1.5px solid var(--cp-gold)', borderRadius: '14px', padding: '12px', display: 'flex', gap: '12px', alignItems: 'flex-start', marginTop: anidada ? '8px' : 0 }}
+            style={{ backgroundColor: 'var(--cp-white)', border: '1.5px solid var(--cp-gold)', borderRadius: '14px', padding: '12px', display: 'flex', gap: '12px', alignItems: 'flex-start' }}
           >
             <FotoRegalo url={linea.fotoUrl} nombre={linea.nombre} tamano={60} />
             <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
@@ -145,6 +177,7 @@ export function CajonCarrito({
                 🎁 REGALO
               </span>
               <div style={{ fontFamily: 'var(--fuente-titulos)', fontWeight: 700, fontSize: '14px', lineHeight: '18px', color: 'var(--cp-navy)' }}>{linea.nombre}</div>
+              {saboresRegalo && <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--cp-navy)' }}>{saboresRegalo}</div>}
               {linea.tamanoNombre && <div style={{ fontSize: '12px', color: 'var(--cp-soft)' }}>Tamaño: {linea.tamanoNombre}</div>}
               {linea.opciones && linea.opciones.length > 0 && (
                 <div style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>{linea.opciones.map((o) => o.nombre).join(', ')}</div>
@@ -154,11 +187,7 @@ export function CajonCarrito({
               <div style={{ fontFamily: 'var(--fuente-titulos)', fontWeight: 800, fontSize: '14px', color: 'var(--cp-green)', marginTop: '4px' }}>{Number(linea.subtotal) > 0 ? `Gratis + extras S/ ${Number(linea.subtotal).toFixed(2)}` : 'Gratis'}</div>
               <button
                 type="button"
-                onClick={() => {
-                  eliminarLinea(linea.id);
-                  setPaqueteCambiando(linea.regaloDePaqueteId);
-                  setRegaloCambiando(String(linea.regaloDeOfertaId));
-                }}
+                onClick={cambiar}
                 style={{ alignSelf: 'flex-start', border: 0, backgroundColor: 'transparent', color: 'var(--cp-navy)', fontSize: '12px', fontWeight: 700, textDecoration: 'underline', minHeight: '32px', padding: 0, cursor: 'pointer' }}
               >
                 Cambiar regalo
@@ -411,8 +440,6 @@ export function CajonCarrito({
                       </div>
                     )}
 
-                    {regaloDe(linea) && tarjetaRegalo(regaloDe(linea)!, true)}
-
                     {esPaqueteSinRegalo(linea) && (
                       <div data-testid="falta-regalo" role="status" style={{ fontSize: '12px', fontWeight: 700, color: 'var(--cp-rust)', marginTop: '2px' }}>
                         Falta elegir tu regalo{' '}
@@ -458,6 +485,8 @@ export function CajonCarrito({
                         Nota: {linea.nota}
                       </div>
                     )}
+
+                    {regaloDe(linea) && tarjetaRegalo(regaloDe(linea)!, true)}
 
                     <div
                       style={{

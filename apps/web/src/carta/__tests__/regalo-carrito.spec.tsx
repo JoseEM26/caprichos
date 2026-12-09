@@ -74,7 +74,6 @@ describe('carrito: la línea de regalo', () => {
     const tarjeta = screen.getByTestId('linea-regalo');
     expect(within(tarjeta).getByTestId('chip-regalo').textContent).toBe('🎁 REGALO');
     expect(within(tarjeta).getByText('Frappé Oreo')).toBeInTheDocument();
-    expect(within(tarjeta).getByTestId('foto-regalo-inicial')).toBeInTheDocument();
     expect(within(tarjeta).getByText('Tamaño: Pequeño')).toBeInTheDocument();
     expect(within(tarjeta).getByText('Entera')).toBeInTheDocument();
     expect(within(tarjeta).getByText('Para: Lucía')).toBeInTheDocument();
