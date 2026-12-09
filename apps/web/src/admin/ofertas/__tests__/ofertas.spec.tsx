@@ -252,7 +252,7 @@ describe('OfertasAdminView', () => {
     boton.focus();
     fireEvent.keyDown(boton, { key: 'ArrowDown' });
     const items = await screen.findAllByRole('menuitem');
-    expect(items.map((i) => i.textContent)).toEqual(['Ver cómo se ve en la carta', 'Mostrar como No disponible']);
+    expect(items.map((i) => i.textContent)).toEqual(['Ver cómo se ve en la carta', 'Mostrar como No disponible', 'Archivar']);
     expect(items[0]).toHaveFocus();
     fireEvent.keyDown(items[0], { key: 'ArrowDown' });
     expect(items[1]).toHaveFocus();

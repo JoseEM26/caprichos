@@ -70,8 +70,9 @@ export class OfertasController {
     @Query('soloActivas') soloActivas?: string,
     @Query('canal') canal?: string,
     @Query('modalidad') modalidad?: string,
+    @Query('archivadas') archivadas?: string,
   ) {
-    return this.ofertasService.listarOfertas(tipo, soloActivas === 'true', canal, false, modalidad);
+    return this.ofertasService.listarOfertas(tipo, soloActivas === 'true', canal, false, modalidad, archivadas === 'true');
   }
 
   @Post()
@@ -118,6 +119,12 @@ export class OfertasController {
   ) {
     const visible = typeof visibleCarta === 'boolean' ? visibleCarta : undefined;
     return this.ofertasService.cambiarEstadoOferta(id, Boolean(activo), req.usuario, visible);
+  }
+
+  @Patch(':id/archivar')
+  @Permiso('ofertas', 'editar')
+  async archivarOferta(@Param('id') id: string, @Body('archivada') archivada: boolean, @Req() req: any) {
+    return this.ofertasService.archivarOferta(id, Boolean(archivada), req.usuario);
   }
 }
 

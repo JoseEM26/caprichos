@@ -212,7 +212,7 @@ describe('OfertasService: canal WhatsApp, stock y desactivación', () => {
     expect(o).toMatchObject({ activo: false, disponible: true });
     expect(prisma.oferta.update).not.toHaveBeenCalled();
     // con soloActivas (lo que lee el bot) ni siquiera se consulta
-    expect(prisma.oferta.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: {} }));
+    expect(prisma.oferta.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { archivada: false } }));
   });
 
   it('en el panel, una desactivada trae cuándo y quién la desactivó (de la auditoría)', async () => {

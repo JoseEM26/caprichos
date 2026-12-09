@@ -421,10 +421,23 @@ export function OfertasAdminView() {
     onConfirmar: () => {},
   });
 
+  // Archivadas: fuera de las listas, con «Restaurar» (la oferta vuelve desactivada)
+  const [archivadas, setArchivadas] = useState<OfertaItem[]>([]);
+  const archivarOferta = async (oferta: OfertaItem) => {
+    const r = await ofertasApi.archivarOferta(oferta.id, true);
+    setOfertas((prev) => prev.filter((o) => o.id !== oferta.id));
+    setArchivadas((prev) => [r, ...prev]);
+  };
+  const restaurarOferta = async (oferta: OfertaItem) => {
+    const r = await ofertasApi.archivarOferta(oferta.id, false);
+    setArchivadas((prev) => prev.filter((o) => o.id !== oferta.id));
+    setOfertas((prev) => [...prev, r]);
+  };
+
   const cargarDatos = async () => {
     setCargando(true);
     try {
-      const [listaOf, listaCp, rgl, emitidos] = await Promise.all([
+      const [listaOf, listaCp, rgl, emitidos, listaArch] = await Promise.all([
         ofertasApi.listarOfertas().catch(() => []),
         ofertasApi.listarCupones().catch(() => []),
         ofertasApi.obtenerReglas().catch(() => ({
@@ -436,7 +449,9 @@ export function OfertasAdminView() {
           textoPie: 'Cupón no acumulable con otras promociones. Uno por compra.',
         })),
         ofertasApi.listarCuponesEmitidos().catch(() => []),
+        ofertasApi.listarOfertas(undefined, undefined, undefined, true).catch(() => []),
       ]);
+      setArchivadas(listaArch);
 
       setOfertas(listaOf);
       setCupones(listaCp);
@@ -1107,6 +1122,7 @@ export function OfertasAdminView() {
                       acciones={[
                         { id: 'ver-carta', etiqueta: 'Ver cómo se ve en la carta', alElegir: () => { setOfertaParaPreview(pr); setModalPreviewAbierto(true); } },
                         ...(!pr.activo ? [{ id: 'visibilidad', etiqueta: pr.visibleCarta === false ? 'Mostrar como No disponible' : 'Ocultar de la carta', alElegir: () => cambiarVisibilidadDesactivada(pr) }] : []),
+                        ...(!pr.activo ? [{ id: 'archivar', etiqueta: 'Archivar', alElegir: () => archivarOferta(pr) }] : []),
                       ]}
                     />
                   </div>
@@ -1381,6 +1397,7 @@ export function OfertasAdminView() {
                       acciones={[
                         ...(!esEnvio ? [{ id: 'ver-carta', etiqueta: 'Ver cómo se ve en la carta', alElegir: () => { setOfertaParaPreview(d); setModalPreviewAbierto(true); } }] : []),
                         ...(!d.activo ? [{ id: 'visibilidad', etiqueta: d.visibleCarta === false ? 'Mostrar como No disponible' : 'Ocultar de la carta', alElegir: () => cambiarVisibilidadDesactivada(d) }] : []),
+                        ...(!d.activo ? [{ id: 'archivar', etiqueta: 'Archivar', alElegir: () => archivarOferta(d) }] : []),
                       ]}
                     />
                   </div>
@@ -2401,6 +2418,22 @@ export function OfertasAdminView() {
         onCerrar={() => setModalHistorialAbierto(false)}
         movimientos={movimientosHistorial}
       />
+
+      {archivadas.length > 0 && (
+        <details data-testid="ofertas-archivadas" style={{ marginTop: 16, color: 'var(--cp-navy)' }}>
+          <summary style={{ cursor: 'pointer', fontWeight: 700, minHeight: 44, display: 'flex', alignItems: 'center' }}>Archivadas ({archivadas.length})</summary>
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {archivadas.map((o) => (
+              <li key={o.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, border: '1px solid var(--cp-line)', borderRadius: 10, padding: '8px 12px' }}>
+                <span style={{ fontSize: 13 }}>{o.nombre}</span>
+                <button type="button" onClick={() => restaurarOferta(o)} style={{ minHeight: 44, padding: '0 14px', border: '1.5px solid var(--cp-navy)', borderRadius: 10, background: 'transparent', color: 'var(--cp-navy)', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}>
+                  Restaurar
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       <ModalPrevisualizacionCarta
         abierto={modalPreviewAbierto}

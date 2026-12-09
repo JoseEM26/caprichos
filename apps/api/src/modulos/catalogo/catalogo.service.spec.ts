@@ -147,7 +147,7 @@ describe('CatalogoService', () => {
       ]);
       const completa = await service.obtenerCarta(undefined, { incluirOcultos: true });
       expect(prisma.categoria.findMany.mock.calls[0][0].where).toEqual({});
-      expect(prisma.categoria.findMany.mock.calls[0][0].include.productos.where).toEqual({});
+      expect(prisma.categoria.findMany.mock.calls[0][0].include.productos.where).toEqual({ archivado: false });
       expect(completa[0].oculta).toBe(true);
       expect(completa[0].productos.map((p) => p.oculto)).toEqual([true, false]);
 

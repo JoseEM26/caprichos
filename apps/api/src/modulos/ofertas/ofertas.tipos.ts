@@ -122,6 +122,8 @@ export interface OfertaItem {
   activo: boolean;
   /** Se muestra en la carta virtual (el descuento sigue vigente aunque esté oculta) */
   visibleCarta: boolean;
+  /** Archivada: no sale en la lista normal del panel. */
+  archivada: boolean;
   creadoEn: string;
   combosPrecio?: ComboPrecioItem[];
   combosParte?: ComboParteItem[];

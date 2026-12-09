@@ -207,8 +207,9 @@ export class OfertasService {
    * `paraCarta`: lo que pinta la carta virtual. Activas, y las desactivadas que el dueño dejó
    * «Mostrar como No disponible» (visible_carta). Las desactivadas con visible_carta=false no salen.
    */
-  async listarOfertas(tipo?: string, soloActivas = false, canal?: string, paraCarta = false, modalidad?: string): Promise<OfertaItem[]> {
-    const where: Prisma.OfertaWhereInput = {};
+  async listarOfertas(tipo?: string, soloActivas = false, canal?: string, paraCarta = false, modalidad?: string, archivadas = false): Promise<OfertaItem[]> {
+    // Las archivadas solo salen cuando se piden (pestaña «Archivadas»); en carta, bot y caja nunca
+    const where: Prisma.OfertaWhereInput = { archivada: archivadas };
 
     if (tipo) {
       where.tipo = tipo.toUpperCase();
@@ -929,6 +930,43 @@ export class OfertasService {
 
     this.eventosGateway.emitirAdmin('ofertas:actualizado', { id: id.toString() });
 
+    return (await this.conDisponibilidad([this.mapearOferta(actualizada)]))[0];
+  }
+
+  /**
+   * Archiva o restaura una oferta. Archivar la deja desactivada y fuera de la carta; si es un combo, su producto
+   * anfitrión también se archiva (sale del catálogo del panel). Restaurar NO la enciende: queda desactivada.
+   */
+  async archivarOferta(id: bigint | string | number, archivada: boolean, usuario?: any): Promise<OfertaItem> {
+    const actual = await this.prisma.oferta.findUnique({ where: { id: BigInt(id) }, select: { activo: true, alcance_producto_id: true, tipo: true } });
+    if (!actual) throw new NotFoundException('Oferta no encontrada');
+    if (archivada && actual.activo) {
+      throw new BadRequestException({ codigo: 'OFERTA_ACTIVA', mensaje: 'Desactiva la oferta antes de archivarla.' });
+    }
+    const actualizada = await this.prisma.oferta.update({
+      where: { id: BigInt(id) },
+      data: { archivada, ...(archivada ? { visible_carta: false } : {}) },
+      include: {
+        categoria: true,
+        producto: true,
+        imagen_archivo: true,
+        combosPrecio: { include: { tamano_valor: true, foto_archivo: true } },
+        combosParte: INCLUDE_PARTES,
+      },
+    });
+    if (actual.tipo === 'COMBO' && actual.alcance_producto_id) {
+      await this.prisma.producto.update({ where: { id: actual.alcance_producto_id }, data: { archivado: archivada, oculto: true } });
+    }
+    await this.auditoriaService.registrar({
+      categoria: 'CAMBIO',
+      modulo: 'ofertas',
+      accion: archivada ? 'archivar' : 'restaurar',
+      entidad: 'oferta',
+      entidadId: BigInt(id),
+      despues: { archivada },
+      partyId: usuario?.partyId,
+    });
+    this.eventosGateway.emitirAdmin('ofertas:actualizado', { id: id.toString() });
     return (await this.conDisponibilidad([this.mapearOferta(actualizada)]))[0];
   }
 
@@ -3280,6 +3318,7 @@ export class OfertasService {
       orden: o.orden,
       activo: o.activo,
       visibleCarta: o.visible_carta ?? true,
+      archivada: o.archivada ?? false,
       regaloProductoIds: (o.regalo_producto_ids ?? []).map((x: bigint) => x.toString()),
       regaloCategoriaIds: (o.regalo_categoria_ids ?? []).map((x: bigint) => x.toString()),
       regaloCantidad: o.regalo_cantidad ?? 1,

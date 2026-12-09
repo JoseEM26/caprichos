@@ -180,6 +180,8 @@ export interface OfertaItem {
   activo: boolean;
   /** Se muestra en la carta virtual (el diseñador la oculta sin apagar el descuento) */
   visibleCarta?: boolean;
+  /** Archivada: no sale en la lista normal. */
+  archivada?: boolean;
   creadoEn: string;
   vigenteAhora?: boolean;
   imagenArchivoId?: string | null;
@@ -375,8 +377,9 @@ export type OfertaPayload = Partial<Omit<OfertaItem, 'id' | 'tipo' | 'regaloProd
 
 export const ofertasApi = {
   // Ofertas (Promos y Descuentos)
-  async listarOfertas(tipo?: string, soloActivas?: boolean, canal?: string): Promise<OfertaItem[]> {
+  async listarOfertas(tipo?: string, soloActivas?: boolean, canal?: string, archivadas?: boolean): Promise<OfertaItem[]> {
     const params = new URLSearchParams();
+    if (archivadas) params.append('archivadas', 'true');
     if (tipo) params.append('tipo', tipo);
     if (soloActivas !== undefined) params.append('soloActivas', String(soloActivas));
     if (canal) params.append('canal', canal);
@@ -396,6 +399,11 @@ export const ofertasApi = {
   /** Al desactivar, `visibleCarta` dice si la carta la oculta (false) o la muestra como «No disponible» (true). */
   async cambiarEstadoOferta(id: string, activo: boolean, visibleCarta?: boolean): Promise<OfertaItem> {
     return api.patch<OfertaItem>(`/admin/ofertas/${id}/estado`, { activo, ...(visibleCarta !== undefined ? { visibleCarta } : {}) });
+  },
+
+  /** Archivar (solo una oferta desactivada) o restaurar; restaurar no la enciende. */
+  async archivarOferta(id: string, archivada: boolean): Promise<OfertaItem> {
+    return api.patch<OfertaItem>(`/admin/ofertas/${id}/archivar`, { archivada });
   },
 
   // Reglas

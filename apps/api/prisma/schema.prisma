@@ -513,6 +513,8 @@ model Producto {
   vida_util_horas    Int?
   orden              Int              @default(0)
   oculto             Boolean          @default(false)
+  // Archivado: sale de las listas del panel (se ve en «Archivados»); no se borra, para no perder historial
+  archivado          Boolean          @default(false)
   agotado_hasta      DateTime?        @db.Timestamptz
   /// MANUAL (se quita solo a mano) | AUTOMATICO (saldo 0; vuelve al reponer/abrir). NULL con agotado_hasta = MANUAL.
   agotado_origen     String?
@@ -1941,6 +1943,8 @@ model Oferta {
   solo_primera_compra  Boolean        @default(false)
   // Se muestra en la carta virtual (no apaga el descuento: solo la vista de la promoción)
   visible_carta        Boolean        @default(true)
+  // Archivada: sale de la lista del panel (se ve en «Archivadas»); siempre desactivada
+  archivada            Boolean        @default(false)
   // REGALO: productos que se regalan (si hay varios, el cliente elige uno) y cuántas unidades
   regalo_producto_ids  BigInt[]       @default([])
   regalo_cantidad      Int            @default(1)

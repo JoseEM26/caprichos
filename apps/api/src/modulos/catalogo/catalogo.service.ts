@@ -259,7 +259,7 @@ export class CatalogoService implements OnApplicationBootstrap {
       orderBy: { orden: 'asc' },
       include: {
         productos: {
-          where: incluirOcultos ? {} : { oculto: false },
+          where: incluirOcultos ? { archivado: false } : { oculto: false },
           orderBy: { orden: 'asc' },
           include: {
             foto_archivo: true,
@@ -469,7 +469,8 @@ export class CatalogoService implements OnApplicationBootstrap {
   }
 
   async listarProductosAdmin(filtros: FiltrarProductosDto) {
-    const where: any = {};
+    // Un producto archivado (p. ej. el anfitrión de un combo archivado) no sale en el catálogo del panel
+    const where: any = { archivado: false };
 
     if (filtros.incluyeOcultos === false) {
       where.oculto = false;

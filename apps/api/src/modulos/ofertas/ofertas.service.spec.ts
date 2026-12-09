@@ -1685,4 +1685,28 @@ describe('OfertasService', () => {
       expect(oferta.motivoAgotado).toBe('Sin stock de un paso obligatorio del combo');
     });
   });
+  describe('archivarOferta', () => {
+    const fila = (extra: any = {}) => ({ id: 13n, tipo: 'COMBO', activo: false, alcance_producto_id: 101n, ...extra });
+
+    it('no archiva una oferta activa', async () => {
+      prismaMock.oferta.findUnique.mockResolvedValue(fila({ activo: true }));
+      await expect(service.archivarOferta('13', true)).rejects.toBeInstanceOf(BadRequestException);
+      expect(prismaMock.oferta.update).not.toHaveBeenCalled();
+    });
+
+    it('archiva un combo apagado: la oferta sale de carta y su producto se archiva', async () => {
+      prismaMock.oferta.findUnique.mockResolvedValue(fila());
+      prismaMock.oferta.update.mockResolvedValue({ ...fila(), nombre: 'X', combosPrecio: [], combosParte: [] });
+      await service.archivarOferta('13', true).catch(() => undefined);
+      expect(prismaMock.oferta.update.mock.calls[0][0].data).toEqual({ archivada: true, visible_carta: false });
+      expect(prismaMock.producto.update).toHaveBeenCalledWith({ where: { id: 101n }, data: { archivado: true, oculto: true } });
+    });
+
+    it('restaurar no la enciende', async () => {
+      prismaMock.oferta.findUnique.mockResolvedValue(fila());
+      prismaMock.oferta.update.mockResolvedValue({ ...fila(), nombre: 'X', combosPrecio: [], combosParte: [] });
+      await service.archivarOferta('13', false).catch(() => undefined);
+      expect(prismaMock.oferta.update.mock.calls[0][0].data).toEqual({ archivada: false });
+    });
+  });
 });
