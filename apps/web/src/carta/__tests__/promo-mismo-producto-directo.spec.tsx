@@ -7,7 +7,7 @@ import * as cuentaModulo from '../cuenta/CuentaContext';
 
 const agregarLinea = vi.fn();
 const abrirCajon = vi.fn();
-let inventario: Record<string, unknown> = {};
+let inventario: Record<string, any> = {};
 vi.mock('../CarritoContext', () => ({
   useCarrito: () => ({ abrirModalProducto: vi.fn(), agregarLinea, abrirCajon, cantidadTotal: 0, subtotal: 0, lineas: [], eliminarLinea: vi.fn(), inventario }),
 }));
@@ -60,5 +60,26 @@ describe('Promo «el 3.º de regalo» del mismo producto', () => {
     render(<TarjetaOferta oferta={{ ...promo, activo: false } as OfertaCarta} productos={[carrot]} categorias={categorias} esMovilPreview={false} />);
     expect((screen.getByTestId('pedir-promo') as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByTestId('motivo-no-pedir').textContent).toContain('No disponible');
+  });
+
+  it('el texto de la tarjeta lo dice claro: llevas 3, pagas 2 y el 3.º va gratis', () => {
+    render(<TarjetaOferta oferta={promo} productos={[carrot]} categorias={categorias} esMovilPreview={false} />);
+    expect(screen.getByTestId('paquete-promo').textContent).toContain('Llevas 3 Carrot Cake y pagas solo 2 (s/ 32) · ¡el 3.º va GRATIS!');
+  });
+
+  it('producto con conteo de stock (carrot cake): entra directo si alcanza para las 3 unidades', () => {
+    const conConteo = { ...carrot, controlaStock: true, quedan: 8 } as unknown as ProductoCarta;
+    inventario = { '8': { controlaStock: true, quedan: 8, disponible: true } };
+    render(<TarjetaOferta oferta={promo} productos={[conConteo]} categorias={categorias} esMovilPreview={false} />);
+    fireEvent.click(screen.getByRole('button', { name: /Pedir esta promo/ }));
+    expect(agregarLinea).toHaveBeenCalledTimes(2);
+  });
+
+  it('con conteo de stock que no alcanza para las 3, no entra solo: se abre la ventana que muestra el tope', () => {
+    const conConteo = { ...carrot, controlaStock: true, quedan: 2 } as unknown as ProductoCarta;
+    inventario = { '8': { controlaStock: true, quedan: 2, disponible: true } };
+    render(<TarjetaOferta oferta={promo} productos={[conConteo]} categorias={categorias} esMovilPreview={false} />);
+    fireEvent.click(screen.getByRole('button', { name: /Pedir esta promo/ }));
+    expect(agregarLinea).not.toHaveBeenCalled();
   });
 });

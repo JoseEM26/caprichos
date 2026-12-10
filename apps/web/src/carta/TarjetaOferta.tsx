@@ -166,6 +166,11 @@ export function TarjetaOferta({
   // Con sabores, opciones obligatorias, bebida, stock por conteo o un regalo distinto, se sigue con la ventana de siempre.
   const regaloUnico = oferta.regaloProductos?.length === 1 ? oferta.regaloProductos[0] : null;
   const tamanoRegaloFijo = productoVinculado ? tamanoDeRegalo(productoVinculado, oferta) : null;
+  // Producto con conteo (p. ej. carrot cake): entra directo solo si alcanza para el paquete más lo que ya hay en el carrito
+  const quedan = productoVinculado ? (inventario[String(productoVinculado.id)]?.quedan ?? productoVinculado.quedan ?? null) : null;
+  const unidadesPaquete = lleva * (tamanoPromo?.unidades ?? 1) + (Number(oferta.regaloCantidad) || 1) * (tamanoRegaloFijo?.unidades ?? 1);
+  const unidadesEnCarrito = productoVinculado ? lineas.filter((l) => String(l.productoId) === String(productoVinculado.id)).reduce((a, l) => a + l.cantidad * (l.unidadesTamano ?? 1), 0) : 0;
+  const alcanzaElStock = quedan === null || quedan >= unidadesPaquete + unidadesEnCarrito;
   const directoAlCarrito =
     independiente &&
     !!productoVinculado &&
@@ -175,10 +180,9 @@ export function TarjetaOferta({
     !esBebidaProducto &&
     productoVinculado.sabores.length === 0 &&
     productoVinculado.saboresConStock !== true &&
-    productoVinculado.controlaStock !== true &&
     productoVinculado.grupos.every((g) => !g.obligatorio && g.minimo < 1) &&
     (productoVinculado.tamanos.length === 0 || (tamanoPromo !== null && tamanoRegaloFijo !== null)) &&
-    (inventario[String(productoVinculado.id)]?.quedan ?? null) === null;
+    alcanzaElStock;
 
   const agregarPromoDirecta = () => {
     if (!productoVinculado) return;
@@ -532,7 +536,13 @@ export function TarjetaOferta({
           <TextoEd clave={`promo:${oferta.id}:nombre`} valor={oferta.nombre} ayuda="Nombre de la promoción" />
         </div>
 
-        {oferta.tipo === 'REGALO' && independiente && (
+        {oferta.tipo === 'REGALO' && independiente && directoAlCarrito && productoVinculado && (
+          <div data-testid="paquete-promo" style={{ fontSize: '13px', lineHeight: '18px', color: 'var(--cp-navy)', fontWeight: 700 }}>
+            {`Llevas ${lleva + (Number(oferta.regaloCantidad) || 1)} ${productoVinculado.nombre} y pagas solo ${lleva}${precioPaqueteTotal !== null ? ` (${fmt(precioPaqueteTotal)})` : ''} · ¡el ${lleva + 1}.º va GRATIS!`}
+            {oferta.horaHasta ? ` · Hasta las ${oferta.horaHasta}` : ''}
+          </div>
+        )}
+        {oferta.tipo === 'REGALO' && independiente && !directoAlCarrito && (
           <div data-testid="paquete-promo" style={{ fontSize: '12px', lineHeight: '17px', color: 'var(--cp-navy)', fontWeight: 600 }}>
             {`${textoPaquete(oferta)}${precioPaqueteTotal !== null ? ` · ${fmt(precioPaqueteTotal)}` : ''} → de regalo: ${textoRegalo(oferta, categorias)}`}
             {oferta.horaHasta ? ` · Hasta las ${oferta.horaHasta}` : ''}
