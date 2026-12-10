@@ -299,8 +299,9 @@ export class PedidosService {
     if (!primero) return [];
     const regalos = [primero];
     const oferta: any = primero.oferta;
-    if (oferta.independiente === true && Number(oferta.lleva) > 0) {
-      const unidades = lineas.filter((l) => !l.cortesia && !l.esRegalo && String(l.ofertaMarcaId ?? '') === String(oferta.id)).reduce((a, l) => a + Number(l.cantidad), 0);
+    // Con líneas marcadas con la promo (la carta pide «2 + 1 de regalo» como paquete) cuenta un regalo por paquete, sea o no «independiente»
+    const unidades = lineas.filter((l) => !l.cortesia && !l.esRegalo && String(l.ofertaMarcaId ?? '') === String(oferta.id)).reduce((a, l) => a + Number(l.cantidad), 0);
+    if (Number(oferta.lleva) > 0 && (oferta.independiente === true || unidades > 0)) {
       const paquetes = Math.floor(unidades / Number(oferta.lleva));
       for (let i = 1; i < paquetes; i++) {
         if (!elegidos[i]) break;

@@ -3324,7 +3324,8 @@ export class OfertasService {
       regaloCantidad: o.regalo_cantidad ?? 1,
       alcanceTamanoValorId: o.alcance_tamano_valor_id ? o.alcance_tamano_valor_id.toString() : null,
       alcanceTamanoNombre: null, // lo pone conDisponibilidad (una consulta para toda la lista)
-      independiente: o.independiente ?? false,
+      // «Compra N de este producto y llévate un regalo» siempre se pide como paquete (2 + 1 de regalo), la marque o no el negocio
+      independiente: o.independiente === true || (o.tipo === 'REGALO' && o.alcance_producto_id != null && Number(o.lleva) > 0),
       regaloTamanoValorId: o.regalo_tamano_valor_id ? o.regalo_tamano_valor_id.toString() : null,
       regaloTamanoNombre: null, // lo pone conDisponibilidad
       regaloTamanoLibre: o.regalo_tamano_libre ?? false,

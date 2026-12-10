@@ -300,4 +300,16 @@ describe('Varios paquetes de una promo independiente: un regalo por paquete', ()
     const r = await regalos([paquete(2), { productoId: 41n, cantidad: 2, ofertaMarcaId: null, subtotal: 8 }], { regalosElegidos: [elegido, elegido] });
     expect(r).toHaveLength(1);
   });
+
+  it('una promo no marcada como independiente también da un regalo por paquete cuando la carta marca las líneas', async () => {
+    regalosMock.mockResolvedValue([{ oferta: { ...independiente, independiente: false }, cumple: true }]);
+    const r = await regalos([paquete(2), paquete(2)], { regalosElegidos: [elegido, elegido] });
+    expect(r).toHaveLength(2);
+  });
+
+  it('sin líneas marcadas, la promo no independiente da su regalo automático (Caja, Mozo, WhatsApp) y solo uno', async () => {
+    regalosMock.mockResolvedValue([{ oferta: { ...independiente, independiente: false }, cumple: true }]);
+    const r = await regalos([{ productoId: 41n, cantidad: 4, ofertaMarcaId: null, subtotal: 16 }], { regalosElegidos: [elegido, elegido] });
+    expect(r).toHaveLength(1);
+  });
 });

@@ -8,7 +8,7 @@ import { TextoEd } from './edicion';
 import { useEsMovil } from './useEsMovil';
 import { etiquetaModalidades } from './modalidadOferta';
 import { textoEnvioGratisHasta } from '../comun/envioGratis';
-import { CATEGORIAS_BEBIDA, OfertaCarta, categoriasDeRegalo, productoDeCarta, textoPaquete, textoRegaloTarjeta } from './regaloPromo';
+import { CATEGORIAS_BEBIDA, OfertaCarta, categoriasDeRegalo, productoDeCarta, tamanoDeRegalo, textoPaquete, textoRegaloTarjeta } from './regaloPromo';
 import { textoRegalo } from '../admin/ofertas/regaloTextos';
 import { FotoRegalo } from './FotoRegalo';
 import { ElegirRegaloPromo } from './ElegirRegaloPromo';
@@ -33,7 +33,7 @@ export function TarjetaOferta({
   onSeleccionarCategoria,
   esMovilPreview,
 }: TarjetaOfertaProps) {
-  const { abrirModalProducto, inventario, lineas, eliminarLinea } = useCarrito();
+  const { abrirModalProducto, inventario, lineas, eliminarLinea, agregarLinea, abrirCajon } = useCarrito();
   const esMovilDetectado = useEsMovil();
   const movil = esMovilPreview !== undefined ? esMovilPreview : esMovilDetectado;
   const [pidiendoPromo, setPidiendoPromo] = useState(false);
@@ -63,7 +63,9 @@ export function TarjetaOferta({
   // Por qué no se puede pedir ahora (null = se puede)
   const motivoNoPedir = !independiente
     ? null
-    : !productoVinculado
+    : oferta.activo === false
+      ? 'No disponible por ahora'
+      : !productoVinculado
       ? 'El producto de la promo no está en la carta'
       : oferta.alcanceTamanoValorId && !tamanoPromo
         ? `No hay ${oferta.alcanceTamanoNombre ?? 'ese tamaño'} en el menú`
@@ -160,9 +162,74 @@ export function TarjetaOferta({
   const nameFs = movil ? 13 : 15;
   const priceFs = movil ? 15 : 18;
 
+  // «2 + 1 del MISMO producto» (p. ej. 3 carrot cake): sin nada que elegir, la promo entra sola al carrito (2 que paga y 1 gratis).
+  // Con sabores, opciones obligatorias, bebida, stock por conteo o un regalo distinto, se sigue con la ventana de siempre.
+  const regaloUnico = oferta.regaloProductos?.length === 1 ? oferta.regaloProductos[0] : null;
+  const tamanoRegaloFijo = productoVinculado ? tamanoDeRegalo(productoVinculado, oferta) : null;
+  const directoAlCarrito =
+    independiente &&
+    !!productoVinculado &&
+    regaloUnico !== null &&
+    String(regaloUnico.id) === String(productoVinculado.id) &&
+    oferta.regaloTamanoLibre !== true &&
+    !esBebidaProducto &&
+    productoVinculado.sabores.length === 0 &&
+    productoVinculado.saboresConStock !== true &&
+    productoVinculado.controlaStock !== true &&
+    productoVinculado.grupos.every((g) => !g.obligatorio && g.minimo < 1) &&
+    (productoVinculado.tamanos.length === 0 || (tamanoPromo !== null && tamanoRegaloFijo !== null)) &&
+    (inventario[String(productoVinculado.id)]?.quedan ?? null) === null;
+
+  const agregarPromoDirecta = () => {
+    if (!productoVinculado) return;
+    const id = `paq-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const precio = tamanoPromo ? Number(tamanoPromo.precio) : Number(productoVinculado.precio);
+    const cantidadRegalo = Number(oferta.regaloCantidad) || 1;
+    agregarLinea({
+      productoId: productoVinculado.id,
+      nombre: productoVinculado.nombre,
+      fotoUrl: productoVinculado.fotoUrl,
+      tamanoId: tamanoPromo?.id,
+      tamanoNombre: tamanoPromo?.nombre,
+      unidadesTamano: tamanoPromo?.unidades ?? 1,
+      precioBase: precio,
+      cantidad: lleva,
+      opciones: [],
+      personas: Array.from({ length: lleva }, () => ''),
+      unidades: Array.from({ length: lleva }, () => ({ persona: '', opciones: [] })),
+      ofertaId: String(oferta.id),
+      promoNombre: oferta.nombre,
+      paqueteId: id,
+      precioUnitario: precio,
+      subtotal: Number((precio * lleva).toFixed(2)),
+    });
+    agregarLinea({
+      productoId: productoVinculado.id,
+      nombre: productoVinculado.nombre,
+      fotoUrl: productoVinculado.fotoUrl,
+      tamanoId: tamanoRegaloFijo?.id,
+      tamanoNombre: tamanoRegaloFijo?.nombre,
+      unidadesTamano: tamanoRegaloFijo?.unidades ?? 1,
+      precioBase: 0,
+      cantidad: cantidadRegalo,
+      opciones: [],
+      personas: Array.from({ length: cantidadRegalo }, () => ''),
+      regaloDeOfertaId: String(oferta.id),
+      regaloDePaqueteId: id,
+      esRegalo: true,
+      precioUnitario: 0,
+      subtotal: 0,
+    });
+    abrirCajon();
+  };
+
   const handleAccion = () => {
     if (independiente) {
       if (!motivoNoPedir) {
+        if (directoAlCarrito) {
+          agregarPromoDirecta();
+          return;
+        }
         setPaqueteId(`paq-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
         setPidiendoPromo(true);
       }
@@ -553,7 +620,7 @@ export function TarjetaOferta({
                   cursor: motivoNoPedir ? 'not-allowed' : 'pointer',
                 }}
               >
-                Pedir esta promo
+                {directoAlCarrito ? `Agregar ${lleva} + ${Number(oferta.regaloCantidad) || 1} gratis 🎁` : 'Pedir esta promo'}
               </button>
               {motivoNoPedir && (
                 <span data-testid="motivo-no-pedir" style={{ fontSize: '11px', color: 'var(--cp-rust)', textAlign: 'right' }}>
