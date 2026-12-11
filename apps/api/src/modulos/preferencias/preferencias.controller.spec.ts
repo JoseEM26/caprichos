@@ -36,6 +36,11 @@ describe('PreferenciasController', () => {
     expect(svc.guardar).toHaveBeenCalledTimes(3);
   });
 
+  it('acepta el orden personal de la apertura del día', async () => {
+    await ctl.guardar('almacen.apertura.orden', { valor: { categorias: ['Cocina'], productos: { Cocina: ['1', '2'] } } }, req);
+    expect(svc.guardar).toHaveBeenCalledTimes(1);
+  });
+
   it('rechaza claves fuera de la lista y valores enormes', async () => {
     await expect(ctl.obtener('otra.cosa', req)).rejects.toBeInstanceOf(BadRequestException);
     await expect(ctl.guardar('caja.vista', { valor: 'x'.repeat(MAX_BYTES_PREFERENCIA + 1) }, req)).rejects.toBeInstanceOf(BadRequestException);

@@ -19,6 +19,8 @@ import { HistorialProductoBoton } from './HistorialProductoBoton';
 import { ConfirmarMermasApertura, type MotivoElegido } from './ConfirmarMermasApertura';
 import { MermasHoyApertura } from './MermasHoyApertura';
 import { useRecargaEnVivo } from './useRecargaEnVivo';
+import { usePreferencia } from '../../comun/usePreferencia';
+import { CLAVE_ORDEN_APERTURA, mover, normalizarOrden, ORDEN_VACIO, ordenarPor } from './ordenApertura';
 import './apertura-dia.css';
 
 /** Un cambio de más de la mitad del saldo (o cualquier cantidad si el saldo es 0) pide confirmación. */
@@ -144,6 +146,10 @@ export function AperturaDiaView() {
   const [soloFaltan, setSoloFaltan] = useState(false);
   /** Productos con sabores desplegados. Por defecto, plegados salvo que falte contar algo. */
   const [desplegados, setDesplegados] = useState<Record<string, boolean>>({});
+  /** Orden personal (por usuario) de categorías y productos; modo «Ordenar» con subir/bajar. */
+  const [orden, setOrden] = usePreferencia(CLAVE_ORDEN_APERTURA, ORDEN_VACIO, normalizarOrden);
+  const [ordenando, setOrdenando] = useState(false);
+  const [confirmarRestablecer, setConfirmarRestablecer] = useState(false);
 
   /** Saldo/«esperado» por casilla de la última carga: sirve para saber qué filas toca la persona y cuáles cambiaron en servidor. */
   const baseRef = useRef<Record<string, Casilla>>({});
@@ -353,9 +359,10 @@ export function AperturaDiaView() {
       ? saboresVisibles(p).length > 0
       : (!soloFaltan || !p.aperturaHoy) && (!q || normalizar(p.nombre).includes(q));
 
-  const visibles = productos.filter(productoVisible);
+  // Ordenando se ven todos (los filtros no esconden nada que se esté moviendo)
+  const visibles = ordenando ? productos : productos.filter(productoVisible);
   const grupos: Array<{ nombre: string; productos: AperturaProductoItem[] }> = [];
-  for (const p of visibles) {
+  for (const p of productos) {
     const nombre = p.areaNombre || SIN_AREA;
     let grupo = grupos.find((g) => g.nombre === nombre);
     if (!grupo) {
@@ -365,6 +372,33 @@ export function AperturaDiaView() {
     grupo.productos.push(p);
   }
   grupos.sort((a, b) => Number(a.nombre === SIN_AREA) - Number(b.nombre === SIN_AREA));
+  const gruposOrdenados = ordenarPor(grupos, (g) => g.nombre, orden.categorias).map((g) => ({
+    nombre: g.nombre,
+    todos: ordenarPor(g.productos, (p) => p.productoId, orden.productos[g.nombre] ?? []),
+  }));
+  /** Cada orden se guarda completo (todas las categorías / todos los productos de la categoría), no solo lo visible. */
+  const moverCategoria = (nombre: string, delta: -1 | 1) =>
+    setOrden({ ...orden, categorias: mover(gruposOrdenados.map((g) => g.nombre), nombre, delta) });
+  const moverProducto = (cat: string, id: string, delta: -1 | 1) => {
+    const ids = gruposOrdenados.find((g) => g.nombre === cat)!.todos.map((p) => p.productoId);
+    setOrden({ ...orden, productos: { ...orden.productos, [cat]: mover(ids, id, delta) } });
+  };
+  const visiblesSet = new Set(visibles.map((p) => p.productoId));
+  const gruposVisibles = gruposOrdenados
+    .map((g) => ({ nombre: g.nombre, productos: g.todos.filter((p) => visiblesSet.has(p.productoId)), total: g.todos.length }))
+    .filter((g) => g.productos.length > 0);
+
+  /** Botones subir/bajar (solo en modo ordenar). */
+  const botonesOrden = (que: string, indice: number, cantidad: number, accion: (d: -1 | 1) => void) => (
+    <span className="ap-orden-botones">
+      <button type="button" className="ap-orden-btn" aria-label={`Subir ${que}`} disabled={indice === 0} onClick={() => accion(-1)}>
+        ▲
+      </button>
+      <button type="button" className="ap-orden-btn" aria-label={`Bajar ${que}`} disabled={indice === cantidad - 1} onClick={() => accion(1)}>
+        ▼
+      </button>
+    </span>
+  );
 
   const expandibles = visibles.filter(tieneSabores);
   const todosDesplegados = expandibles.length > 0 && expandibles.every((p) => desplegados[p.productoId]);
@@ -517,9 +551,27 @@ export function AperturaDiaView() {
           <input type="checkbox" checked={soloFaltan} onChange={(e) => setSoloFaltan(e.target.checked)} />
           Solo los que faltan contar
         </label>
-        {expandibles.length > 0 && (
+        {!ordenando && expandibles.length > 0 && (
           <button type="button" className="ap-boton-texto" onClick={() => desplegarTodos(!todosDesplegados)}>
             {todosDesplegados ? 'Plegar todos' : 'Desplegar todos'}
+          </button>
+        )}
+      </div>
+
+      <div className="ap-ordenar-barra">
+        {ordenando ? (
+          <>
+            <p className="ap-ordenar-ayuda">Usa ▲ y ▼ para decidir qué va primero. Se guarda solo, para ti.</p>
+            <button type="button" className="ap-boton-texto" onClick={() => setConfirmarRestablecer(true)}>
+              Volver al orden original
+            </button>
+            <button type="button" className="ap-ordenar-listo" onClick={() => setOrdenando(false)}>
+              Listo
+            </button>
+          </>
+        ) : (
+          <button type="button" className="ap-ordenar-abrir" onClick={() => setOrdenando(true)}>
+            Ordenar
           </button>
         )}
       </div>
@@ -538,14 +590,26 @@ export function AperturaDiaView() {
               </th>
             </tr>
           </thead>
-          {grupos.map((g) => (
+          {gruposVisibles.map((g, gi) => (
             <tbody key={g.nombre} className="ap-grupo">
               <tr className="ap-grupo-titulo">
                 <th colSpan={6} scope="colgroup">
-                  {g.nombre} <span className="ap-grupo-cuenta">· {g.productos.length}</span>
+                  <span className="ap-grupo-fila">
+                    <span>
+                      {g.nombre}{' '}
+                      <span className="ap-grupo-cuenta">
+                        · {g.productos.length === g.total ? g.total : `${g.productos.length} de ${g.total}`}{' '}
+                        {g.total === 1 ? 'producto' : 'productos'}
+                      </span>
+                    </span>
+                    {ordenando && botonesOrden(`categoría ${g.nombre}`, gi, gruposVisibles.length, (d) => moverCategoria(g.nombre, d))}
+                  </span>
                 </th>
               </tr>
-              {g.productos.map((p) => {
+              {g.productos.map((p, pi) => {
+                const ordenProducto = ordenando
+                  ? botonesOrden(`producto ${p.nombre}`, pi, g.productos.length, (d) => moverProducto(g.nombre, p.productoId, d))
+                  : null;
                 const delProducto = casillas.filter((c) => c.productoId === p.productoId);
                 const total = delProducto.reduce((suma, c) => suma + totalDe(c), 0);
                 const conError = delProducto.some((c) => invalidos.includes(c.clave));
@@ -561,6 +625,7 @@ export function AperturaDiaView() {
                             <div className="ap-nombre">{p.nombre}</div>
                             <div className="ap-saldo">Saldo actual: {p.saldo}</div>
                           </div>
+                          {ordenProducto}
                         </div>
                       </td>
                       <td data-label="Quedaron de ayer">{celdaQuedaron(c)}</td>
@@ -619,6 +684,7 @@ export function AperturaDiaView() {
                             )}
                           </span>
                         </button>
+                        {ordenProducto}
                       </td>
                       <td data-label="Quedaron de ayer" className="ap-resumen">{quedaronTotal}</td>
                       <td data-label="Produje hoy (+)" className="ap-resumen">{producidoTotal}</td>
@@ -672,7 +738,7 @@ export function AperturaDiaView() {
               })}
             </tbody>
           ))}
-          {grupos.length === 0 && (
+          {gruposVisibles.length === 0 && (
             <tbody>
               <tr>
                 <td colSpan={6} className="ap-vacio">
@@ -720,6 +786,19 @@ export function AperturaDiaView() {
           guardando={guardando}
         />
       )}
+
+      <Confirmar
+        abierto={confirmarRestablecer}
+        titulo="¿Volver al orden original?"
+        mensaje="Se borra tu orden personal de categorías y productos."
+        textoSi="Sí, volver"
+        textoNo="No"
+        alConfirmar={() => {
+          setOrden(ORDEN_VACIO);
+          setConfirmarRestablecer(false);
+        }}
+        alCancelar={() => setConfirmarRestablecer(false)}
+      />
 
       <Confirmar
         abierto={confirmarAbierto}

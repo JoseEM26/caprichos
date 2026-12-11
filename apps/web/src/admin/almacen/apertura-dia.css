@@ -725,3 +725,24 @@
   .ap-buscar { flex-basis: 100%; }
   .ap-merma-fila { flex-wrap: wrap; }
 }
+
+/* ── Orden personal ───────────────────────────────────────────────────── */
+.ap-ordenar-barra { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 14px; margin: 0 0 10px; }
+.ap-ordenar-ayuda { flex: 1 1 220px; margin: 0; font-size: 13px; color: var(--cp-soft); }
+.ap-ordenar-abrir,
+.ap-ordenar-listo {
+  min-height: 44px; padding: 0 18px; border-radius: 10px; font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 14px; cursor: pointer;
+  border: 2px solid var(--cp-navy); background: var(--cp-white); color: var(--cp-navy);
+}
+.ap-ordenar-listo { background: var(--cp-navy); color: var(--cp-white); }
+.ap-grupo-fila { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ap-grupo-titulo th { font-size: 15px; }
+.ap-orden-botones { display: inline-flex; gap: 6px; margin-left: auto; flex: none; }
+.ap-orden-btn {
+  width: 44px; height: 44px; border-radius: 10px; border: 1px solid var(--cp-navy); background: var(--cp-white); color: var(--cp-navy);
+  font-size: 16px; cursor: pointer;
+}
+.ap-orden-btn:disabled { opacity: 0.35; cursor: default; }
+.ap-nombre-fila:has(.ap-orden-botones) { width: 100%; }
+.ap-celda-nombre:has(> .ap-orden-botones) { display: flex; align-items: center; gap: 8px; }
+.ap-celda-nombre:has(> .ap-orden-botones) > .ap-plegar { flex: 1; }
