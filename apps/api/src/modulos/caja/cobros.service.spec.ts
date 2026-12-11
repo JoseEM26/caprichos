@@ -91,6 +91,7 @@ describe('CobrosService', () => {
       movimientoCaja: {
         create: jest.fn().mockResolvedValue({ id: 55n }),
       },
+      devolucionPedido: { findFirst: jest.fn().mockResolvedValue(null) },
       userAccount: {
         findMany: jest.fn(),
       },
@@ -1257,7 +1258,25 @@ describe('CobrosService', () => {
       comprobantesMock.darDeBajaPorAnulacion.mockRejectedValue(new Error('boom'));
       const res: any = await service.anularCobro('10', { motivo: 'Cliente cambió el pedido' }, cajeroUsuario);
       expect(res.pago_estado).toBe('PENDIENTE');
-      expect(res.aviso_comprobante).toBeNull();
+      expect(res.aviso_comprobante).toContain('No se pudo dar de baja');
+    });
+
+    it('la devolución al anular (que registra su devolución antes) sigue pudiendo anular el cobro', async () => {
+      preparar();
+      prismaMock.devolucionPedido.findFirst.mockResolvedValue({ id: 3n });
+      const res: any = await service.anularCobro('10', { motivo: 'Pedido anulado: error' }, cajeroUsuario);
+      expect(res.pago_estado).toBe('PENDIENTE');
+    });
+
+    it('pedido con devolución registrada: no se anula el cobro (409) y no se toca nada', async () => {
+      preparar();
+      prismaMock.devolucionPedido.findFirst.mockResolvedValue({ id: 3n });
+      await expect(service.anularCobro('10', { motivo: 'Cliente cambió el pedido' }, cajeroUsuario, undefined, false, false, true, true)).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({ codigo: 'COBRO_CON_DEVOLUCION', mensaje: expect.stringContaining('devolución registrada') }),
+      });
+      expect(prismaMock.cobro.updateMany).not.toHaveBeenCalled();
+      expect(prismaMock.movimientoCaja.create).not.toHaveBeenCalled();
     });
   });
 

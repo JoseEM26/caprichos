@@ -1,4 +1,5 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { expect } from 'vitest';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 
 /** Paso 3: toca la tarjeta del medio (si se ofrecen) y devuelve el botón de enviar. */
 export async function alEnvio(nombre = 'Yape') {
@@ -13,3 +14,7 @@ export function cambiarMedio(nombre: string) {
   fireEvent.click(screen.getByRole('button', { name: /^Cambiar$/ }));
   fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${nombre}$`, 'i') }));
 }
+
+/** Espera a que termine la vista previa de descuentos (mientras corre, el botón de enviar está bloqueado). */
+export const sinCalcular = () =>
+  waitFor(() => expect(screen.queryByRole('button', { name: /calculando descuentos/i })).not.toBeInTheDocument());

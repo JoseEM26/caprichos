@@ -68,7 +68,7 @@ describe('Nuevo pedido ▸ + Servicio o producto (Caja y mozo)', () => {
 
     irAlPago();
     llenarPagaCon();
-    continuarYEnviar();
+    await continuarYEnviar();
     fireEvent.click(screen.getByRole('button', { name: 'Sí, registrar' }));
     await waitFor(() => expect(pedidosApi.crearPedidoAdmin).toHaveBeenCalledTimes(1));
     expect(pedidosApi.crearPedidoAdmin).toHaveBeenCalledWith(

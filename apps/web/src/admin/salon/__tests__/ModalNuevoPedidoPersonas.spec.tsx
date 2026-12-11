@@ -57,7 +57,7 @@ async function pedirEnMesa1(personas: string) {
   fireEvent.change(screen.getByLabelText('Celular del cliente (opcional)'), { target: { value: '987654321' } });
   const boleta = screen.queryByTestId('comprobante-BOLETA');
   if (boleta && boleta.getAttribute('aria-pressed') !== 'true') fireEvent.click(boleta);
-  continuarYEnviar();
+  await continuarYEnviar();
 }
 
 describe('Nuevo pedido en el local: personas y capacidad de las mesas', () => {

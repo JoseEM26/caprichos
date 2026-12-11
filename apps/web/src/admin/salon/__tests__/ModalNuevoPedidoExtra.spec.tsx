@@ -67,7 +67,7 @@ describe('Modal de pedido en modo «extra»', () => {
     expect(screen.getByRole('button', { name: 'Continuar' })).toHaveTextContent('S/ 4.00');
     const boleta = screen.queryByTestId('comprobante-BOLETA');
     if (boleta && boleta.getAttribute('aria-pressed') !== 'true') fireEvent.click(boleta);
-    continuarYEnviar();
+    await continuarYEnviar();
     fireEvent.click(await screen.findByRole('button', { name: 'Sí, agregar' }));
     await waitFor(() => expect(api.post).toHaveBeenCalled());
     const [ruta, cuerpo] = vi.mocked(api.post).mock.calls.at(-1) as any[];
@@ -84,7 +84,7 @@ describe('Modal de pedido en modo «extra»', () => {
     fireEvent.click(screen.getByText('Agregar al pedido'));
     const boleta = screen.queryByTestId('comprobante-BOLETA');
     if (boleta && boleta.getAttribute('aria-pressed') !== 'true') fireEvent.click(boleta);
-    continuarYEnviar();
+    await continuarYEnviar();
     // Actualizada: el extra ya no usa «Sí, enviar comanda»; pide «¿Agregar este extra?» y envía con «Sí, agregar»
     expect(envios()).toHaveLength(0);
     fireEvent.click(await screen.findByRole('button', { name: 'Sí, agregar' }));
@@ -110,7 +110,7 @@ describe('Modal de pedido en modo «extra»', () => {
     fireEvent.click(screen.getByText('Agregar al pedido'));
     const boleta = screen.queryByTestId('comprobante-BOLETA');
     if (boleta && boleta.getAttribute('aria-pressed') !== 'true') fireEvent.click(boleta);
-    continuarYEnviar();
+    await continuarYEnviar();
     return alExito;
   }
 
@@ -131,7 +131,7 @@ describe('Modal de pedido en modo «extra»', () => {
     await llegarALaConfirmacion();
     fireEvent.click(await screen.findByRole('button', { name: 'No, volver' }));
     expect(screen.queryByRole('dialog', { name: '¿Agregar este extra?' })).toBeNull();
-    continuarYEnviar();
+    await continuarYEnviar();
     await screen.findByRole('dialog', { name: '¿Agregar este extra?' });
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: '¿Agregar este extra?' })).toBeNull();

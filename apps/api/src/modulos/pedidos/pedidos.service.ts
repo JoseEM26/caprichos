@@ -385,12 +385,24 @@ export class PedidosService {
     // Producto que controla stock (donas, galletas): sin detalles, si el saldo no alcanza para el regalo MÁS lo ya pedido del mismo producto,
     // el regalo no se da (descontar el stock tumbaría el pedido entero con STOCK_INSUFICIENTE).
     if (!traeDetalles) {
-      const saldo = (await quedanProductos(this.prisma, [producto.id])).get(producto.id.toString());
+      // Misma fuente que el descuento real: por sabor vive en stock_sabor (suma de sus sabores activos); si no, en stock por producto
+      let saldo: number | undefined;
+      if (controlaPorSabor(producto as any)) {
+        const filas: any[] = (await this.prisma.stockSabor.findMany({ where: { sabor_id: { in: producto.sabores.filter((x: any) => x.activo !== false).map((x: any) => x.id) } }, select: { cantidad: true } })) ?? [];
+        saldo = Math.max(0, Math.floor(filas.reduce((a, f) => a + Number(f.cantidad), 0)));
+      } else {
+        saldo = (await quedanProductos(this.prisma, [producto.id])).get(producto.id.toString());
+      }
       if (saldo !== undefined) {
         const unidadesPorRegalo = tamanoId ? Number(producto.tamanos.find((t) => String(t.id) === String(tamanoId))?.unidades ?? 1) : 1;
-        const yaPedidas = lineas
-          .filter((l) => String(l.productoId) === String(producto.id))
-          .reduce((suma, l) => suma + ((l.sabores ?? []).reduce((x: number, sb: any) => x + Number(sb.cantidad), 0) || Number(l.cantidad)), 0);
+        // Unidades ya pedidas del mismo producto, contadas como el descuento real (cantidad x unidades del tamaño, también en partes de combo)
+        const yaPedidas = lineas.reduce(
+          (suma, l) =>
+            suma +
+            (!l.contenedora && String(l.productoId) === String(producto.id) ? Number(l.cantidad) * (l.unidadesTamano ?? 1) : 0) +
+            (l.partesCombo ?? []).filter((p: any) => String(p.productoId) === String(producto.id)).reduce((a: number, p: any) => a + p.cantidad * (p.unidadesTamano ?? 1), 0),
+          0,
+        );
         if (saldo < yaPedidas + oferta.regalo_cantidad * unidadesPorRegalo) return null;
       }
     }
@@ -1294,6 +1306,13 @@ export class PedidosService {
       // Solo la carta con sesión iniciada (no WhatsApp, mozo ni celular suelto)
       clienteConSesion: canalPedido === 'CARTA' && !!origen?.clientePartyId,
     });
+    // Cupón «solo con tal medio de pago»: si el pedido se paga con otro, no se descarta en silencio: se avisa
+    if (dto.cuponCodigo?.trim() && desgloseDescuento.cuponMediosRequeridos?.length) {
+      throw new BadRequestException({
+        codigo: 'CUPON_MEDIO_PAGO',
+        mensaje: `El cupón ${dto.cuponCodigo.trim()} solo vale pagando con ${desgloseDescuento.cuponMediosRequeridos.map((m) => m.charAt(0) + m.slice(1).toLowerCase()).join(' o ')}`,
+      });
+    }
 
 
     // Pedido del personal (mozo/caja): lleva el descuento del personal desde que se crea, sobre lo elegible,
@@ -1488,6 +1507,8 @@ export class PedidosService {
       ofertaIdsEnPedido: [...lineasCalculadas.filter((lin) => lin.ofertaId).map((lin) => lin.ofertaId), ...regalos.map((r) => r.oferta.id)],
     });
     for (const r of regalos) lineasCalculadas.push(r.linea);
+    // Lo que el cliente paga del regalo (sus extras, p. ej. leche +S/ 4) suma al total; la base de descuentos queda en subtotalCalculado
+    const subtotalRegalos = Number(regalos.reduce((a, r) => a + Number(r.linea.subtotal || 0), 0).toFixed(2));
     if (envioGratisOferta) {
       envio = 0;
       envioPromo = null;
@@ -1550,7 +1571,7 @@ export class PedidosService {
 
     // El total es lo que realmente se paga: ya sin los puntos canjeados (1 punto = S/ 1). El plan de pago, «paga con»,
     // el voucher y el comprobante se validan contra este neto.
-    const totalCalculado = totalPedido({ subtotal: Number((subtotalCalculado + cargosTotal).toFixed(2)), descuento: descuentoAplicado, envio: envio ?? 0, puntosCanjeados: puntosCanje });
+    const totalCalculado = totalPedido({ subtotal: Number((subtotalCalculado + subtotalRegalos + cargosTotal).toFixed(2)), descuento: descuentoAplicado, envio: envio ?? 0, puntosCanjeados: puntosCanje });
 
     // 7.5. Propina opcional: va APARTE de la venta (no suma al total, comprobante ni puntos). Lo que paga el
     // cliente (plan, voucher, efectivo) es total + propina.
@@ -1683,7 +1704,7 @@ export class PedidosService {
           pago_preferido: planPago ? this.pagoPlan.pagoPrincipal(planPago) : dto.pago.metodo,
           paga_con:
             dto.pago.pagaCon != null && montoEfectivo > 0 ? new Prisma.Decimal(dto.pago.pagaCon) : null,
-          subtotal: new Prisma.Decimal(Number((subtotalCalculado + cargosTotal).toFixed(2))),
+          subtotal: new Prisma.Decimal(Number((subtotalCalculado + subtotalRegalos + cargosTotal).toFixed(2))),
           descuento: new Prisma.Decimal(descuentoAplicado),
           envio: envio !== null ? new Prisma.Decimal(envio) : null,
           total: new Prisma.Decimal(totalCalculado),
@@ -1870,23 +1891,21 @@ export class PedidosService {
         });
       }
 
-      if (desgloseDescuento.ofertaId) {
-        await tx.oferta.update({
-          where: { id: BigInt(desgloseDescuento.ofertaId) },
-          data: { usos_actuales: { increment: 1 } },
-        });
-      }
+      // Usos de promo: el UPDATE condicional vuelve a mirar el tope al escribir (dos pedidos a la vez no pasan limite_usos)
+      const sumarUsoOferta = async (id: bigint | string | number) => {
+        const of = await tx.oferta.findUnique({ where: { id: BigInt(id) }, select: { limite_usos: true } });
+        if (of?.limite_usos == null) {
+          await tx.oferta.update({ where: { id: BigInt(id) }, data: { usos_actuales: { increment: 1 } } });
+          return;
+        }
+        const r = await tx.oferta.updateMany({ where: { id: BigInt(id), usos_actuales: { lt: of.limite_usos } }, data: { usos_actuales: { increment: 1 } } });
+        if (r.count === 0) throw new ConflictException({ codigo: 'PROMO_LIMITE_USOS', mensaje: 'La promoción ya alcanzó su límite de usos' });
+      };
+      if (desgloseDescuento.ofertaId) await sumarUsoOferta(desgloseDescuento.ofertaId);
       // Promo REGALO: cuenta un uso al crear el pedido con el regalo
-      for (const r of regalos) {
-        await tx.oferta.update({ where: { id: r.oferta.id }, data: { usos_actuales: { increment: 1 } } });
-      }
+      for (const r of regalos) await sumarUsoOferta(r.oferta.id);
       // Envío gratis por promo: cuenta un uso solo si de verdad dejó el envío en 0
-      if (envioPromo) {
-        await tx.oferta.update({
-          where: { id: BigInt(envioPromo.id) },
-          data: { usos_actuales: { increment: 1 } },
-        });
-      }
+      if (envioPromo) await sumarUsoOferta(envioPromo.id);
 
       // Aviso «pedido recibido» al cliente (todos los canales; sin celular real o del personal no sale nada):
       // se encola en la misma transacción que el pedido

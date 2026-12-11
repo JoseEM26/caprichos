@@ -15,6 +15,12 @@ import { SeccionEquipos } from '../impresion/SeccionEquipos';
 import { SeccionColaPruebas } from '../impresion/SeccionColaPruebas';
 import { ModalCoordinarPago } from './ModalCoordinarPago';
 
+/** Monto escrito por el cajero: acepta coma decimal («1,50» = 1.5). Vacío o no numérico = NaN. */
+export function montoDeTexto(texto: string): number {
+  const t = texto.trim().replace(',', '.');
+  return t === '' ? NaN : Number(t);
+}
+
 export interface ModalCajaProps {
   cajaInfo: CajaActualRespuesta | null;
   alCerrar: () => void;
@@ -105,7 +111,7 @@ export function ModalCaja({
     setAbriendoCaja(true);
     setErrorMensaje('');
     try {
-      const val = parseFloat(montoApertura);
+      const val = montoDeTexto(montoApertura);
       await pedidosApi.abrirCaja(isNaN(val) ? 0 : Math.max(0, val));
       alActualizarCaja();
       setPestana('movimientos');
@@ -126,7 +132,7 @@ export function ModalCaja({
     setGuardandoMov(true);
     setErrorMensaje('');
     try {
-      const val = parseFloat(montoMov);
+      const val = montoDeTexto(montoMov);
       await pedidosApi.crearMovimiento(tipoMov, val, motivoMov.trim());
       setMontoMov('');
       setMotivoMov('');
@@ -435,8 +441,12 @@ export function ModalCaja({
               variante="primario"
               cargando={abriendoCaja}
               onClick={() => {
-                const val = parseFloat(montoApertura);
-                if (isNaN(val) || val < 0) {
+                const val = montoDeTexto(montoApertura);
+                if (montoApertura.trim() === '' || isNaN(val)) {
+                  setErrorMensaje('Escribe el monto inicial (por ejemplo 150 o 150.50).');
+                  return;
+                }
+                if (val < 0) {
                   setErrorMensaje('El monto no puede ser negativo.');
                   return;
                 }
@@ -585,7 +595,7 @@ export function ModalCaja({
                   variante="primario"
                   cargando={guardandoMov}
                   onClick={() => {
-                    const m = parseFloat(montoMov);
+                    const m = montoDeTexto(montoMov);
                     if (isNaN(m) || m <= 0) {
                       setErrorMensaje('Ingresa un monto válido mayor a 0.');
                       return;
@@ -822,7 +832,7 @@ export function ModalCaja({
         <Confirmar
           abierto={mostrarConfirmarAbrir}
           titulo="¿Abrir la caja del día?"
-          mensaje={`Se abrirá la caja hoy con un monto inicial de S/ ${parseFloat(
+          mensaje={`Se abrirá la caja hoy con un monto inicial de S/ ${montoDeTexto(
             montoApertura || '0',
           ).toFixed(2)}. Solo se puede registrar una caja por día.`}
           textoSi="Sí, abrir caja"
@@ -835,7 +845,7 @@ export function ModalCaja({
       {mostrarConfirmarMov && (
         <Confirmar
           abierto={mostrarConfirmarMov}
-          titulo={`¿Registrar ${tipoMov.toLowerCase()} de S/ ${parseFloat(
+          titulo={`¿Registrar ${tipoMov.toLowerCase()} de S/ ${montoDeTexto(
             montoMov,
           ).toFixed(2)}?`}
           mensaje={`Motivo: ${motivoMov.trim()}`}

@@ -9,6 +9,7 @@ jest.mock('../stock/opcion-requiere', () => ({
 
 import { ConflictException } from '@nestjs/common';
 import { ajustarVentaProductos } from '../stock/producto-controlado';
+import { lineasDeRequisitosOpcion } from '../stock/opcion-requiere';
 import { PagoPlanService } from '../pedidos/pago-plan.service';
 import { ajustarPlanAlTotal, EditarPedidoService } from './editar-pedido.service';
 
@@ -82,7 +83,7 @@ function montar(pedido: any, extra: { nuevas?: any[]; subtotalNuevo?: number; ve
   const tx: any = {
     $queryRaw: jest.fn(async () => []),
     pedido: { findUnique: jest.fn(async () => pedido), update: jest.fn(async (a: any) => ({ ...pedido, version: pedido.version + 1, ...a.data, version2: 1 })) },
-    pedidoLinea: { deleteMany: jest.fn(), findMany: jest.fn(async () => []) },
+    pedidoLinea: { deleteMany: jest.fn(), findMany: jest.fn(async () => []), update: jest.fn() },
     pedidoLineaSabor: { deleteMany: jest.fn() },
     pedidoLineaOpcion: { deleteMany: jest.fn() },
     pedidoPagoPlan: { deleteMany: jest.fn(), createMany: jest.fn() },
@@ -159,6 +160,58 @@ describe('EditarPedidoService.editar', () => {
     expect(datos.version).toEqual({ increment: 1 });
     // la línea que no cambió no se toca
     expect(tx.pedidoLinea.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('con una línea de regalo (extras S/ 4): no entra a los descuentos, pero suma al subtotal y al total', async () => {
+    const regalo = fila({ id: BigInt(2), producto_id: BigInt(7), nombre: 'Café regalo', cantidad: 1, subtotal: 4, precio_unit: 4, es_regalo: true });
+    const { servicio, ofertas, tx } = montar(pedidoBase({ lineas: [fila(), regalo], subtotal: 24, total: 24 }), { nuevas: [lineaNueva()], subtotalNuevo: 10 });
+    ofertas.calcularDescuentosParaPedido.mockResolvedValue({ descuentoTotal: 5, detalles: [], ofertaId: null });
+    const r = await servicio.editar('100', {
+      version: 3,
+      lineas: [{ lineaId: '1', productoId: '5', cantidad: 2 } as any, { lineaId: '2', productoId: '7', cantidad: 1 } as any, { productoId: '6', cantidad: 1 } as any],
+    }, usuario);
+    const arg = ofertas.calcularDescuentosParaPedido.mock.calls[0][0];
+    expect(arg.subtotal).toBe(30);
+    expect(arg.lineas.map((l: any) => String(l.productoId))).not.toContain('7');
+    // 20 + 10 de productos + 4 del regalo - 5 de descuento: el descuento se conserva y el regalo no desaparece
+    expect(r.subtotal).toBe(34);
+    expect(r.total).toBe(29);
+    expect(Number(tx.pedido.update.mock.calls[0][0].data.subtotal)).toBe(34);
+    expect(tx.pedidoLinea.deleteMany).not.toHaveBeenCalled();
+  });
+
+  describe('líneas de regalo', () => {
+    const regalo = () => fila({ id: BigInt(2), producto_id: BigInt(7), nombre: 'Café regalo', cantidad: 1, subtotal: 0, precio_unit: 0, es_regalo: true, oferta_id: BigInt(88), nota: null });
+    const base = () => pedidoBase({ lineas: [fila(), regalo()], subtotal: 20, total: 20 });
+    const lineasDto = (reg: any) => [{ lineaId: '1', productoId: '5', cantidad: 2 } as any, { lineaId: '2', ofertaId: '88', productoId: '7', cantidad: 1, ...reg } as any];
+
+    it('cambiar solo la nota del regalo no lo recalcula ni lo cobra: se conserva y solo se actualiza la nota', async () => {
+      const { servicio, pedidos, tx } = montar(base());
+      const r = await servicio.editar('100', { version: 3, lineas: lineasDto({ nota: 'sin azúcar' }) }, usuario);
+      expect(pedidos.calcularLineasPedido).not.toHaveBeenCalled();
+      expect(pedidos.escribirLineasPedido).not.toHaveBeenCalled();
+      expect(tx.pedidoLinea.deleteMany).not.toHaveBeenCalled();
+      expect(tx.pedidoLinea.update).toHaveBeenCalledWith({ where: { id: BigInt(2) }, data: { nota: 'sin azúcar' } });
+      expect(r.total).toBe(20);
+    });
+
+    it('cambiar la cantidad del regalo: 400 REGALO_NO_EDITABLE (no se cobra a precio de lista)', async () => {
+      const { servicio, pedidos } = montar(base());
+      await expect(servicio.editar('100', { version: 3, lineas: lineasDto({ cantidad: 3 }) }, usuario)).rejects.toMatchObject({ response: { codigo: 'REGALO_NO_EDITABLE' } });
+      expect(pedidos.calcularLineasPedido).not.toHaveBeenCalled();
+    });
+
+    it('cambiar el producto del regalo: 400 REGALO_NO_EDITABLE', async () => {
+      const { servicio } = montar(base());
+      await expect(servicio.editar('100', { version: 3, lineas: lineasDto({ productoId: '5' }) }, usuario)).rejects.toMatchObject({ response: { codigo: 'REGALO_NO_EDITABLE' } });
+    });
+  });
+
+  it('quitar una línea con requisitos de opción pide la reversa sin validar saldo (no se pierde su stock)', async () => {
+    const conOpcion = fila({ id: BigInt(2), producto_id: BigInt(7), nombre: 'Pan', cantidad: 1, subtotal: 5, precio_unit: 5, opcionesElegidas: [{ opcion_id: BigInt(300) }] });
+    const { servicio } = montar(pedidoBase({ lineas: [fila(), conOpcion], subtotal: 25, total: 25 }));
+    await servicio.editar('100', { version: 3, lineas: [{ lineaId: '1', productoId: '5', cantidad: 2 } as any] }, usuario);
+    expect(lineasDeRequisitosOpcion).toHaveBeenCalledWith(expect.anything(), expect.any(Array), { reversa: true });
   });
 
   it('quita una línea: devuelve su stock y baja el total', async () => {

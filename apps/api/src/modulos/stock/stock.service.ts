@@ -1370,7 +1370,7 @@ export class StockService {
   /**
    * Deshace lo que devolvió una anulación (revertir un pedido anulado): por cada movimiento ANULACION del pedido desde
    * `desde` vuelve a descontar el stock y deja un VENTA nuevo (que una futura anulación sí revierte). Idempotente: cada
-   * ANULACION se reaplica una sola vez (marca `reversion-anulacion:<id>` en la nota). El saldo puede quedar negativo.
+   * ANULACION se reaplica una sola vez (marca `reversion-anulacion:<id>` en la nota). Si ya se vendió ese stock: 409 y no se revierte nada.
    */
   async reaplicarPorPedido(pedidoId: bigint | string | number, desde: Date, porUsuarioId?: bigint | string | number) {
     const id = this.parsearId(pedidoId, 'pedido');
@@ -1379,17 +1379,24 @@ export class StockService {
       where: { pedido_id: id, tipo: 'ANULACION', en: { gte: desde } },
     });
     let reaplicados = 0;
+    // Condición atómica cantidad >= x: si ya se vendió ese stock, 409 y la transacción entera se deshace
+    const descontarAtomico = async (tabla: any, where: any, cantidad: any) => {
+      const r = await tabla.updateMany({ where: { ...where, cantidad: { gte: cantidad } }, data: { cantidad: { decrement: cantidad } } });
+      if (r.count === 0) {
+        throw new ConflictException({ codigo: 'STOCK_YA_VENDIDO', mensaje: 'Ya se vendió ese stock, no se puede revertir la anulación' });
+      }
+    };
     await this.prisma.$transaction(async (db: any) => {
       await this.bloquearPedido(db, id);
       for (const a of anulaciones) {
         const marca = `reversion-anulacion:${a.id}`;
         if (await db.movimientoStock.findFirst({ where: { pedido_id: id, tipo: 'VENTA', nota: marca }, select: { id: true } })) continue;
         if (a.insumo_id) {
-          await db.stock.updateMany({ where: { insumo_id: a.insumo_id, lugar_id: a.lugar_id }, data: { cantidad: { decrement: a.cantidad } } });
+          await descontarAtomico(db.stock, { insumo_id: a.insumo_id, lugar_id: a.lugar_id }, a.cantidad);
         } else if (a.sabor_id) {
-          await db.stockSabor.updateMany({ where: { sabor_id: a.sabor_id }, data: { cantidad: { decrement: a.cantidad } } });
+          await descontarAtomico(db.stockSabor, { sabor_id: a.sabor_id }, a.cantidad);
         } else if (a.producto_id) {
-          await db.stock.updateMany({ where: { producto_id: a.producto_id, lugar_id: a.lugar_id }, data: { cantidad: { decrement: a.cantidad } } });
+          await descontarAtomico(db.stock, { producto_id: a.producto_id, lugar_id: a.lugar_id }, a.cantidad);
         } else continue;
         // Si quien compró la última unidad mientras estuvo anulado deja el saldo en 0 o menos, el producto se marca agotado
         if (a.sabor_id) {

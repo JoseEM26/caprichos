@@ -87,11 +87,14 @@ describe('Regalo con detalles (tamaño, opciones, vaso, nota)', () => {
   const prismaMock = {
     producto: { findMany: jest.fn(async ({ where }) => productos.filter((p) => where.id.in.includes(p.id))) },
     opcionRequiere: { findMany: jest.fn().mockResolvedValue([]) },
+    stockSabor: { findMany: jest.fn().mockResolvedValue([]) },
   };
 
   beforeEach(() => {
     productos = [productoFrappe, productoDona];
     regalosMock.mockReset();
+    prismaMock.stockSabor.findMany.mockReset().mockResolvedValue([]);
+    (quedanProductos as jest.Mock).mockReset().mockResolvedValue(new Map());
     regalosMock.mockResolvedValue([{ oferta, cumple: true }]);
     const stub = (o: any) => o;
     service = new PedidosService(
@@ -167,6 +170,33 @@ describe('Regalo con detalles (tamaño, opciones, vaso, nota)', () => {
     expect(r.linea).toMatchObject({ esRegalo: true, precioUnitario: 0 });
     (quedanProductos as jest.Mock).mockResolvedValueOnce(new Map([['41', 6]]));
     await expect(regaloDelPedido([{ productoId: 41n, cantidad: 6, sabores: [] }], 0, 'CAJA', 'MESA', undefined, { canal: 'CAJA' } as any)).resolves.toBeNull();
+  });
+
+  it('producto por sabor: el saldo sale de stock_sabor (la tabla por producto lee 0) y el regalo se da o no según ese saldo', async () => {
+    productos = [{ ...productoDona, controla_stock: true, sabores: [{ id: 501n, activo: true }, { id: 502n, activo: true }] } as any];
+    regalosMock.mockResolvedValue([{ oferta: { ...oferta, regalo_producto_ids: [41n] }, cumple: true }]);
+    (quedanProductos as jest.Mock).mockResolvedValue(new Map([['41', 0]])); // lo que leía el guard viejo
+    // Saldo 3 (2 + 1): sin nada pedido el regalo cabe
+    prismaMock.stockSabor.findMany.mockResolvedValueOnce([{ cantidad: 2 }, { cantidad: 1 }]);
+    const validar = jest.spyOn(service as any, 'validarLineaPedido').mockResolvedValue({ productoId: 41n, cantidad: 1, precioUnitario: 0, subtotal: 0, opciones: [], sabores: [], nombresPersona: [] });
+    const r = await regaloDelPedido([], 0, 'CAJA', 'MESA', undefined, { canal: 'CAJA' } as any);
+    expect(prismaMock.stockSabor.findMany).toHaveBeenCalled();
+    expect(validar).toHaveBeenCalled(); // llegó a armar el regalo: el guard no lo cortó por leer 0
+    expect(r).not.toBeNull();
+    // 3 pedidas + 1 de regalo > 3: no se da
+    prismaMock.stockSabor.findMany.mockResolvedValueOnce([{ cantidad: 2 }, { cantidad: 1 }]);
+    await expect(regaloDelPedido([{ productoId: 41n, cantidad: 3, sabores: [] }], 0, 'CAJA', 'MESA', undefined, { canal: 'CAJA' } as any)).resolves.toBeNull();
+  });
+
+  it('cuenta las unidades del tamaño como el descuento real: 1 media docena (6) + regalo cabe en 7, no en 6', async () => {
+    productos = [productoDona];
+    regalosMock.mockResolvedValue([{ oferta: { ...oferta, regalo_producto_ids: [41n] }, cumple: true }]);
+    const linea = { productoId: 41n, cantidad: 1, unidadesTamano: 6, sabores: [] };
+    (quedanProductos as jest.Mock).mockResolvedValueOnce(new Map([['41', 7]]));
+    const r = await regaloDelPedido([linea], 0, 'CAJA', 'MESA', undefined, { canal: 'CAJA' } as any);
+    expect(r.linea).toMatchObject({ esRegalo: true });
+    (quedanProductos as jest.Mock).mockResolvedValueOnce(new Map([['41', 6]]));
+    await expect(regaloDelPedido([linea], 0, 'CAJA', 'MESA', undefined, { canal: 'CAJA' } as any)).resolves.toBeNull();
   });
 
   it('el mismo regalo automático con el producto agotado tampoco tumba el pedido', async () => {

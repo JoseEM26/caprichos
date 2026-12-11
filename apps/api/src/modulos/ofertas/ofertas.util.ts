@@ -73,6 +73,14 @@ export function horaAMinutos(val: Date | string | null | undefined): number | nu
   return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
 }
 
+/** Error de un horario «HH:mm» (formato inválido o desde == hasta); null si está bien. Desde > hasta es válido: ventana nocturna. */
+export function errorHorarioOferta(desde?: string | null, hasta?: string | null): string | null {
+  const ok = (h: string) => /^([01]?\d|2[0-3]):[0-5]\d$/.test(h.trim());
+  for (const h of [desde, hasta]) if (h && !ok(h)) return 'La hora debe tener formato HH:mm';
+  if (desde && hasta && horaAMinutos(desde) === horaAMinutos(hasta)) return 'La hora de inicio y la de fin no pueden ser iguales';
+  return null;
+}
+
 /**
  * Formatea un valor Date o string a 'HH:mm' para respuestas y comparaciones.
  */
@@ -199,6 +207,8 @@ export function canalesPorDefecto(tipo: string): string[] {
 export function estaVigente(
   oferta: {
     activo: boolean;
+    /** Una archivada nunca se aplica, aunque `activo` siga en true. */
+    archivada?: boolean | null;
     dias?: number[] | null;
     hora_desde?: Date | string | null;
     hora_hasta?: Date | string | null;
@@ -214,7 +224,7 @@ export function estaVigente(
   ahora?: Date,
   modalidad?: string | null,
 ): boolean {
-  if (!oferta.activo) return false;
+  if (!oferta.activo || oferta.archivada) return false;
 
   if (
     oferta.limite_usos !== null &&
@@ -232,28 +242,45 @@ export function estaVigente(
   // Modalidad del pedido (comer en el local, llevar, recoger, delivery): vacío en la oferta = todas
   if (!ofertaIncluyeModalidad(oferta.modalidades, modalidad)) return false;
 
+  // Ventana nocturna (hora_desde > hora_hasta, p. ej. 22:00 a 02:00): vale de «desde» a 24:00 y de 00:00 a «hasta» (exclusiva).
+  // La madrugada cuenta con el día en que EMPEZÓ la ventana: a la 01:00 del sábado rigen los días y la fecha fin del viernes.
+  const hDesdeMin = horaAMinutos(oferta.hora_desde);
+  const hHastaMin = horaAMinutos(oferta.hora_hasta);
+  const nocturna = hDesdeMin !== null && hHastaMin !== null && hDesdeMin > hHastaMin;
+  let dia = diaSemana;
+  let fecha = fechaIso;
+  if (nocturna) {
+    if (minutosDesdeMedianoche >= hDesdeMin!) {
+      // tramo de la noche: es el día de hoy
+    } else if (minutosDesdeMedianoche < hHastaMin!) {
+      dia = diaSemana === 1 ? 7 : diaSemana - 1;
+      fecha = new Date(new Date(`${fechaIso}T00:00:00.000Z`).getTime() - 86400000).toISOString().slice(0, 10);
+    } else {
+      return false;
+    }
+  }
+
   // Validar días de la semana
   if (oferta.dias && oferta.dias.length > 0 && oferta.dias.length < 7) {
-    if (!oferta.dias.includes(diaSemana)) {
+    if (!oferta.dias.includes(dia)) {
       return false;
     }
   }
 
   // Validar fechas (ambas inclusivas)
   const fDesde = formatearFecha(oferta.fecha_desde);
-  if (fDesde && fechaIso < fDesde) {
+  if (fDesde && fecha < fDesde) {
     return false;
   }
   const fHasta = formatearFecha(oferta.fecha_hasta);
-  if (fHasta && fechaIso > fHasta) {
+  if (fHasta && fecha > fHasta) {
     return false;
   }
 
   // Validar horas (desde inclusiva, hasta exclusiva)
-  const hDesdeMin = horaAMinutos(oferta.hora_desde);
-  const hHastaMin = horaAMinutos(oferta.hora_hasta);
-
-  if (hDesdeMin !== null && hHastaMin !== null) {
+  if (nocturna) {
+    // ya resuelta arriba
+  } else if (hDesdeMin !== null && hHastaMin !== null) {
     if (minutosDesdeMedianoche < hDesdeMin || minutosDesdeMedianoche >= hHastaMin) {
       return false;
     }

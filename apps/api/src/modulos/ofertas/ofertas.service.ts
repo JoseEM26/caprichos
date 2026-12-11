@@ -63,6 +63,7 @@ import {
   canalesPorDefecto,
   canalOferta,
   estaVigente,
+  errorHorarioOferta,
   ofertaIncluyeCanal,
   ofertaAplicaA,
   ofertaIncluyeLocal,
@@ -366,6 +367,8 @@ export class OfertasService {
     const fechaDesdeStr = dto.fechaDesde ?? dto.fechaInicio;
     const fechaHastaStr = dto.fechaHasta ?? dto.fechaFin;
 
+    const errHorario = errorHorarioOferta(horaDesdeStr, horaHastaStr);
+    if (errHorario) throw new BadRequestException({ codigo: 'HORARIO_INVALIDO', mensaje: errHorario });
     const horaDesdeDate = horaDesdeStr ? new Date(`1970-01-01T${horaDesdeStr}:00.000Z`) : null;
     const horaHastaDate = horaHastaStr ? new Date(`1970-01-01T${horaHastaStr}:00.000Z`) : null;
     const fechaDesdeDate = fechaDesdeStr ? new Date(`${fechaDesdeStr.slice(0, 10)}T00:00:00.000Z`) : null;
@@ -639,6 +642,18 @@ export class OfertasService {
         mensaje: 'La compra mínima debe ser mayor o igual a 0',
       });
     }
+    // Con lo que quedará guardado (un PATCH parcial no trae el tipo): tipo+valor finales de un descuento
+    const valorFinal = dto.descuentoValor !== undefined ? dto.descuentoValor : ofertaExistente.descuento_valor != null ? Number(ofertaExistente.descuento_valor) : null;
+    if (!esEnvioActualizado && descTipoCheck === 'PORCENTAJE' && valorFinal !== null && (valorFinal <= 0 || valorFinal > 100)) {
+      throw new BadRequestException({
+        codigo: 'DESCUENTO_PORCENTAJE_INVALIDO',
+        mensaje: 'El porcentaje de descuento debe estar entre 1 y 100',
+      });
+    }
+    const hDesdeFinal = dto.horaDesde !== undefined ? dto.horaDesde : dto.horaInicio !== undefined ? dto.horaInicio : formatearHora(ofertaExistente.hora_desde);
+    const hHastaFinal = dto.horaHasta !== undefined ? dto.horaHasta : dto.horaFin !== undefined ? dto.horaFin : formatearHora(ofertaExistente.hora_hasta);
+    const errHorarioAct = errorHorarioOferta(hDesdeFinal, hHastaFinal);
+    if (errHorarioAct) throw new BadRequestException({ codigo: 'HORARIO_INVALIDO', mensaje: errHorarioAct });
 
     const data: Prisma.OfertaUpdateInput = {};
     if (dto.tipo !== undefined) data.tipo = dto.tipo === 'DESCUENTO_AUTOMATICO' ? 'DESCUENTO' : dto.tipo;
@@ -901,6 +916,12 @@ export class OfertasService {
     usuario?: any,
     visibleCarta?: boolean,
   ): Promise<OfertaItem> {
+    if (activo) {
+      const actual = await this.prisma.oferta.findUnique({ where: { id: BigInt(id) }, select: { archivada: true } });
+      if (actual?.archivada) {
+        throw new ConflictException({ codigo: 'OFERTA_ARCHIVADA', mensaje: 'Está archivada: restáurala primero.' });
+      }
+    }
     const actualizada = await this.prisma.oferta.update({
       where: { id: BigInt(id) },
       data: { activo, ...(visibleCarta !== undefined ? { visible_carta: visibleCarta } : {}) },
@@ -2224,7 +2245,7 @@ export class OfertasService {
 
         const valor = Number(d.descuento_valor);
         if (d.descuento_tipo === 'PORCENTAJE') {
-          monto = Number(((baseLinea * valor) / 100).toFixed(2));
+          monto = Number(((baseLinea * Math.min(valor, 100)) / 100).toFixed(2)); // defensa: nunca más del 100 %
         } else {
           monto = Math.min(valor, baseLinea);
         }
@@ -2383,7 +2404,9 @@ export class OfertasService {
         ofertaIdFinal = mejorDescuentoAutomatico.oferta.id.toString();
         cuponIdFinal = cuponEvaluado.cuponId;
         cuponEmitidoIdFinal = cuponEvaluado.cuponEmitidoId;
-        descuentoTotal = Number((mejorDescuentoAutomatico.monto + cuponEvaluado.monto).toFixed(2));
+        // Acumulados no pasan de las líneas elegibles (promo y cupón se calcularon sobre ellas; los combos no entran)
+        const baseElegible = lineasElegibles.reduce((acc, l) => acc + l.subtotal, 0);
+        descuentoTotal = Number(Math.min(mejorDescuentoAutomatico.monto + cuponEvaluado.monto, baseElegible).toFixed(2));
       } else {
         // Si no acumulan, aplica el cupón ingresado voluntariamente por el usuario (o el mejor)
         if (cuponEvaluado.monto >= mejorDescuentoAutomatico.monto) {

@@ -60,7 +60,7 @@ describe('Nuevo pedido en Caja: comprobante', () => {
 
     llenarPagaCon();
 
-    continuarYEnviar();
+    await continuarYEnviar();
     fireEvent.click(screen.getByRole('button', { name: 'Sí, registrar' }));
 
     await waitFor(() => expect(pedidosApi.crearPedidoAdmin).toHaveBeenCalledTimes(1));
@@ -78,7 +78,7 @@ describe('Nuevo pedido en Caja: comprobante', () => {
     expect(within(grupo).getByTestId('comprobante-SIMPLE').getAttribute('aria-pressed')).toBe('true');
     expect(screen.queryByRole('button', { name: /Nota de venta|Sin elegir/ })).toBeNull();
     llenarPagaCon();
-    continuarYEnviar();
+    await continuarYEnviar();
     fireEvent.click(screen.getByRole('button', { name: 'Sí, registrar' }));
     await waitFor(() => expect(pedidosApi.crearPedidoAdmin).toHaveBeenCalledTimes(1));
     expect(vi.mocked(pedidosApi.crearPedidoAdmin).mock.calls[0][0]).toHaveProperty('comprobante', { tipo: 'SIMPLE' });
@@ -88,7 +88,7 @@ describe('Nuevo pedido en Caja: comprobante', () => {
     await llegarAResumenLlevar();
     fireEvent.click(within(screen.getByRole('group', { name: 'Comprobante' })).getByTestId('comprobante-BOLETA'));
     llenarPagaCon();
-    continuarYEnviar();
+    await continuarYEnviar();
     fireEvent.click(screen.getByRole('button', { name: 'Sí, registrar' }));
     await waitFor(() => expect(pedidosApi.crearPedidoAdmin).toHaveBeenCalledTimes(1));
     expect(vi.mocked(pedidosApi.crearPedidoAdmin).mock.calls[0][0]).toHaveProperty('comprobante', { tipo: 'BOLETA' });
@@ -100,7 +100,7 @@ describe('Nuevo pedido en Caja: comprobante', () => {
     fireEvent.change(screen.getByLabelText('DNI o RUC'), { target: { value: '1234567890' } });
     expect(screen.getByText(/El RUC debe tener 11 dígitos/)).toBeTruthy();
     llenarPagaCon();
-    continuarYEnviar();
+    await continuarYEnviar();
     expect(screen.queryByRole('button', { name: 'Sí, registrar' })).toBeNull();
     expect(pedidosApi.crearPedidoAdmin).not.toHaveBeenCalled();
     expect(within(screen.getByRole('group', { name: 'Comprobante' })).getByTestId('comprobante-FACTURA').getAttribute('aria-pressed')).toBe('true');

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useCarrito } from './CarritoContext';
 import { CategoriaCarta, DatosLocalCarta, EstadoLocalCarta, LineaCarrito } from './tipos';
 import { api } from '../comun/api';
@@ -92,6 +92,18 @@ export function CajonCarrito({
     }
   };
 
+  // Si el carrito cambia, el descuento del cupón ya no vale: se quita y se avisa para aplicarlo otra vez
+  const firmaCarritoCupon = lineas.map((l) => `${l.productoId}:${l.cantidad}:${l.subtotal}`).join('|');
+  const firmaCuponRef = useRef(firmaCarritoCupon);
+  useEffect(() => {
+    if (firmaCuponRef.current === firmaCarritoCupon) return;
+    firmaCuponRef.current = firmaCarritoCupon;
+    if (cuponAplicado) {
+      setCuponAplicado(null);
+      setMensajeCupon('Tu pedido cambió: vuelve a aplicar el cupón.');
+    }
+  }, [firmaCarritoCupon, cuponAplicado]);
+
   const removerCupon = () => {
     setCuponAplicado(null);
     setCuponCodigo('');
@@ -101,7 +113,7 @@ export function CajonCarrito({
   const handleAgregarProducto = (productoId: string) => {
     const linea = lineas.find((l) => !l.esRegalo && String(l.productoId) === String(productoId));
     if (linea) {
-      actualizarCantidad(linea.id, linea.cantidad + 1);
+      actualizarCantidad(linea.id, 1);
     }
   };
 

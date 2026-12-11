@@ -10,8 +10,8 @@ describe('StockService.reaplicarPorPedido (revertir una anulación)', () => {
         findFirst: jest.fn(async ({ where }: any) => (yaReaplicado.includes(where.nota) ? { id: 1n } : null)),
         create: jest.fn(),
       },
-      stock: { updateMany: jest.fn(), findMany: jest.fn(async () => [{ cantidad: saldo }]) },
-      stockSabor: { updateMany: jest.fn(), findUnique: jest.fn(async () => ({ cantidad: saldo })) },
+      stock: { updateMany: jest.fn(async () => ({ count: 1 })), findMany: jest.fn(async () => [{ cantidad: saldo }]) },
+      stockSabor: { updateMany: jest.fn(async () => ({ count: 1 })), findUnique: jest.fn(async () => ({ cantidad: saldo })) },
       producto: { findUnique: jest.fn(async () => ({ agotado_hasta: null, agotado_origen: null })), update: jest.fn() },
       sabor: { findUnique: jest.fn(async () => ({ agotado_hasta: null, agotado_origen: null })), update: jest.fn() },
       agotado: { create: jest.fn(), updateMany: jest.fn() },
@@ -26,9 +26,9 @@ describe('StockService.reaplicarPorPedido (revertir una anulación)', () => {
     const r = await service.reaplicarPorPedido(10n, desde, 1n);
     expect(r.movimientosReaplicados).toBe(3);
     expect(db.movimientoStock.findMany.mock.calls[0][0].where).toMatchObject({ pedido_id: 10n, tipo: 'ANULACION', en: { gte: desde } });
-    expect(db.stock.updateMany).toHaveBeenCalledWith({ where: { insumo_id: 5n, lugar_id: 1n }, data: { cantidad: { decrement: 2 } } });
-    expect(db.stock.updateMany).toHaveBeenCalledWith({ where: { producto_id: 6n, lugar_id: 1n }, data: { cantidad: { decrement: 2 } } });
-    expect(db.stockSabor.updateMany).toHaveBeenCalledWith({ where: { sabor_id: 7n }, data: { cantidad: { decrement: 2 } } });
+    expect(db.stock.updateMany).toHaveBeenCalledWith({ where: { insumo_id: 5n, lugar_id: 1n, cantidad: { gte: 2 } }, data: { cantidad: { decrement: 2 } } });
+    expect(db.stock.updateMany).toHaveBeenCalledWith({ where: { producto_id: 6n, lugar_id: 1n, cantidad: { gte: 2 } }, data: { cantidad: { decrement: 2 } } });
+    expect(db.stockSabor.updateMany).toHaveBeenCalledWith({ where: { sabor_id: 7n, cantidad: { gte: 2 } }, data: { cantidad: { decrement: 2 } } });
     expect(db.movimientoStock.create.mock.calls.map((c: any) => c[0].data)).toEqual(
       expect.arrayContaining([expect.objectContaining({ tipo: 'VENTA', insumo_id: 5n, nota: 'reversion-anulacion:1' })]),
     );
@@ -52,5 +52,15 @@ describe('StockService.reaplicarPorPedido (revertir una anulación)', () => {
     const { db, service } = montar([anul(2n, { producto_id: 6n })], [], 5);
     await service.reaplicarPorPedido(10n, desde, 1n);
     expect(db.producto.update).not.toHaveBeenCalled();
+  });
+
+  it('si ya se vendió ese stock (saldo menor a lo que se devolvió): 409 STOCK_YA_VENDIDO y no deja VENTA nuevo', async () => {
+    const { db, service } = montar([anul(2n, { producto_id: 6n })]);
+    db.stock.updateMany.mockResolvedValue({ count: 0 });
+    await expect(service.reaplicarPorPedido(10n, desde, 1n)).rejects.toMatchObject({
+      response: { codigo: 'STOCK_YA_VENDIDO', mensaje: 'Ya se vendió ese stock, no se puede revertir la anulación' },
+    });
+    expect(db.stock.updateMany.mock.calls[0][0].where).toMatchObject({ producto_id: 6n, cantidad: { gte: 2 } });
+    expect(db.movimientoStock.create).not.toHaveBeenCalled();
   });
 });

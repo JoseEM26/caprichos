@@ -83,7 +83,7 @@ describe('Cortesía en un pedido de mesa (local)', () => {
 
     expect(screen.getByText(/Cortesía · vale S\/ 8\.50/)).toBeInTheDocument();
     elegirBoleta();
-    continuarYEnviar();
+    await continuarYEnviar();
     fireEvent.click(screen.getByRole('button', { name: 'Sí, enviar comanda' }));
 
     await waitFor(() => expect(salonApi.abrirPedidoMesa).toHaveBeenCalledTimes(1));
@@ -103,7 +103,7 @@ describe('Cortesía en un pedido de mesa (local)', () => {
     fireEvent.click(confirmar);
 
     elegirBoleta();
-    continuarYEnviar();
+    await continuarYEnviar();
     fireEvent.click(screen.getByRole('button', { name: 'Sí, enviar comanda' }));
 
     await waitFor(() => expect(salonApi.abrirPedidoMesa).toHaveBeenCalledTimes(1));

@@ -565,4 +565,109 @@ describe('ComprasService', () => {
       expect(eventosGateway.emitirAdmin).toHaveBeenCalledWith('stock:cambio', expect.anything());
     });
   });
+
+  describe('correcciones de compras', () => {
+    const dtoRecibir: any = {
+      comprobanteTipo: 'FACTURA',
+      comprobanteNumero: 'F1',
+      condicion: 'CONTADO',
+      lineas: [{ insumoId: 2, recibido: 3, costoUnit: 5 }],
+    };
+    const pedido = (estado: string, recibido = 0) => ({
+      id: 5n,
+      estado,
+      proveedor_party_id: 100n,
+      lineas: [{ insumo_id: 2n, cantidad_compra: new Prisma.Decimal(10), recibido: new Prisma.Decimal(recibido) }],
+    });
+
+    it('recibir: pedido ANULADO o ya RECIBIDO da 409', async () => {
+      prisma.pedidoProveedor.findUnique.mockResolvedValue(pedido('ANULADO'));
+      await expect(service.recibirPedidoProveedor(5, dtoRecibir, mockUsuario)).rejects.toMatchObject({
+        response: { codigo: 'PEDIDO_ANULADO' },
+      });
+      prisma.pedidoProveedor.findUnique.mockResolvedValue(pedido('RECIBIDO', 10));
+      await expect(service.recibirPedidoProveedor(5, dtoRecibir, mockUsuario)).rejects.toMatchObject({
+        response: { codigo: 'PEDIDO_YA_RECIBIDO' },
+      });
+    });
+
+    it('recibir: línea ajena al pedido da 400', async () => {
+      prisma.pedidoProveedor.findUnique.mockResolvedValue(pedido('POR_RECIBIR'));
+      await expect(
+        service.recibirPedidoProveedor(5, { ...dtoRecibir, lineas: [{ insumoId: 99, recibido: 1, costoUnit: 1 }] }, mockUsuario),
+      ).rejects.toMatchObject({ response: { codigo: 'LINEA_AJENA_AL_PEDIDO' } });
+    });
+
+    it('recibir: no deja recibir más que lo pendiente (doble recepción)', async () => {
+      prisma.pedidoProveedor.findUnique.mockResolvedValue(pedido('PARCIAL', 8));
+      await expect(service.recibirPedidoProveedor(5, dtoRecibir, mockUsuario)).rejects.toMatchObject({
+        response: { codigo: 'RECIBIDO_EXCEDE_PENDIENTE' },
+      });
+    });
+
+    it('marcarPagada: compra anulada da 409', async () => {
+      prisma.compra.findUnique.mockResolvedValue({ id: 1n, anulada_en: new Date(), pagada_en: null });
+      await expect(service.marcarPagada(1, mockUsuario)).rejects.toMatchObject({
+        response: { codigo: 'COMPRA_ANULADA' },
+      });
+    });
+
+    it('anularCompra: si el stock no alcanza da 409 y no descuenta', async () => {
+      prisma.compra.findUnique.mockResolvedValue({ id: 12n, lineas: [] });
+      prisma.compra.updateMany = jest.fn().mockResolvedValue({ count: 1 });
+      prisma.stock.updateMany = jest.fn().mockResolvedValue({ count: 0 });
+      prisma.movimientoStock.findMany = jest.fn().mockResolvedValue([
+        { insumo_id: 2n, lugar_id: 10n, tipo: 'ENTRADA', cantidad: new Prisma.Decimal('5') },
+      ]);
+      await expect(service.anularCompra(12, { motivo: 'Error en la compra' }, mockUsuario)).rejects.toMatchObject({
+        response: { codigo: 'STOCK_INSUFICIENTE_PARA_ANULAR' },
+      });
+      expect(prisma.stock.updateMany.mock.calls[0][0].where.cantidad).toEqual({ gte: new Prisma.Decimal('5') });
+      expect(prisma.movimientoStock.create).not.toHaveBeenCalled();
+    });
+
+    const prepararCompra = () => {
+      prisma.party.findUnique.mockResolvedValue({ id: 100n, roles: [{ rol: 'PROVEEDOR' }] });
+      prisma.insumo.findUnique.mockResolvedValue({ id: 2n, nombre: 'Q', factor_compra: new Prisma.Decimal(1) });
+      prisma.lugarStock.findFirst.mockResolvedValue({ id: 10n });
+      prisma.stock.findFirst.mockResolvedValue({ id: 1n, cantidad: new Prisma.Decimal(1) });
+      prisma.compra.create.mockResolvedValue({ id: 20n, comprobante_tipo: 'FACTURA', comprobante_numero: 'F1' });
+    };
+
+    it('registrarCompra: costo 0 no pisa el costo del insumo y el total sale de las líneas', async () => {
+      prepararCompra();
+      await service.registrarCompra(
+        {
+          proveedorPartyId: 100,
+          comprobanteTipo: 'FACTURA',
+          comprobanteNumero: 'F1',
+          condicion: 'CONTADO',
+          total: 99999,
+          lineas: [{ insumoId: 2, cantidadCompra: 2, costoUnit: 0 }, { insumoId: 2, cantidadCompra: 2, costoUnit: 3 }],
+        } as any,
+        mockUsuario,
+      );
+      expect(prisma.insumo.update).toHaveBeenCalledTimes(1);
+      expect(prisma.compra.create.mock.calls[0][0].data.total).toEqual(new Prisma.Decimal(6));
+    });
+
+    it('compra rápida: costo 0 no pisa el costo del insumo', async () => {
+      prepararCompra();
+      prisma.party.findFirst.mockResolvedValue({ id: 999n });
+      prisma.stock.update.mockResolvedValue({ cantidad: new Prisma.Decimal(2) });
+      prisma.movimientoStock.create.mockResolvedValue({ id: 1n });
+      await service.registrarCompraRapida({ insumoId: '2', cantidad: 1, costoTotal: 0, medioPago: 'EFECTIVO' } as any, mockUsuario);
+      expect(prisma.insumo.update).not.toHaveBeenCalled();
+    });
+
+    it('compra rápida idéntica en 30 s da 409', async () => {
+      prisma.insumo.findUnique.mockResolvedValue({ id: 2n, nombre: 'Q' });
+      prisma.lugarStock.findFirst.mockResolvedValue({ id: 10n });
+      prisma.compra.findFirst.mockResolvedValue({ id: 50n });
+      await expect(
+        service.registrarCompraRapida({ insumoId: '2', cantidad: 1, costoTotal: 5, medioPago: 'EFECTIVO' } as any, mockUsuario),
+      ).rejects.toMatchObject({ response: { codigo: 'COMPRA_RAPIDA_DUPLICADA' } });
+      expect(prisma.compra.create).not.toHaveBeenCalled();
+    });
+  });
 });

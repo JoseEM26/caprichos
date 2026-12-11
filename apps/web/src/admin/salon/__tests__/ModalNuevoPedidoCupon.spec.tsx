@@ -96,7 +96,7 @@ describe('ModalNuevoPedidoMesa: cupón con el validador real', () => {
     const boleta = screen.queryByTestId('comprobante-BOLETA');
     if (boleta) fireEvent.click(boleta);
     llenarPagaCon();
-    continuarYEnviar();
+    await continuarYEnviar();
     fireEvent.click(screen.getByRole('button', { name: 'Sí, registrar' }));
     await waitFor(() =>
       expect(pedidosApi.crearPedidoAdmin).toHaveBeenCalledWith(expect.objectContaining({ cuponCodigo: 'VERANO10' }), expect.any(String)),

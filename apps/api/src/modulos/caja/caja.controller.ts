@@ -63,14 +63,14 @@ export class CajaController {
   @Permiso('caja', 'cobrar')
   async anularCobro(@Param('id') id: string, @Body() dto: AnularCobroDto, @Req() req: any) {
     const ip = (req.ip || req.headers?.['x-forwarded-for']) as string | undefined;
-    return this.cobrosService.anularCobro(id, dto, req.usuario, ip, false, false, true);
+    return this.cobrosService.anularCobro(id, dto, req.usuario, ip, false, false, true, true);
   }
 
   @Post('cobros/:id/anular-cerrada')
   @Permiso('caja', 'cobrar')
   async anularCobroCajaCerrada(@Param('id') id: string, @Body() dto: AnularCobroCerradaDto, @Req() req: any) {
     const ip = (req.ip || req.headers?.['x-forwarded-for']) as string | undefined;
-    return this.cobrosService.anularCobroCajaCerrada(id, dto, req.usuario, ip);
+    return this.cobrosService.anularCobroCajaCerrada(id, dto, req.usuario, ip, false, true);
   }
 
   @Post('movimientos')

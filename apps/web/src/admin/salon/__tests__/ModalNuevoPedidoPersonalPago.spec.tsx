@@ -73,7 +73,7 @@ describe('Pedido del personal en Nuevo pedido: bloque propio de pago', () => {
     expect(screen.getByRole('button', { name: /^Enviar a cocina/ })).toHaveTextContent('se carga a su crédito');
 
     elegirBoleta();
-    continuarYEnviar();
+    await continuarYEnviar();
     fireEvent.click(await screen.findByRole('button', { name: 'Sí, registrar' }));
     await waitFor(() => expect(pedidosApi.crearPedidoAdmin).toHaveBeenCalledTimes(1));
     const payload = vi.mocked(pedidosApi.crearPedidoAdmin).mock.calls[0][0] as any;
@@ -93,14 +93,14 @@ describe('Pedido del personal en Nuevo pedido: bloque propio de pago', () => {
     expect(medios).toEqual(['Yape', 'Plin', 'Efectivo', 'Tarjeta', 'Transferencia']);
     expect(screen.getByRole('button', { name: /^Enviar a cocina/ })).toHaveTextContent('paga ahora en efectivo');
 
-    continuarYEnviar();
+    await continuarYEnviar();
     expect(await screen.findByText(/Indica con cuánto paga/)).toBeInTheDocument();
     expect(pedidosApi.crearPedidoAdmin).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Pago exacto' }));
     expect((document.querySelector('#personal-paga-con') as HTMLInputElement).value).toBe('8.50');
     elegirBoleta();
-    continuarYEnviar();
+    await continuarYEnviar();
     fireEvent.click(await screen.findByRole('button', { name: 'Sí, registrar' }));
     await waitFor(() => expect(pedidosApi.crearPedidoAdmin).toHaveBeenCalledTimes(1));
     const payloadAhora = vi.mocked(pedidosApi.crearPedidoAdmin).mock.calls[0][0] as any;
@@ -116,7 +116,7 @@ describe('Pedido del personal en Nuevo pedido: bloque propio de pago', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Transferencia' }));
     expect(screen.queryByLabelText(/¿Con cuánto paga\?/)).toBeNull();
     elegirBoleta();
-    continuarYEnviar();
+    await continuarYEnviar();
     fireEvent.click(await screen.findByRole('button', { name: 'Sí, registrar' }));
     await waitFor(() => expect(pedidosApi.crearPedidoAdmin).toHaveBeenCalledTimes(1));
     expect((vi.mocked(pedidosApi.crearPedidoAdmin).mock.calls[0][0] as any).pagoPersonal).toEqual({ modo: 'AHORA', medio: 'TRANSFERENCIA', pagaCon: undefined });

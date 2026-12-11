@@ -112,6 +112,7 @@ describe('CajaController', () => {
       false,
       false,
       true,
+      true,
     );
   });
 
@@ -132,7 +133,7 @@ describe('CajaController', () => {
   it('anularCobroCajaCerrada delega a cobrosService.anularCobroCajaCerrada', async () => {
     const dto = { motivo: 'Cobro duplicado de ayer' };
     await controller.anularCobroCajaCerrada('10', dto, { usuario: mockUsuario, ip: '127.0.0.1' });
-    expect(cobrosServiceMock.anularCobroCajaCerrada).toHaveBeenCalledWith('10', dto, mockUsuario, '127.0.0.1');
+    expect(cobrosServiceMock.anularCobroCajaCerrada).toHaveBeenCalledWith('10', dto, mockUsuario, '127.0.0.1', false, true);
   });
 
   it('anularMovimiento delega a cajaService.anularMovimiento', async () => {

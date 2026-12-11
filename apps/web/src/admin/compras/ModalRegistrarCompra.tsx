@@ -97,7 +97,7 @@ export const ModalRegistrarCompra: React.FC<ModalRegistrarCompraProps> = ({
       unidad: 'compra',
       unidadNombre: ins.unidadCompra || ins.unidadAlmacen,
       cantidad: '1',
-      costoUnit: String(ins.costoUnitario || 0),
+      costoUnit: ins.costoUnitario ? String(ins.costoUnitario) : '',
     };
     setLineas(updated);
     setBusquedaInsumo({ ...busquedaInsumo, [idx]: '' });
@@ -131,8 +131,8 @@ export const ModalRegistrarCompra: React.FC<ModalRegistrarCompraProps> = ({
         setErrorMsg(`Línea ${i + 1}: Ingrese una cantidad válida.`);
         return;
       }
-      if (parseFloat(l.costoUnit) < 0 || isNaN(parseFloat(l.costoUnit))) {
-        setErrorMsg(`Línea ${i + 1}: Ingrese un costo unitario válido.`);
+      if (!(parseFloat(l.costoUnit) > 0)) {
+        setErrorMsg(`Línea ${i + 1}: El costo unitario debe ser mayor a 0.`);
         return;
       }
     }
@@ -155,19 +155,13 @@ export const ModalRegistrarCompra: React.FC<ModalRegistrarCompraProps> = ({
         ? 'NOTA_VENTA'
         : 'OTRO';
 
-    const total = calcularTotal();
-    const subtotal = total / 1.18;
-    const igv = total - subtotal;
-
     const dto: CrearCompraDto = {
       proveedorPartyId: proveedorId,
       comprobanteTipo: tipoMapeado,
       comprobanteNumero: compNum.trim(),
       condicion: pago === 'Crédito' ? 'CREDITO' : 'CONTADO',
       diasCredito: pago === 'Crédito' ? parseInt(diasCredito, 10) : 0,
-      fechaEmision: fecha,
-      montoTotal: Math.round(total * 100) / 100,
-      igv: Math.round(igv * 100) / 100,
+      fechaCompra: fecha,
       nota: nota.trim() || undefined,
       lineas: lineas.map((l) => ({
         insumoId: l.insumoId,

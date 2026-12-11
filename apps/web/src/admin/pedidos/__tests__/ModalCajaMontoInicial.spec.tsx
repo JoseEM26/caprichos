@@ -61,3 +61,30 @@ describe('ModalCaja: monto inicial oficial', () => {
     await waitFor(() => expect(pedidosApi.abrirCaja).toHaveBeenCalledWith(300));
   });
 });
+
+describe('ModalCaja: monto con coma y vacío', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('«150,50» se entiende como 150.50 (no 150)', async () => {
+    render_();
+    fireEvent.change(campoMonto(), { target: { value: '150,50' } });
+    abrir();
+    fireEvent.click(await screen.findByRole('button', { name: 'Sí, abrir caja' }));
+    await waitFor(() => expect(pedidosApi.abrirCaja).toHaveBeenCalledWith(150.5));
+  });
+
+  it('monto vacío dice que lo escriba, no que es negativo', () => {
+    render_();
+    fireEvent.change(campoMonto(), { target: { value: '' } });
+    abrir();
+    expect(screen.queryByText(/no puede ser negativo/)).toBeNull();
+    expect(screen.getByText(/Escribe el monto inicial/)).toBeTruthy();
+  });
+
+  it('monto negativo sigue avisando que no puede ser negativo', () => {
+    render_();
+    fireEvent.change(campoMonto(), { target: { value: '-5' } });
+    abrir();
+    expect(screen.getByText(/no puede ser negativo/)).toBeTruthy();
+  });
+});

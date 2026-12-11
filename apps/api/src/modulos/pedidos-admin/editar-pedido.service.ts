@@ -296,11 +296,8 @@ export class EditarPedidoService {
     const requisitos: RequisitoOpcion[] = opcionIds
       .flatMap((oid) => (reqs.get(oid.toString()) ?? []).map((r) => ({ ...r, cantidad: r.cantidad * fila.cantidad })))
       .filter((r) => !hijas.some((h) => String(h.producto_id) === r.productoId));
-    try {
-      items.push(...(await lineasDeRequisitosOpcion(db, requisitos)));
-    } catch {
-      // Sin saldo para repartir el requisito entre sabores: se ignora (el ajuste usa lo que quedó anotado en el almacén)
-    }
+    // Reversa: devolver stock no depende del saldo actual (antes un try/catch vacío perdía los requisitos de la línea)
+    items.push(...(await lineasDeRequisitosOpcion(db, requisitos, { reversa: true })));
     const saboresDe = (f: LineaDb) => f.sabores.map((s: any) => ({ saborId: s.sabor_id, nombre: s.sabor_nombre, cantidad: s.cantidad }));
     if (fila.producto_id) {
       items.push({
@@ -342,12 +339,24 @@ export class EditarPedidoService {
     const mantenidas = new Map<string, LineaDb>();
     const nuevasDto: LineaEdicionDto[] = [];
     const cambiadas: Array<{ fila: LineaDb; despues: LineaEdicionDto }> = [];
+    const notasRegalo: Array<{ id: bigint; nota: string | null }> = [];
     for (const l of dto.lineas) {
       const fila = l.lineaId != null && l.lineaId !== '' ? porId.get(String(l.lineaId)) : undefined;
       if (l.lineaId != null && l.lineaId !== '' && !fila) {
         throw new BadRequestException({ codigo: 'LINEA_INVALIDA', mensaje: 'Una de las líneas no pertenece a este pedido. Vuelve a abrir el editor.' });
       }
-      if (fila && !mantenidas.has(String(fila.id)) && this.mismaSeleccion(fila, l, productos)) {
+      if (fila?.es_regalo === true) {
+        // El regalo no se edita como línea normal (se recalcularía a precio de lista): solo puede cambiar su nota; quitarlo no cuenta como edición
+        if (String(l.productoId) !== String(fila.producto_id ?? '') || Number(l.cantidad) !== fila.cantidad) {
+          throw new BadRequestException({ codigo: 'REGALO_NO_EDITABLE', mensaje: `El regalo «${fila.nombre}» no se modifica: quítalo o déjalo como está.` });
+        }
+        if (mantenidas.has(String(fila.id))) {
+          throw new BadRequestException({ codigo: 'LINEA_INVALIDA', mensaje: 'Una línea de regalo viene repetida. Vuelve a abrir el editor.' });
+        }
+        mantenidas.set(String(fila.id), fila);
+        const notaNueva = l.nota?.trim() || null;
+        if (notaNueva !== (fila.nota || null)) notasRegalo.push({ id: fila.id, nota: notaNueva });
+      } else if (fila && !mantenidas.has(String(fila.id)) && this.mismaSeleccion(fila, l, productos)) {
         mantenidas.set(String(fila.id), fila);
       } else {
         if (fila) cambiadas.push({ fila, despues: l });
@@ -367,13 +376,17 @@ export class EditarPedidoService {
     const lineasNuevas = calculo.lineasCalculadas;
     // Los cargos libres no se editan aquí: se quedan, no llevan descuento y no cuentan para el mínimo ni el envío
     const cargosLibres = redondear(pedido.lineas.filter((l: LineaDb) => l.cargo_libre).reduce((a: number, l: LineaDb) => a + Number(l.subtotal ?? l.precio_unit), 0));
+    // Líneas de regalo (promo «compra N y lleva un regalo»): solo suman lo que paga el cliente (sus extras) al total; no entran a la
+    // base de descuentos, personal ni mínimos (igual que al crear el pedido)
+    const esRegaloFila = (f: LineaDb) => f.es_regalo === true;
+    const subtotalRegalos = redondear([...mantenidas.values()].filter(esRegaloFila).reduce((a, f) => a + Number(f.subtotal ?? Number(f.precio_unit) * f.cantidad), 0));
     const subtotal = redondear(
-      [...mantenidas.values()].reduce((a, f) => a + Number(f.subtotal ?? Number(f.precio_unit) * f.cantidad), 0) + calculo.subtotalCalculado,
+      [...mantenidas.values()].filter((f) => !esRegaloFila(f)).reduce((a, f) => a + Number(f.subtotal ?? Number(f.precio_unit) * f.cantidad), 0) + calculo.subtotalCalculado,
     );
 
     // 3. Descuentos automáticos con la misma lógica de la creación (sin cupón: los pedidos con cupón no se editan)
     const lineasDescuento = [
-      ...[...mantenidas.values()].map((f) => {
+      ...[...mantenidas.values()].filter((f) => !esRegaloFila(f)).map((f) => {
         const productoId = f.producto_id ?? anfitriones.get(String(f.oferta_id)) ?? null;
         const prod = productoId ? productos.get(String(productoId)) : undefined;
         return productoId
@@ -409,7 +422,7 @@ export class EditarPedidoService {
     const descuentoPersonal = previoPersonal && pctPersonal > 0
       ? calcularDescuentoPersonal(
           [
-            ...[...mantenidas.values()].map((f) => ({
+            ...[...mantenidas.values()].filter((f) => !esRegaloFila(f)).map((f) => ({
               productoId: f.producto_id,
               nombre: String(f.nombre ?? ''),
               subtotal: Number(f.subtotal ?? Number(f.precio_unit) * f.cantidad),
@@ -438,7 +451,7 @@ export class EditarPedidoService {
 
     // 4. Modalidad, entrega y envío
     const entregaNueva = await this.resolverEntrega(pedido, dto, subtotal);
-    const subtotalConCargos = redondear(subtotal + cargosLibres);
+    const subtotalConCargos = redondear(subtotal + subtotalRegalos + cargosLibres);
     const total = redondear(Math.max(0, subtotalConCargos - descuento + (entregaNueva.envio ?? 0)));
     // Un pedido programado con adelanto no puede quedar por debajo de lo ya cobrado (saldo negativo)
     if (Number(pedido.adelanto_total ?? 0) > 0 && total <= Number(pedido.adelanto_total)) {
@@ -482,6 +495,7 @@ export class EditarPedidoService {
         await tx.pedidoLinea.deleteMany({ where: { linea_combo_id: { in: idsQuitar }, pedido_id: id } });
         await tx.pedidoLinea.deleteMany({ where: { id: { in: idsQuitar } } });
       }
+      for (const n of notasRegalo) await tx.pedidoLinea.update({ where: { id: n.id }, data: { nota: n.nota } });
       if (lineasNuevas.length > 0) {
         await this.pedidos.escribirLineasPedido(tx, id, lineasNuevas, clienteNombre, { canal: pedido.canal as any });
       }

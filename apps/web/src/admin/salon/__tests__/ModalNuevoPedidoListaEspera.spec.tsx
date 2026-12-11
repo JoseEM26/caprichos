@@ -98,7 +98,7 @@ describe('Nuevo pedido en el local: lista de espera de mesa', () => {
     fireEvent.change(screen.getByLabelText('Celular del cliente *'), { target: { value: '987654321' } });
     const boleta = screen.queryByTestId('comprobante-BOLETA');
     if (boleta && boleta.getAttribute('aria-pressed') !== 'true') fireEvent.click(boleta);
-    continuarYEnviar();
+    await continuarYEnviar();
     fireEvent.click(await screen.findByRole('button', { name: 'Sí, enviar comanda' }));
     await waitFor(() => expect(salonApi.abrirPedidoMesa).toHaveBeenCalled());
     const payload = vi.mocked(salonApi.abrirPedidoMesa).mock.calls[0][0] as any;
@@ -129,7 +129,7 @@ describe('Nuevo pedido en el local: lista de espera de mesa', () => {
     fireEvent.change(screen.getByLabelText('Nombre del cliente *'), { target: { value: 'sadasdas' } });
     fireEvent.change(screen.getByLabelText('Celular del cliente *'), { target: { value: '978456123' } });
     expect(screen.getByRole('button', { name: 'Continuar' })).toBeEnabled();
-    continuarYEnviar();
+    await continuarYEnviar();
     fireEvent.click(await screen.findByRole('button', { name: 'Sí, enviar comanda' }));
     await waitFor(() => expect(salonApi.abrirPedidoMesa).toHaveBeenCalled());
     const payload = vi.mocked(salonApi.abrirPedidoMesa).mock.calls[0][0] as any;

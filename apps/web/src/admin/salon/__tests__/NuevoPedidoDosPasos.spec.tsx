@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { sinDescuentosPendientes } from './continuarYEnviar';
 import { ModalNuevoPedidoMesa } from '../componentes/ModalNuevoPedidoMesa';
 import { salonApi } from '../api';
 import { api } from '../../../comun/api';
@@ -132,6 +133,7 @@ describe('Nuevo pedido en 2 pasos: Pedido y Pago', () => {
     expect(screen.getByRole('button', { name: /Pagar al final/ })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByRole('group', { name: '¿Cómo paga?' })).toBeNull();
     elegirBoleta();
+    await sinDescuentosPendientes();
     fireEvent.click(botonEnviar());
     fireEvent.click(await screen.findByRole('button', { name: 'Sí, enviar comanda' }));
     await waitFor(() => expect(salonApi.abrirPedidoMesa).toHaveBeenCalledTimes(1));
@@ -151,10 +153,12 @@ describe('Nuevo pedido en 2 pasos: Pedido y Pago', () => {
     expect(screen.getByTestId('estado-pago')).toHaveTextContent('Cubierto');
     elegirBoleta();
     // Falta «con cuánto paga»: no se puede enviar
+    await sinDescuentosPendientes();
     expect(botonEnviar()).toBeDisabled();
     expect(screen.getByText(/Indica con cuánto paga/)).toBeInTheDocument();
     fireEvent.change(document.querySelector('#plan-paga-con') as HTMLInputElement, { target: { value: '50' } });
     expect(screen.getByTestId('vuelto')).toHaveTextContent('Vuelto S/ 10.00');
+    await sinDescuentosPendientes();
     expect(botonEnviar()).toBeEnabled();
   });
 
@@ -171,6 +175,7 @@ describe('Nuevo pedido en 2 pasos: Pedido y Pago', () => {
     expect(screen.queryByRole('button', { name: /Pagar al final/ })).toBeNull();
     expect(screen.getByRole('group', { name: '¿Cómo paga?' })).toBeInTheDocument();
     elegirBoleta();
+    await sinDescuentosPendientes();
     expect(botonEnviar()).toBeDisabled();
   });
 });
@@ -225,6 +230,7 @@ describe('Pago mixto hasta 3 métodos con «Añadir otro método»', () => {
     expect(screen.getByText('2 capturas al enviar')).toBeInTheDocument();
     fireEvent.change(document.querySelector('#plan-paga-con') as HTMLInputElement, { target: { value: '10' } });
     elegirBoleta();
+    await sinDescuentosPendientes();
     fireEvent.click(botonEnviar());
     fireEvent.click(await screen.findByRole('button', { name: 'Sí, enviar comanda' }));
 
@@ -254,6 +260,7 @@ describe('«Pagar ahora» deja el pago registrado según el canal', () => {
     fireEvent.click(screen.getByRole('button', { name: /Pagar ahora/ }));
     fireEvent.change(document.querySelector('#plan-paga-con') as HTMLInputElement, { target: { value: '50' } });
     elegirBoleta();
+    await sinDescuentosPendientes();
     fireEvent.click(botonEnviar());
     fireEvent.click(await screen.findByRole('button', { name: 'Sí, enviar comanda' }));
 
@@ -270,6 +277,7 @@ describe('«Pagar ahora» deja el pago registrado según el canal', () => {
     expect(screen.getByText(/Pagado por mozo · por verificar/)).toBeInTheDocument();
     fireEvent.change(document.querySelector('#plan-paga-con') as HTMLInputElement, { target: { value: '50' } });
     elegirBoleta();
+    await sinDescuentosPendientes();
     fireEvent.click(botonEnviar());
     fireEvent.click(await screen.findByRole('button', { name: 'Sí, enviar comanda' }));
 
@@ -284,6 +292,7 @@ describe('«Pagar ahora» deja el pago registrado según el canal', () => {
     fireEvent.click(screen.getByRole('button', { name: /Pagar ahora/ }));
     elegirMedio('Yape');
     elegirBoleta();
+    await sinDescuentosPendientes();
     fireEvent.click(botonEnviar());
     fireEvent.click(await screen.findByRole('button', { name: 'Sí, enviar comanda' }));
 
@@ -305,6 +314,7 @@ describe('«Pagar ahora» deja el pago registrado según el canal', () => {
     fireEvent.click(screen.getByRole('button', { name: /Pagar ahora/ }));
     fireEvent.change(document.querySelector('#plan-paga-con') as HTMLInputElement, { target: { value: '40' } });
     elegirBoleta();
+    await sinDescuentosPendientes();
     fireEvent.click(botonEnviar());
     fireEvent.click(await screen.findByRole('button', { name: 'Sí, enviar comanda' }));
 
@@ -349,9 +359,11 @@ describe('Propina de monto libre en el paso Pago', () => {
 
     expect(screen.getByTestId('propina-resumen')).toHaveTextContent('S/ 5.00');
     expect(montoDe(nombre)).toHaveValue(45);
+    await sinDescuentosPendientes();
     expect(screen.getByRole('button', { name: /^Enviar a cocina · S\/ 40\.00 \+ propina S\/ 5\.00/ })).toBeInTheDocument();
     if (medio === 'EFECTIVO') fireEvent.change(document.querySelector('#plan-paga-con') as HTMLInputElement, { target: { value: '50' } });
     elegirBoleta();
+    await sinDescuentosPendientes();
     fireEvent.click(botonEnviar());
     fireEvent.click(await screen.findByRole('button', { name: 'Sí, enviar comanda' }));
 
@@ -376,6 +388,7 @@ describe('Propina de monto libre en el paso Pago', () => {
     expect(screen.getByTestId('estado-pago')).toHaveTextContent('Cubierto');
     fireEvent.change(document.querySelector('#plan-paga-con') as HTMLInputElement, { target: { value: '20' } });
     elegirBoleta();
+    await sinDescuentosPendientes();
     fireEvent.click(botonEnviar());
     fireEvent.click(await screen.findByRole('button', { name: 'Sí, enviar comanda' }));
 
@@ -405,8 +418,10 @@ describe('Propina de monto libre en el paso Pago', () => {
     expect(screen.getAllByText(/La propina debe ser un monto entre S\/ 0 y S\/ 10\.00/).length).toBeGreaterThan(0);
     elegirBoleta();
     fireEvent.change(document.querySelector('#plan-paga-con') as HTMLInputElement, { target: { value: '100' } });
+    await sinDescuentosPendientes();
     expect(botonEnviar()).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/Propina para el equipo/), { target: { value: '2,5' } });
+    await sinDescuentosPendientes();
     expect(botonEnviar()).toBeEnabled();
   });
 });

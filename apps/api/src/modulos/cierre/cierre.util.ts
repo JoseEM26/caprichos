@@ -20,9 +20,10 @@ export function calcularTotalConteo(conteo: Record<string, number> | undefined |
   for (const denom of DENOMINACIONES) {
     const k1 = denom.toString();
     const k2 = denom === 0.5 ? '0.50' : denom === 0.2 ? '0.20' : denom === 0.1 ? '0.10' : k1;
-    const cant = Number(
+    // las piezas se cuentan enteras: una fracción se redondea
+    const cant = Math.round(Number(
       (conteo as any)[k1] ?? (conteo as any)[k2] ?? (conteo as any)[denom] ?? 0,
-    );
+    ));
     if (!isNaN(cant) && cant > 0) {
       totalCentimos += cant * Math.round(denom * 100);
     }

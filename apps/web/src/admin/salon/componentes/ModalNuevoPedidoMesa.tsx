@@ -15,6 +15,7 @@ import { ElementoPlano, MesaSalon, PisoPlano, PisoSalon } from '../tipos';
 import { CuadriculaPlano } from './CuadriculaPlano';
 import { SelectorMesasCroquis } from './SelectorMesasCroquis';
 import { comboDeProducto } from '../../../carta/ReemplazoCombo';
+import { claveIdempotenciaPedido } from '../../../comun/claveIdempotencia';
 import type { OfertaItem } from '../../ofertas/ofertasApi';
 import { AvisoSinCelular } from '../../../comun/AvisoSinCelular';
 import { VentanaOpcionesProducto, ProductoConfigurado } from './VentanaOpcionesProducto';
@@ -803,6 +804,7 @@ export function ModalNuevoPedidoMesa({
   const [confirmarEnviar, setConfirmarEnviar] = useState(false);
   const [errorExtra, setErrorExtra] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const claveEnvioRef = useRef<{ firma: string; clave: string } | null>(null);
   // Se activa al tocar el botón con datos incompletos: desde ahí cada falta se muestra junto a su campo
   const [intentoEnvio, setIntentoEnvio] = useState(false);
   const [intentoCli, setIntentoCli] = useState(false);
@@ -1279,6 +1281,9 @@ export function ModalNuevoPedidoMesa({
   // Lo que descontará el servidor (promociones del canal local + cupón): el total y el plan de pago
   // deben salir con ese mismo descuento o el servidor responde que el plan no cuadra.
   const [descuentoServidor, setDescuentoServidor] = useState<number | null>(null);
+  // La vista previa de descuentos está en vuelo (o falló): no se muestra un total viejo ni se deja enviar con él
+  const [calculandoDescuento, setCalculandoDescuento] = useState(false);
+  const [falloDescuento, setFalloDescuento] = useState(false);
   // Canje de puntos (cliente con cuenta): monto elegible que devuelve la vista previa y lo que escribe el cajero/mozo
   const [montoCanjeable, setMontoCanjeable] = useState<number | null>(null);
   const [puntosTexto, setPuntosTexto] = useState('');
@@ -1301,9 +1306,15 @@ export function ModalNuevoPedidoMesa({
       setDescuentoServidor(null);
       setMontoCanjeable(null);
       setDescuentoPersonal(null);
+      setCalculandoDescuento(false);
+      setFalloDescuento(false);
       return;
     }
     let vigente = true;
+    // El descuento de la firma anterior ya no vale: se limpia hasta que responda la vista previa
+    setDescuentoServidor(null);
+    setCalculandoDescuento(true);
+    setFalloDescuento(false);
     const pedir = (colaboradorPartyId?: string | number) =>
       api.post<{ descuentoTotal: number; montoCanjeable?: number; descuentoPersonal?: { pct: number; monto: number }; ahorrosPorMedio?: Array<{ medio: string; ahorro: number }> }>('/admin/ofertas/vista-previa', {
         medios: mediosDelPago,
@@ -1331,9 +1342,12 @@ export function ModalNuevoPedidoMesa({
         setAhorrosPorMedio(Array.isArray(r?.ahorrosPorMedio) ? r.ahorrosPorMedio : []);
         const dp = r?.descuentoPersonal;
         setDescuentoPersonal(colaboradorPrevia && dp && typeof dp.monto === 'number' ? { pct: Number(dp.pct), monto: Math.round(dp.monto * 100) / 100 } : null);
+        setCalculandoDescuento(false);
       })
       .catch(() => {
         if (!vigente) return;
+        setCalculandoDescuento(false);
+        setFalloDescuento(true);
         setDescuentoServidor(null);
         setMontoCanjeable(null);
         setDescuentoPersonal(null);
@@ -1509,7 +1523,7 @@ export function ModalNuevoPedidoMesa({
 
   // Todo lo que bloquea «Enviar» en el paso de productos, en orden de revisión. El botón no se deshabilita:
   // al tocarlo se muestra el primer mensaje y el foco va a su campo (intentarEnviar).
-  type ErrorEnvio = { campo: 'productos' | 'mesa' | 'personal' | 'nombre' | 'telefono' | 'plan' | 'pagaCon' | 'comprobante' | 'propina' | 'personas' | 'paraCuando' | 'adelanto'; mensaje: string; foco: string[]; paso?: 'pago' };
+  type ErrorEnvio = { campo: 'productos' | 'mesa' | 'personal' | 'nombre' | 'telefono' | 'plan' | 'pagaCon' | 'comprobante' | 'propina' | 'personas' | 'paraCuando' | 'adelanto' | 'calculando'; mensaje: string; foco: string[]; paso?: 'pago' };
   const errorComprobanteCaja = errorValorComprobante(valorComp);
   // «Con cuánto paga» es obligatorio con efectivo, salvo mesa (se pide al cobrar en la precuenta) y pedido del personal
   // En la mesa solo se exime con «Pagar al final»: con «Pagar ahora» el efectivo se registra y hace falta el billete
@@ -1564,6 +1578,7 @@ export function ModalNuevoPedidoMesa({
       mensaje: errorComprobanteCaja.mensaje,
       foco: [errorComprobanteCaja.campo === 'razon' ? '#np-comp-razon' : errorComprobanteCaja.campo === 'tipo' ? '#np-comp-tipo' : '#np-comp-doc'],
     });
+  if (calculandoDescuento) erroresEnvio.push({ campo: 'calculando', mensaje: 'Calculando descuentos…', foco: [], paso: 'pago' });
   // Paso 1: «Continuar» solo se habilita con productos y datos del cliente válidos; debajo se dice qué falta
   const erroresPedido = erroresEnvio.filter((e) => e.paso !== 'pago');
   const motivoNoContinuar = erroresPedido[0]?.mensaje ?? '';
@@ -1650,11 +1665,6 @@ export function ModalNuevoPedidoMesa({
     setEnviando(true);
     setErrorEnvio(null);
 
-    const idempotencyKey =
-      typeof crypto !== 'undefined' && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `ped-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-
     try {
       const payloadLineas = lineas.flatMap((lin) => {
         const opcionesIds = (lin.opciones || []).map((o) => o.id);
@@ -1679,6 +1689,8 @@ export function ModalNuevoPedidoMesa({
         return { descripcion: c.descripcion, monto: c.monto, ...(idx >= 0 ? { paraLineaIndex: idx } : {}) };
       });
       const conCargos = cargosLibres.length > 0 ? { cargosLibres } : {};
+      // Una clave por intento: un reintento del mismo contenido (corte de red) la reutiliza y no duplica el pedido
+      const idempotencyKey = claveIdempotenciaPedido(claveEnvioRef, JSON.stringify([payloadLineas, cargosLibres, modalidad, mesasSeleccionadas, extra?.id ?? null, total, cuponAplicado?.codigo ?? null, pagaAhora ? planAhora : null]));
 
       // desde Pedidos y caja el canal es CAJA; el mozo desde el salón sigue siendo MOZO
       const canalEnvio: 'MOZO' | 'CAJA' = canalActual;
@@ -1800,6 +1812,7 @@ export function ModalNuevoPedidoMesa({
         );
       }
 
+      claveEnvioRef.current = null; // pedido creado: el siguiente es otro intento
       setConfirmarEnviar(false);
       const avisoCuponNuevo = res?.cuponNoDado ? `El pedido se creó, pero el cupón no se pudo dar: ${res.cuponNoDado.motivo}` : null;
       setAvisoCupon(avisoCuponNuevo);
@@ -2065,7 +2078,7 @@ export function ModalNuevoPedidoMesa({
   }, [paso, modalidad, pisosActivos, pisoActual, textoMesas, cliNombre]);
 
   // Botón final del paso 2: «Enviar a cocina · S/ total» (+ propina si hay)
-  const etiquetaEnviar = `${extra ? 'Registrar extra' : programando ? 'Programar pedido' : 'Enviar a cocina'} · S/ ${total.toFixed(2)}${
+  const etiquetaEnviar = `${extra ? 'Registrar extra' : programando ? 'Programar pedido' : 'Enviar a cocina'} · ${calculandoDescuento ? 'Calculando descuentos…' : `S/ ${total.toFixed(2)}`}${
     propinaCobrable > 0 ? ` + propina S/ ${propinaCobrable.toFixed(2)}` : ''
   }${personalPide ? ` · ${textoPagoPersonal(pagoPersonal, medioPersonal)}` : ''}`;
 
@@ -3349,7 +3362,7 @@ export function ModalNuevoPedidoMesa({
                 <button
                   type="button"
                   className="np2-enviar"
-                  disabled={erroresEnvio.length > 0 || avisoCupon !== null}
+                  disabled={erroresEnvio.length > 0 || avisoCupon !== null || enviando}
                   onClick={intentarEnviar}
                   aria-label={etiquetaEnviar}
                 >
@@ -3358,6 +3371,11 @@ export function ModalNuevoPedidoMesa({
                 {erroresEnvio.length > 0 && (
                   <div className="np2-motivo" role="status">
                     {motivoNoEnviar}
+                  </div>
+                )}
+                {falloDescuento && !calculandoDescuento && (
+                  <div className="np2-motivo" role="status" data-testid="np-fallo-descuento">
+                    No se pudieron calcular los descuentos: el total puede cambiar al enviar. Revisa la conexión.
                   </div>
                 )}
               </div>
@@ -4219,7 +4237,7 @@ export function ModalNuevoPedidoMesa({
                     }}
                   >
                     <span>Total</span>
-                    <span>S/ {total.toFixed(2)}</span>
+                    <span>{calculandoDescuento ? 'Calculando descuentos…' : `S/ ${total.toFixed(2)}`}</span>
                   </div>
                 </div>
 

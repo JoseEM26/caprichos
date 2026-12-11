@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { useConfirmarImpresion } from '../impresion/useConfirmarImpresion';
 import { Boton } from '../../comun/Boton';
 import { IconoMedioPago } from '../../comun/IconoMedioPago';
@@ -271,7 +271,12 @@ export function ModalCobrar({
     }
   };
 
+  // Guarda síncrona: el estado `enviando` llega tarde a un segundo clic rápido
+  const cobrando = useRef(false);
+
   const ejecutarCobro = async () => {
+    if (cobrando.current) return;
+    cobrando.current = true;
     setMostrarConfirmar(false);
     setEnviando(true);
     setErrorMensaje('');
@@ -308,12 +313,17 @@ export function ModalCobrar({
       });
       alCobrarExitoso();
     } catch (err: any) {
-      if (err instanceof ErrorApi) {
+      if (err instanceof ErrorApi && err.codigo === 'YA_COBRADO') {
+        // el primer envío sí cobró (doble clic o reintento): no es un error, se refresca
+        window.alert('Este pedido ya estaba cobrado: el cobro se registró una sola vez.');
+        alCobrarExitoso();
+      } else if (err instanceof ErrorApi) {
         setErrorMensaje(err.message || 'Error al procesar el cobro');
       } else {
         setErrorMensaje(err?.message || 'Error al conectar con la caja');
       }
     } finally {
+      cobrando.current = false;
       setEnviando(false);
     }
   };

@@ -120,9 +120,7 @@ export interface CrearCompraDto {
   comprobanteNumero: string;
   condicion: 'CONTADO' | 'CREDITO';
   diasCredito?: number;
-  fechaEmision?: string;
-  montoTotal?: number;
-  igv?: number;
+  fechaCompra?: string;
   nota?: string;
   lineas: Array<{
     insumoId: string | number;
@@ -170,7 +168,7 @@ export const comprasApi = {
     api.put<ProveedorItem>(`/admin/compras/proveedores/${id}`, dto),
 
   cambiarEstadoProveedor: (id: string, activo: boolean) =>
-    api.patch<{ ok: boolean }>(`/admin/compras/proveedores/${id}/estado`, { activo }),
+    api.post<{ ok: boolean }>(`/admin/compras/proveedores/${id}/${activo ? 'activar' : 'desactivar'}`),
 
   obtenerHistorialProveedor: (id: string) =>
     api.get<{ compras: CompraItem[]; totalCompras: number }>(`/admin/compras/proveedores/${id}/historial`),
@@ -200,7 +198,7 @@ export const comprasApi = {
     api.post<{ id: string; estado: string; enviadoEn: string | null }>('/admin/compras/pedidos-proveedor', dto),
 
   anularPedidoProveedor: (id: string, motivo: string) =>
-    api.patch<{ ok: boolean }>(`/admin/compras/pedidos-proveedor/${id}/anular`, { motivo }),
+    api.post<{ ok: boolean }>(`/admin/compras/pedidos-proveedor/${id}/anular`, { motivo }),
 
   listarCompras: async (filtros?: { proveedorId?: string; estado?: string; desde?: string; hasta?: string }): Promise<CompraItem[]> => {
     const params = new URLSearchParams();
@@ -270,8 +268,8 @@ export const comprasApi = {
     ),
 
   marcarPagada: (compraId: string) =>
-    api.patch<{ ok: boolean; estadoPago: string }>(`/admin/compras/${compraId}/pagar`),
+    api.post<{ ok: boolean; estadoPago: string }>(`/admin/compras/${compraId}/pagar`),
 
   anularCompra: (compraId: string, motivo: string) =>
-    api.patch<{ ok: boolean }>(`/admin/compras/${compraId}/anular`, { motivo }),
+    api.post<{ ok: boolean }>(`/admin/compras/${compraId}/anular`, { motivo }),
 };

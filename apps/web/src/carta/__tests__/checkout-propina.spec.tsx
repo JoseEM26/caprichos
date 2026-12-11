@@ -5,7 +5,7 @@ import { CarritoProvider, useCarrito } from '../CarritoContext';
 import { FormularioCheckout } from '../FormularioCheckout';
 import { EstadoLocalCarta, DatosLocalCarta } from '../tipos';
 import * as cuentaModulo from '../cuenta/CuentaContext';
-import { alEnvio, cambiarMedio } from './medioPago';
+import { alEnvio, cambiarMedio, sinCalcular } from './medioPago';
 
 vi.mock('../../comun/api', async () => {
   const real = await vi.importActual<typeof import('../../comun/api')>('../../comun/api');
@@ -119,6 +119,7 @@ describe('Checkout de la carta ▸ propina opcional', () => {
     cambiarMedio(medio);
     expect(screen.getByTestId('propina-carta')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/^Propina \(S\/\)/i), { target: { value: '3' } });
+    await sinCalcular();
     expect(screen.getByRole('button', { name: /Enviar pedido/i })).toHaveTextContent('Enviar pedido · S/ 17.50');
   });
 

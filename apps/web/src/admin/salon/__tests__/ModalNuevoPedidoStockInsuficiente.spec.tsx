@@ -64,7 +64,7 @@ describe('Nuevo pedido: STOCK_INSUFICIENTE al registrar', () => {
     );
     await llegarAResumenLlevar(alCerrar);
     llenarPagaCon();
-    continuarYEnviar();
+    await continuarYEnviar();
     fireEvent.click(screen.getByRole('button', { name: 'Sí, registrar' }));
 
     const alerta = await screen.findByRole('alert');

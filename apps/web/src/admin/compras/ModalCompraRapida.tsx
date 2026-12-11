@@ -104,6 +104,7 @@ export const ModalCompraRapida: React.FC<ModalCompraRapidaProps> = ({
   };
 
   const ejecutarGuardar = async () => {
+    if (guardando) return;
     const dto: CompraRapidaDto = {
       insumoId,
       cantidad: cantNum,
@@ -441,6 +442,7 @@ export const ModalCompraRapida: React.FC<ModalCompraRapidaProps> = ({
         mensaje={`Se registrará el ingreso de ${cantidad} ${unidadTexto} de ${insumoSel?.nombre || 'insumo'} por un costo total de s/ ${costoTotalNum.toFixed(2)} pagado con ${medioPago}.`}
         textoConfirmar="Sí, registrar"
         textoNo="No, revisar"
+        cargando={guardando}
         alConfirmar={ejecutarGuardar}
         alCancelar={() => setConfirmarAbierto(false)}
       />

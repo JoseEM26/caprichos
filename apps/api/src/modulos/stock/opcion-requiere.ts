@@ -161,7 +161,7 @@ export async function opcionesSinStock(db: any, opcionIds: bigint[], ahora = new
  * de sabor. Sin saldo suficiente: 409 STOCK_INSUFICIENTE (la transacción del pedido se deshace).
  * Productos que no controlan stock no descuentan. Los requisitos del mismo sabor se acumulan (Dona 1 + Dona 2).
  */
-export async function lineasDeRequisitosOpcion(db: any, requisitos: RequisitoOpcion[]): Promise<LineaVentaProducto[]> {
+export async function lineasDeRequisitosOpcion(db: any, requisitos: RequisitoOpcion[], opts: { reversa?: boolean } = {}): Promise<LineaVentaProducto[]> {
   if (requisitos.length === 0) return [];
   const productos = await db.producto.findMany({
     where: { id: { in: [...new Set(requisitos.map((r) => BigInt(r.productoId)))] }, controla_stock: true },
@@ -216,7 +216,7 @@ export async function lineasDeRequisitosOpcion(db: any, requisitos: RequisitoOpc
     // 1) Requisitos con sabor: su sabor debe tener saldo
     for (const [sid, d] of sabDemanda) {
       const saldo = disponible.get(sid) ?? 0;
-      if (saldo < d.cantidad) {
+      if (saldo < d.cantidad && !opts.reversa) {
         throw new ConflictException({
           codigo: 'STOCK_INSUFICIENTE',
           mensaje: `Solo quedan ${Math.max(0, saldo)} de ${await nombreDe(sid)}`,
@@ -242,6 +242,14 @@ export async function lineasDeRequisitosOpcion(db: any, requisitos: RequisitoOpc
         if (existente) existente.cantidad += tomo;
         else sabores.push({ saborId: BigInt(sid), nombre: await nombreDe(sid), cantidad: tomo });
       }
+    }
+    if (pendiente > 0 && opts.reversa && p.sabores.length > 0) {
+      // Reversa (devolver stock): no valida saldo; lo que no cupo en el saldo actual vuelve al primer sabor
+      const sid = p.sabores[0].id.toString();
+      const existente = sabores.find((x) => x.saborId.toString() === sid);
+      if (existente) existente.cantidad += pendiente;
+      else sabores.push({ saborId: BigInt(sid), nombre: await nombreDe(sid), cantidad: pendiente });
+      pendiente = 0;
     }
     if (pendiente > 0) {
       throw new ConflictException({

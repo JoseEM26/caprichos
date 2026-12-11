@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { sinCalcular } from '../carta/__tests__/medioPago';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { CarritoProvider, useCarrito } from '../carta/CarritoContext';
 import { CabeceraCarta } from '../carta/CabeceraCarta';
@@ -174,6 +175,7 @@ describe('seguimiento del pedido en la carta', () => {
     // Avanzar de paso 2 a 3
     fireEvent.click(screen.getByRole('button', { name: /Continuar/i }));
     fireEvent.click(screen.getByRole('button', { name: /^Yape$/i }));
+    await sinCalcular();
     fireEvent.click(screen.getByRole('button', { name: /Enviar pedido/i }));
 
     await waitFor(() => {

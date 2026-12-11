@@ -2,7 +2,8 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import { calcularSubtotalPedido } from '@caprichos/compartido';
 import { api } from '../comun/api';
 import { emitirEventoCarta } from './eventosCarta';
-import { CategoriaCarta, LineaCarrito, PedidoConfirmado, ProductoCarta, SaborLinea } from './tipos';
+import { CategoriaCarta, LineaCarrito, PedidoConfirmado, ProductoCarta, SaborLinea, UnidadPersonalizada } from './tipos';
+import { repreciarLineas } from './repreciarCarrito';
 import type { PedidoGuardado } from './seguimiento';
 import { INTERVALO_REFRESCO_STOCK_MS, InfoStock, InventarioCarta, acotarLlevar, infoStockDe, recortarLineasProducto, recortarSaboresAlTotal } from './stock';
 
@@ -86,6 +87,13 @@ function cargarLineasIniciales(): LineaCarrito[] {
   }
 }
 
+/** `unidades` (opciones/persona por unidad) debe tener tantos elementos como `cantidad`: recorta, o repite las opciones de la última (sin su nombre de persona). */
+export function ajustarUnidades(unidades: UnidadPersonalizada[], cantidad: number): UnidadPersonalizada[] {
+  if (unidades.length === 0 || unidades.length === cantidad) return unidades;
+  const ultima = unidades[unidades.length - 1];
+  return Array.from({ length: cantidad }, (_, i) => unidades[i] ?? { ...ultima, persona: undefined });
+}
+
 /** El regalo de una promo independiente sale del carrito con su paquete: sin la línea del paquete no hay regalo. */
 function sinRegalosHuerfanos(lineas: LineaCarrito[]): LineaCarrito[] {
   const ofertas = new Set(lineas.filter((l) => l.ofertaId).map((l) => String(l.ofertaId)));
@@ -105,6 +113,8 @@ export function CarritoProvider({ children }: { children: React.ReactNode }) {
   const [inventario, setInventario] = useState<InventarioCarta>({});
   const [lineaAjustandoId, setLineaAjustandoId] = useState<string | null>(null);
   const ultimoRefrescoStock = useRef(0);
+  const lineasRef = useRef<LineaCarrito[]>(lineas);
+  lineasRef.current = lineas;
 
   // Guardar en sessionStorage ante cada cambio
   useEffect(() => {
@@ -151,6 +161,7 @@ export function CarritoProvider({ children }: { children: React.ReactNode }) {
           return {
             ...lin,
             cantidad: nuevaCant,
+            ...(lin.unidades ? { unidades: ajustarUnidades(lin.unidades, nuevaCant) } : {}),
             llevar: acotarLlevar(lin.llevar, nuevaCant),
             subtotal: nuevoSubtotal,
             sabores,
@@ -183,6 +194,18 @@ export function CarritoProvider({ children }: { children: React.ReactNode }) {
     const nuevo: InventarioCarta = {};
     for (const p of productos) nuevo[String(p.id)] = infoStockDe(p);
     setInventario(nuevo);
+    // Carta vigente: el carrito guardado puede traer precios viejos o productos que ya no están (carta vacía = aún no cargó)
+    if (productos.length > 0) {
+      const r = repreciarLineas(lineasRef.current, productos);
+      if (r.repreciadas.length > 0 || r.quitadas.length > 0) {
+        lineasRef.current = sinRegalosHuerfanos(r.lineas);
+        setLineas(lineasRef.current);
+        setNotificacion({
+          nombre: 'Actualizamos tu carrito',
+          detalle: [r.repreciadas.length ? `Precio al día: ${r.repreciadas.join(', ')}` : '', r.quitadas.length ? `Ya no disponible: ${r.quitadas.join(', ')}` : ''].filter(Boolean).join(' · '),
+        });
+      }
+    }
   };
 
   const refrescarStock = async () => {
@@ -224,6 +247,7 @@ export function CarritoProvider({ children }: { children: React.ReactNode }) {
           ? {
               ...lin,
               cantidad: cambios.cantidad,
+              ...(lin.unidades ? { unidades: ajustarUnidades(lin.unidades, cambios.cantidad) } : {}),
               llevar: acotarLlevar(lin.llevar, cambios.cantidad),
               sabores: cambios.sabores,
               subtotal: Number((lin.precioUnitario * cambios.cantidad).toFixed(2)),

@@ -87,7 +87,7 @@ async function llegarAResumen(modalidad: 'Para llevar' | 'Delivery', alExitoPedi
 async function confirmarRegistro() {
   elegirBoleta();
   llenarPagaCon();
-  continuarYEnviar();
+  await continuarYEnviar();
   fireEvent.click(screen.getByRole('button', { name: 'Sí, registrar' }));
 }
 
@@ -142,13 +142,13 @@ describe('ModalNuevoPedidoMesa: medio de pago del mozo en llevar y delivery', ()
     await llegarAResumen('Para llevar');
     await screen.findByRole('group', { name: '¿Cómo paga?' });
 
-    continuarYEnviar();
+    await continuarYEnviar();
     expect(await screen.findByText(/Indica con cuánto paga/)).toBeInTheDocument();
     expect(pedidosApi.crearPedidoAdmin).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: /Pago exacto/ }));
     expect((document.querySelector('#plan-paga-con') as HTMLInputElement).value).toBe('8.50');
-    continuarYEnviar();
+    await continuarYEnviar();
     fireEvent.click(await screen.findByRole('button', { name: 'Sí, registrar' }));
     await waitFor(() => expect(pedidosApi.crearPedidoAdmin).toHaveBeenCalledTimes(1));
     expect(vi.mocked(pedidosApi.crearPedidoAdmin).mock.calls[0][0].pago).toMatchObject({ metodo: 'EFECTIVO', pagaCon: 8.5 });

@@ -70,6 +70,7 @@ function textoResumenEnvio(zona: string, tarifa: number, subtotal: number, regla
 
 import { AvisoComerEnLocal } from './AvisoComerEnLocal';
 import { aplicaModalidad, NOMBRE_MODALIDAD } from './modalidadOferta';
+import { claveIdempotenciaPedido } from '../comun/claveIdempotencia';
 import { AtajoParaLlevar, ResumenParaLlevar, SelectorParaLlevar, puedeRepartirLinea, repartirParaLlevar, unidadesParaLlevar } from '../admin/pedidos/paraLlevar';
 import { cabeceraSesionCarta, useEventoCarta } from './eventosCarta';
 import { celularAlEscribir } from '../comun/celular';
@@ -339,15 +340,24 @@ export function FormularioCheckout({
     };
   }, [telefono, tieneCuenta]);
   const [mensajeCupon, setMensajeCupon] = useState<string | null>(null);
+  // Si el carrito cambia, el descuento del cupón ya no vale: se quita y se avisa para aplicarlo otra vez
+  const firmaCarritoCupon = lineas.map((l) => `${l.productoId}:${l.cantidad}:${l.subtotal}`).join('|');
+  const firmaCuponRef = useRef(firmaCarritoCupon);
+  useEffect(() => {
+    if (firmaCuponRef.current === firmaCarritoCupon) return;
+    firmaCuponRef.current = firmaCarritoCupon;
+    if (cuponAplicado) {
+      setCuponAplicado(null);
+      setMensajeCupon('Tu pedido cambió: vuelve a aplicar el cupón.');
+    }
+  }, [firmaCarritoCupon, cuponAplicado]);
+
   // Promoción de primera compra (solo con sesión iniciada): se muestra a quien no ha entrado a su cuenta
   const [primeraCompra, setPrimeraCompra] = useState<{ nombre: string; descuento: string } | null>(null);
 
   // Idempotency-Key único por intento
-  const claveIdempotenciaRef = useRef<string>(
-    typeof crypto !== 'undefined' && crypto.randomUUID
-      ? crypto.randomUUID()
-      : `idem-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-  );
+  // Una clave por intento: se reutiliza si se reintenta el mismo pedido y se renueva al cambiar el contenido o tras un éxito
+  const claveIdempotenciaRef = useRef<{ firma: string; clave: string } | null>(null);
 
   // Prevención de doble toque estricta
   const peticionEnCursoRef = useRef(false);
@@ -367,10 +377,18 @@ export function FormularioCheckout({
   // Promos por medio de pago («10 % pagando con Yape»): el total se recalcula al elegir el medio (o los dos del pago dividido)
   // Mientras elige en las tarjetas «¿Cómo pagas?» todavía no hay medio: se avisa lo que ahorraría con cada uno
   const mediosPromo: string[] = dividirPago ? filasDiv.map((f) => f.medio).filter(Boolean) : vistaPago === 'medios' ? [] : [metodoPago];
+  // La vista previa de descuentos está en vuelo (o falló): no se deja enviar con un total que ya no vale
+  const [calculandoPromos, setCalculandoPromos] = useState(false);
+  const [falloPromos, setFalloPromos] = useState(false);
   const clavePromos = JSON.stringify([lineas.map((l) => [l.productoId, l.cantidad, l.subtotal]), cuponAplicado?.codigo, tieneSesion, modalidad, mediosPromo]);
   useEffect(() => {
-    if (!checkoutAbierto || lineas.length === 0) return;
+    if (!checkoutAbierto || lineas.length === 0) {
+      setCalculandoPromos(false);
+      return;
+    }
     let vigente = true;
+    setCalculandoPromos(true);
+    setFalloPromos(false);
     api
       .post<{ descuentoTotal: number; montoCanjeable?: number; puntosEstimados?: number; puntosPorcentaje?: number; detalles: { tipo?: string; nombre: string; monto: number }[]; ahorrosPorMedio?: { medio: string; ahorro: number }[] }>('/carta/descuentos/vista-previa', {
         lineas: lineas.map((l) => ({ productoId: l.productoId, cantidad: l.cantidad, subtotal: l.subtotal, precioUnitario: l.precioUnitario })),
@@ -379,8 +397,8 @@ export function FormularioCheckout({
         modalidad,
         medios: mediosPromo,
       })
-      .then((r) => vigente && setPromos({ total: Number(r?.descuentoTotal) || 0, canjeable: typeof r?.montoCanjeable === 'number' ? r.montoCanjeable : null, puntosEstimados: typeof r?.puntosEstimados === 'number' ? r.puntosEstimados : null, porcentaje: typeof r?.puntosPorcentaje === 'number' ? r.puntosPorcentaje : null, detalles: Array.isArray(r?.detalles) ? r.detalles : [], ahorros: Array.isArray(r?.ahorrosPorMedio) ? r.ahorrosPorMedio : [] }))
-      .catch(() => vigente && setPromos({ total: 0, canjeable: null, puntosEstimados: null, porcentaje: null, detalles: [], ahorros: [] }));
+      .then((r) => vigente && (setCalculandoPromos(false), setPromos({ total: Number(r?.descuentoTotal) || 0, canjeable: typeof r?.montoCanjeable === 'number' ? r.montoCanjeable : null, puntosEstimados: typeof r?.puntosEstimados === 'number' ? r.puntosEstimados : null, porcentaje: typeof r?.puntosPorcentaje === 'number' ? r.puntosPorcentaje : null, detalles: Array.isArray(r?.detalles) ? r.detalles : [], ahorros: Array.isArray(r?.ahorrosPorMedio) ? r.ahorrosPorMedio : [] })))
+      .catch(() => vigente && (setCalculandoPromos(false), setFalloPromos(true), setPromos({ total: 0, canjeable: null, puntosEstimados: null, porcentaje: null, detalles: [], ahorros: [] })));
     return () => {
       vigente = false;
     };
@@ -769,7 +787,7 @@ export function FormularioCheckout({
       return 'Elige si ingresas con tu cuenta o continúas como invitado';
     }
     // Nombre (2+ letras) y celular real son obligatorios siempre, con o sin cuenta
-    if (nombre.trim().length < 2) {
+    if ((nombre.match(/\p{L}/gu) ?? []).length < 2) {
       return 'Escribe tu nombre (mínimo 2 letras)';
     }
     const telLimpio = telefono.trim();
@@ -1080,11 +1098,12 @@ export function FormularioCheckout({
     try {
       const respuesta = await api.post<any>('/pedidos', payload, {
         headers: {
-          'Idempotency-Key': claveIdempotenciaRef.current,
+          'Idempotency-Key': claveIdempotenciaPedido(claveIdempotenciaRef, JSON.stringify(payload)),
           ...cabeceraSesionCarta(),
         },
       });
 
+      claveIdempotenciaRef.current = null; // el próximo pedido es otro intento
       limpiarCarrito();
       setSeguimientoAbierto(null); // si había un pedido viejo abierto, la pantalla muestra el nuevo
       cerrarCheckout();
@@ -2895,9 +2914,14 @@ export function FormularioCheckout({
               >
                 <span>Total a pagar:</span>
                 <span style={{ fontSize: '16px', fontWeight: 800, color: 'var(--cp-rust)' }}>
-                  S/ {aCobrar.toFixed(2)}
+                  {calculandoPromos ? 'Calculando descuentos…' : `S/ ${aCobrar.toFixed(2)}`}
                 </span>
               </div>
+              {falloPromos && !calculandoPromos && (
+                <div role="status" data-testid="fallo-descuentos" style={{ fontSize: '12px', color: 'var(--cp-rust)' }}>
+                  No pudimos calcular tus descuentos: el total final puede ser menor. Revisa tu conexión.
+                </div>
+              )}
 
               {/* Aviso de pedido mínimo (solo delivery): no deja enviar hasta cubrirlo */}
               {faltanteMinimo > 0 && (
@@ -3082,23 +3106,26 @@ export function FormularioCheckout({
                 ) : (
                   <button
                     type="button"
-                    disabled={enviando || enviarBloqueadoPorStock || sinModalidadOferta || localCerrado || tarjetasPago}
+                    data-testid="enviar-pedido"
+                    disabled={enviando || calculandoPromos || enviarBloqueadoPorStock || sinModalidadOferta || localCerrado || tarjetasPago}
                     onClick={() => void enviarPedido()}
                     style={{
                       flex: 1,
                       minHeight: '48px',
                       borderRadius: '12px',
                       border: 0,
-                      backgroundColor: enviando || enviarBloqueadoPorStock || sinModalidadOferta || localCerrado || tarjetasPago ? 'var(--cp-line)' : 'var(--cp-orange)',
-                      color: enviando || enviarBloqueadoPorStock || sinModalidadOferta || localCerrado || tarjetasPago ? 'var(--cp-soft)' : '#FFFFFF',
+                      backgroundColor: enviando || calculandoPromos || enviarBloqueadoPorStock || sinModalidadOferta || localCerrado || tarjetasPago ? 'var(--cp-line)' : 'var(--cp-orange)',
+                      color: enviando || calculandoPromos || enviarBloqueadoPorStock || sinModalidadOferta || localCerrado || tarjetasPago ? 'var(--cp-soft)' : '#FFFFFF',
                       fontFamily: 'var(--fuente-titulos)',
                       fontWeight: 800,
                       fontSize: '15px',
-                      cursor: enviando || enviarBloqueadoPorStock || sinModalidadOferta || localCerrado || tarjetasPago ? 'not-allowed' : 'pointer',
+                      cursor: enviando || calculandoPromos || enviarBloqueadoPorStock || sinModalidadOferta || localCerrado || tarjetasPago ? 'not-allowed' : 'pointer',
                     }}
                   >
                     {enviando
                       ? 'Enviando pedido...'
+                      : calculandoPromos
+                      ? 'Enviar pedido · calculando descuentos…'
                       : localCerrado
                         ? 'Local cerrado por ahora'
                         : tarjetasPago

@@ -5,7 +5,7 @@ import { CarritoProvider, useCarrito } from '../CarritoContext';
 import { FormularioCheckout } from '../FormularioCheckout';
 import { EstadoLocalCarta, DatosLocalCarta } from '../tipos';
 import * as cuentaModulo from '../cuenta/CuentaContext';
-import { alEnvio, cambiarMedio } from './medioPago';
+import { alEnvio, cambiarMedio, sinCalcular } from './medioPago';
 
 vi.mock('../../comun/api', async () => {
   const real = await vi.importActual<typeof import('../../comun/api')>('../../comun/api');
@@ -86,7 +86,10 @@ async function irAPago() {
 }
 
 const elegirMedio = (n: number, medio: string) => fireEvent.change(screen.getByLabelText(`Medio ${n}`), { target: { value: medio } });
-const enviar = () => fireEvent.click(screen.getByRole('button', { name: /Enviar pedido/i }));
+const enviar = async () => {
+  await sinCalcular();
+  fireEvent.click(screen.getByRole('button', { name: /Enviar pedido/i }));
+};
 
 describe('Checkout de la carta ▸ pago dividido', () => {
   beforeEach(() => {
@@ -119,7 +122,7 @@ describe('Checkout de la carta ▸ pago dividido', () => {
     cambiarMedio('Pagar con 2 o 3 medios');
     elegirMedio(2, 'EFECTIVO');
     // sin monto en el primero: avisa y no envía
-    enviar();
+    await enviar();
     expect((await screen.findAllByText(/Escribe cuánto pagas con YAPE/)).length).toBeGreaterThan(0);
     expect(api.post).not.toHaveBeenCalledWith('/pedidos', expect.anything(), expect.anything());
 
@@ -127,7 +130,7 @@ describe('Checkout de la carta ▸ pago dividido', () => {
     expect(screen.getByLabelText('Monto de Efectivo')).toHaveTextContent('S/ 2.00');
     expect(screen.getByTestId('resumen-dividido')).toHaveTextContent('El pago cubre el total');
     fireEvent.change(screen.getByLabelText(/Paga con/i), { target: { value: '5' } });
-    enviar();
+    await enviar();
 
     await waitFor(() =>
       expect(api.post).toHaveBeenCalledWith(
@@ -154,7 +157,7 @@ describe('Checkout de la carta ▸ pago dividido', () => {
     // no se repite un medio ya usado
     expect((screen.getByLabelText('Medio 2').querySelector('option[value="YAPE"]') as HTMLOptionElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText(/Paga con/i), { target: { value: '10' } });
-    enviar();
+    await enviar();
     await waitFor(() =>
       expect(api.post).toHaveBeenCalledWith(
         '/pedidos',
@@ -175,7 +178,7 @@ describe('Checkout de la carta ▸ pago dividido', () => {
     expect(screen.queryByRole('button', { name: /Quitar/ })).toBeNull();
     fireEvent.change(screen.getByLabelText('Monto de Yape'), { target: { value: '45' } });
     expect(screen.getByTestId('resumen-dividido')).toHaveTextContent('Sobra S/ 5.00');
-    enviar();
+    await enviar();
     expect((await screen.findAllByText(/Sobra S\/ 5\.00/)).length).toBeGreaterThan(0);
     expect(api.post).not.toHaveBeenCalledWith('/pedidos', expect.anything(), expect.anything());
   });
@@ -193,7 +196,7 @@ describe('Checkout de la carta ▸ pago dividido', () => {
       // venta 40 + propina 5 = 45: a Yape 38, el resto (7) en efectivo
       expect(screen.getByLabelText('Monto de Efectivo')).toHaveTextContent('S/ 7.00');
       fireEvent.change(screen.getByLabelText(/Paga con/i), { target: { value: '10' } });
-      enviar();
+      await enviar();
       await waitFor(() =>
         expect(api.post).toHaveBeenCalledWith(
           '/pedidos',
@@ -214,6 +217,7 @@ describe('Checkout de la carta ▸ pago dividido', () => {
     abrirPedido();
     await irAPago();
     cambiarMedio('EFECTIVO');
+    await sinCalcular();
     fireEvent.click(screen.getByRole('button', { name: /Enviar pedido/i }));
     expect((await screen.findAllByText(/Escribe con cuánto pagas en efectivo/)).length).toBeGreaterThan(0);
     expect(api.post).not.toHaveBeenCalledWith('/pedidos', expect.anything(), expect.anything());

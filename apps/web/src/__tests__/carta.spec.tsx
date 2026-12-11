@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
+import { sinCalcular } from '../carta/__tests__/medioPago';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { CarritoProvider, useCarrito } from '../carta/CarritoContext';
 import { VentanaProducto } from '../carta/VentanaProducto';
@@ -304,6 +305,7 @@ describe('Pruebas de la Carta Pública (front-carta)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Continuar/i }));
 
     fireEvent.click(screen.getByRole('button', { name: /^Yape$/i }));
+    await sinCalcular();
     const btnEnviar = screen.getByRole('button', { name: /Enviar pedido/i });
 
     // Dos toques rápidos consecutivos
@@ -384,6 +386,7 @@ describe('Pruebas de la Carta Pública (front-carta)', () => {
       target: { value: '2012345678' }, // 10 dígitos
     });
 
+    await sinCalcular();
     const btnEnviar = screen.getByRole('button', { name: /Enviar pedido/i });
     fireEvent.click(btnEnviar);
 

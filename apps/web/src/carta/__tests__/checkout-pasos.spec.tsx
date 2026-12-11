@@ -5,7 +5,7 @@ import { CarritoProvider, useCarrito } from '../CarritoContext';
 import { FormularioCheckout } from '../FormularioCheckout';
 import { EstadoLocalCarta, DatosLocalCarta } from '../tipos';
 import * as cuentaModulo from '../cuenta/CuentaContext';
-import { cambiarMedio } from './medioPago';
+import { cambiarMedio, sinCalcular } from './medioPago';
 
 
 vi.mock('../../comun/api', async () => {
@@ -148,6 +148,7 @@ describe('Checkout ▸ pago en dos momentos', () => {
     await aPaso(/Recoger en el local/i, 3);
     fireEvent.click(tarjeta(nombre));
     if (metodo === 'EFECTIVO') fireEvent.click(screen.getByRole('button', { name: /Pago exacto/ }));
+    await sinCalcular();
     fireEvent.click(screen.getByRole('button', { name: /Enviar pedido/i }));
     await waitFor(() =>
       expect(api.post).toHaveBeenCalledWith(

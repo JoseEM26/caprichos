@@ -908,7 +908,8 @@ export class ComprasService {
       (acc, l) => acc + Number(l.cantidadCompra) * Number(l.costoUnit),
       0,
     );
-    const total = dto.total !== undefined ? dto.total : totalCalculado;
+    // El total sale de las líneas: no se confía en el que mande el cliente.
+    const total = totalCalculado;
 
     const resultado = await this.prisma.$transaction(async (tx) => {
       const compra = await tx.compra.create({
@@ -959,10 +960,13 @@ export class ComprasService {
             ? Number(lineaDto.costoUnit)
             : Number(lineaDto.costoUnit) / factorCompra;
 
-        await tx.insumo.update({
-          where: { id: insumoId },
-          data: { costo_unit: new Prisma.Decimal(costoAlmacen) },
-        });
+        // Costo 0 (o sin dato) no pisa el costo anterior del insumo.
+        if (costoAlmacen > 0) {
+          await tx.insumo.update({
+            where: { id: insumoId },
+            data: { costo_unit: new Prisma.Decimal(costoAlmacen) },
+          });
+        }
 
         const stockActual = await tx.stock.findFirst({
           where: { insumo_id: insumoId, lugar_id: almacenLugar.id },
@@ -1075,6 +1079,34 @@ export class ComprasService {
       });
     }
 
+    if (pedido.estado === 'ANULADO' || pedido.estado === 'RECIBIDO') {
+      throw new ConflictException({
+        codigo: pedido.estado === 'ANULADO' ? 'PEDIDO_ANULADO' : 'PEDIDO_YA_RECIBIDO',
+        mensaje:
+          pedido.estado === 'ANULADO'
+            ? 'El pedido está anulado: no se puede recibir'
+            : 'El pedido ya fue recibido por completo',
+      });
+    }
+
+    for (const l of dto.lineas) {
+      const insumoId = this.parsearId(l.insumoId, 'insumo');
+      const linea = pedido.lineas.find((x) => x.insumo_id === insumoId);
+      if (!linea) {
+        throw new BadRequestException({
+          codigo: 'LINEA_AJENA_AL_PEDIDO',
+          mensaje: `El insumo ${insumoId} no pertenece a este pedido`,
+        });
+      }
+      const pendiente = Number(linea.cantidad_compra) - Number(linea.recibido);
+      if (Number(l.recibido) > pendiente + 1e-9) {
+        throw new BadRequestException({
+          codigo: 'RECIBIDO_EXCEDE_PENDIENTE',
+          mensaje: `No se puede recibir más de lo pendiente (${pendiente}) del insumo ${insumoId}`,
+        });
+      }
+    }
+
     const lineasCompra = dto.lineas.map((l) => ({
       insumoId: l.insumoId,
       cantidadCompra: l.recibido,
@@ -1107,6 +1139,13 @@ export class ComprasService {
       throw new NotFoundException({
         codigo: 'COMPRA_NO_ENCONTRADA',
         mensaje: 'La compra no existe',
+      });
+    }
+
+    if (compra.anulada_en) {
+      throw new ConflictException({
+        codigo: 'COMPRA_ANULADA',
+        mensaje: 'La compra está anulada: no se puede marcar como pagada',
       });
     }
 
@@ -1185,10 +1224,18 @@ export class ComprasService {
         where: { compra_id: compraId, tipo: 'ENTRADA', insumo_id: { not: null } },
       });
       for (const ent of entradas) {
-        await tx.stock.updateMany({
-          where: { insumo_id: ent.insumo_id!, lugar_id: ent.lugar_id },
+        // Solo descuenta si el stock alcanza (condición atómica); si no, se revierte todo.
+        const desc = await tx.stock.updateMany({
+          where: { insumo_id: ent.insumo_id!, lugar_id: ent.lugar_id, cantidad: { gte: ent.cantidad } },
           data: { cantidad: { decrement: ent.cantidad } },
         });
+        if (desc.count === 0) {
+          throw new ConflictException({
+            codigo: 'STOCK_INSUFICIENTE_PARA_ANULAR',
+            mensaje:
+              'No se puede anular: ya se consumió parte de lo que entró con esta compra y el stock quedaría negativo',
+          });
+        }
 
         await tx.movimientoStock.create({
           data: {
@@ -1296,6 +1343,26 @@ export class ComprasService {
     const factorCompra = Number(insumo.factor_compra) || 1;
     const costoUnitAlmacen = costoUnit;
 
+    // Antirrebote: misma compra rápida (usuario, insumo, cantidad, costo) en los últimos 30 s = doble clic.
+    const repetida = await this.prisma.compra.findFirst({
+      where: {
+        comprobante_tipo: 'COMPRA_RAPIDA',
+        anulada_en: null,
+        registrado_por: usuario ? usuario.partyId : null,
+        fecha_compra: { gte: new Date(Date.now() - 30_000) },
+        total: costoTotalDecimal,
+        lineas: { some: { insumo_id: insumoId, cantidad_compra: cantidadDecimal } },
+      },
+      select: { id: true },
+    });
+    if (repetida) {
+      throw new ConflictException({
+        codigo: 'COMPRA_RAPIDA_DUPLICADA',
+        mensaje:
+          'Ya registraste una compra rápida idéntica hace unos segundos. Revisa el historial antes de repetirla.',
+      });
+    }
+
     const resultado = await this.prisma.$transaction(async (tx) => {
       const provGenerico = await this.obtenerOCrearProveedorGenerico(tx);
       const timestamp = Date.now();
@@ -1328,10 +1395,12 @@ export class ComprasService {
       });
 
       // Actualizar costo unitario del insumo
-      await tx.insumo.update({
-        where: { id: insumoId },
-        data: { costo_unit: new Prisma.Decimal(costoUnitAlmacen) },
-      });
+      if (costoUnitAlmacen > 0) {
+        await tx.insumo.update({
+          where: { id: insumoId },
+          data: { costo_unit: new Prisma.Decimal(costoUnitAlmacen) },
+        });
+      }
 
       // Incrementar stock en almacén central
       const stockActual = await tx.stock.findFirst({

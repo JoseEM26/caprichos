@@ -21,13 +21,17 @@ export async function promoEnvioGratisVigente(
   canalPedido: string,
   ahora: Date = new Date(),
   modalidad: string = 'DELIVERY', // el envío solo existe en delivery
+  subtotal?: number, // con subtotal solo cuenta una promo cuya compra mínima se cumple
 ): Promise<PromoEnvioGratis | null> {
   const canal = canalOfertaParaEnvio(canalPedido);
   const candidatas = await prisma.oferta.findMany({
     where: { tipo: 'ENVIO_GRATIS', activo: true },
     orderBy: [{ orden: 'asc' }, { id: 'asc' }],
   });
-  const oferta = candidatas.find((o) => estaVigente(o, canal, ahora, modalidad));
+  // Recorre las vigentes en orden: la primera que no cumple su compra mínima no tapa a las siguientes
+  const oferta = candidatas.find(
+    (o) => estaVigente(o, canal, ahora, modalidad) && (subtotal === undefined || subtotal >= Number(o.compra_minima ?? 0)),
+  );
   if (!oferta) return null;
   return {
     id: oferta.id.toString(),
@@ -55,7 +59,7 @@ export async function calcularEnvioDelivery(
   if (params.envioGratisCupon) return { envio: 0, promo: null };
   // Combo o regalo del pedido que incluye envío gratis (solo delivery; lo decide regalo-compra): gana sobre la tarifa
   if (params.envioGratisOferta) return { envio: 0, promo: null };
-  const promo = await promoEnvioGratisVigente(prisma, params.canal, params.ahora, params.modalidad);
+  const promo = await promoEnvioGratisVigente(prisma, params.canal, params.ahora, params.modalidad, params.subtotal);
   if (aplicaPromoEnvio(promo, params.subtotal)) return { envio: 0, promo };
   const regla: ReglaEnvioGratis = await leerReglaEnvioGratis(prisma);
   return { envio: calcularEnvioFinal(params.subtotal, params.tarifaZona, regla), promo: null };

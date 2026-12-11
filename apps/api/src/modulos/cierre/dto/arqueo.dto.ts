@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsNotEmpty,
+  IsInt,
   IsNumber,
   IsObject,
   IsOptional,
@@ -10,57 +11,57 @@ import {
 
 export class ConteoDenominacionesDto {
   @IsOptional()
-  @IsNumber()
+  @IsInt()
   @Min(0)
   '200'?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
   @Min(0)
   '100'?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
   @Min(0)
   '50'?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
   @Min(0)
   '20'?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
   @Min(0)
   '10'?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
   @Min(0)
   '5'?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
   @Min(0)
   '2'?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
   @Min(0)
   '1'?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
   @Min(0)
   '0.5'?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
   @Min(0)
   '0.2'?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
   @Min(0)
   '0.1'?: number;
 

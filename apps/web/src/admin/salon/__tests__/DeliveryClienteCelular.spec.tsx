@@ -118,7 +118,7 @@ async function registrarCafe() {
   if (pagaCon) fireEvent.change(pagaCon, { target: { value: '50' } });
   elegirBoleta();
   llenarPagaCon();
-  continuarYEnviar();
+  await continuarYEnviar();
   fireEvent.click(await screen.findByRole('button', { name: 'Sí, registrar' }));
   await waitFor(() => expect(pedidosApi.crearPedidoAdmin).toHaveBeenCalledTimes(1));
   return vi.mocked(pedidosApi.crearPedidoAdmin).mock.calls[0][0] as any;
@@ -317,7 +317,7 @@ describe('ModalNuevoPedidoMesa: cliente con cuenta por celular en delivery y par
 
     llenarPagaCon();
 
-    continuarYEnviar();
+    await continuarYEnviar();
     fireEvent.click(await screen.findByRole('button', { name: 'Sí, registrar' }));
     await waitFor(() => expect(pedidosApi.crearPedidoAdmin).toHaveBeenCalledTimes(1));
     const pedido = vi.mocked(pedidosApi.crearPedidoAdmin).mock.calls[0][0] as any;

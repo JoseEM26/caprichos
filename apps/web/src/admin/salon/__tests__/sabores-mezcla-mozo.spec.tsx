@@ -112,7 +112,7 @@ describe('Nuevo pedido de mozo con sabores', () => {
   it('la línea viaja con sabores y su cantidad por sabor', async () => {
     await llegarAResumenLlevar();
     llenarPagaCon();
-    continuarYEnviar();
+    await continuarYEnviar();
     fireEvent.click(screen.getByRole('button', { name: 'Sí, registrar' }));
 
     await vi.waitFor(() => expect(pedidosApi.crearPedidoAdmin).toHaveBeenCalled());
@@ -136,7 +136,7 @@ describe('Nuevo pedido de mozo con sabores', () => {
     );
     await llegarAResumenLlevar(alCerrar);
     llenarPagaCon();
-    continuarYEnviar();
+    await continuarYEnviar();
     fireEvent.click(screen.getByRole('button', { name: 'Sí, registrar' }));
 
     const alerta = await screen.findByRole('alert');

@@ -290,7 +290,7 @@ describe('¿Quién pide? con cliente de cuenta en el pedido enviado', () => {
 
     elegirBoleta();
 
-    continuarYEnviar();
+    await continuarYEnviar();
     expect(screen.getByText(/Pide Ana Pérez: el pedido suma sus puntos al cobrar/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Sí, enviar comanda' }));
 
@@ -309,7 +309,7 @@ describe('¿Quién pide? con cliente de cuenta en el pedido enviado', () => {
     fireEvent.change(screen.getByLabelText('Nombre del cliente *'), { target: { value: 'Lucía Pérez' } });
     fireEvent.change(screen.getByLabelText('Celular del cliente (opcional)'), { target: { value: '987654321' } });
     elegirBoleta();
-    continuarYEnviar();
+    await continuarYEnviar();
     fireEvent.click(screen.getByRole('button', { name: 'Sí, enviar comanda' }));
 
     await waitFor(() => expect(salonApi.abrirPedidoMesa).toHaveBeenCalledTimes(1));

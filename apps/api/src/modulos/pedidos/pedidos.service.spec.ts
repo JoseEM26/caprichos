@@ -1874,6 +1874,61 @@ describe('PedidosService', () => {
       });
     });
 
+    describe('regalo con extras, límite de usos y cupón por medio de pago', () => {
+      const dtoRecoger: any = { ...pedidoBaseDto, modalidad: 'RECOGER', entrega: undefined };
+      const regaloCon = (subtotal: number, limite: number | null = null) => ({
+        oferta: { id: 88n, nombre: 'Regalo', limite_usos: limite },
+        linea: { productoId: 9n, nombre: 'Café', cantidad: 1, precioUnitario: subtotal, subtotal, esRegalo: true, noSumaBeneficios: true, opciones: [], sabores: [], nota: null, requisitosOpcion: [], partesCombo: [], nombresPersona: [], areaId: 1n, tamano: null, regaloOfertaId: 88n },
+      });
+      const datosCreate = () => prismaMock.pedido.create.mock.calls[0][0].data;
+      beforeEach(() => {
+        prismaMock.pedido.create.mockImplementation(({ data }: any) =>
+          Promise.resolve({ id: 400n, codigo: 'CP-R001', estado: 'COLA', subtotal: Number(data.subtotal), envio: 0, total: Number(data.total) }),
+        );
+      });
+
+      it('regalo con extra de S/ 4: subtotal y total incluyen el extra (la base de descuentos no)', async () => {
+        jest.spyOn(service as any, 'regalosDelPedido').mockResolvedValue([regaloCon(4)]);
+        const res = await service.crear(dtoRecoger, 'idemp-regalo-extra', { canal: 'CARTA' });
+        expect(Number(datosCreate().subtotal)).toBe(32);
+        expect(res.total).toBe(32);
+        expect(ofertasServiceMock.calcularDescuentosParaPedido.mock.calls[0][0].subtotal).toBe(28);
+      });
+
+      it('regalo sin extras: el total es el mismo de antes (28)', async () => {
+        jest.spyOn(service as any, 'regalosDelPedido').mockResolvedValue([regaloCon(0)]);
+        const res = await service.crear(dtoRecoger, 'idemp-regalo-sin-extra', { canal: 'CARTA' });
+        expect(Number(datosCreate().subtotal)).toBe(28);
+        expect(res.total).toBe(28);
+      });
+
+      it('promo con límite de usos ya agotado por otro pedido a la vez: 409 y no se pasa del tope', async () => {
+        jest.spyOn(service as any, 'regalosDelPedido').mockResolvedValue([regaloCon(0, 1)]);
+        prismaMock.oferta.findUnique.mockResolvedValue({ limite_usos: 1 });
+        prismaMock.oferta.updateMany = jest.fn().mockResolvedValue({ count: 0 });
+        await expect(service.crear(dtoRecoger, 'idemp-limite', { canal: 'CARTA' })).rejects.toMatchObject({ response: { codigo: 'PROMO_LIMITE_USOS', mensaje: 'La promoción ya alcanzó su límite de usos' } });
+        expect(prismaMock.oferta.updateMany).toHaveBeenCalledWith({ where: { id: 88n, usos_actuales: { lt: 1 } }, data: { usos_actuales: { increment: 1 } } });
+      });
+
+      it('promo con límite y cupo libre: suma el uso condicionado', async () => {
+        jest.spyOn(service as any, 'regalosDelPedido').mockResolvedValue([regaloCon(0, 5)]);
+        prismaMock.oferta.findUnique.mockResolvedValue({ limite_usos: 5 });
+        prismaMock.oferta.updateMany = jest.fn().mockResolvedValue({ count: 1 });
+        await service.crear(dtoRecoger, 'idemp-limite-ok', { canal: 'CARTA' });
+        expect(prismaMock.oferta.updateMany).toHaveBeenCalledTimes(1);
+      });
+
+      it('cupón solo Yape pagando con efectivo: 400 CUPON_MEDIO_PAGO y no crea el pedido', async () => {
+        ofertasServiceMock.calcularDescuentosParaPedido.mockResolvedValueOnce({
+          descuentoTotal: 0, ofertaId: null, cuponId: null, cuponEmitidoId: null, detalles: [], cuponMediosRequeridos: ['YAPE'],
+        });
+        await expect(service.crear({ ...dtoRecoger, cuponCodigo: 'SOLOYAPE', pago: { metodo: 'EFECTIVO' } }, 'idemp-cupon-medio', { canal: 'CARTA' })).rejects.toMatchObject({
+          response: { codigo: 'CUPON_MEDIO_PAGO', mensaje: 'El cupón SOLOYAPE solo vale pagando con Yape' },
+        });
+        expect(prismaMock.pedido.create).not.toHaveBeenCalled();
+      });
+    });
+
     describe('pedido mínimo (solo delivery, sobre subtotal de productos)', () => {
       // Subtotal de pedidoBaseDto: 2 × 14 = 28
       const conMinimo = (valor: number | null) =>

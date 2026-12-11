@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { sinDescuentosPendientes } from './continuarYEnviar';
 import { ModalNuevoPedidoMesa } from '../componentes/ModalNuevoPedidoMesa';
 import { salonApi } from '../api';
 import { api } from '../../../comun/api';
@@ -58,9 +59,10 @@ async function agregarCafe() {
 const botonContinuar = () => screen.getByRole('button', { name: 'Continuar' }) as HTMLButtonElement;
 
 /** Paso 1 → paso 2 y envío: elige boleta, «Enviar a cocina» y confirma la comanda. */
-const enviarDesdePago = () => {
+const enviarDesdePago = async () => {
   fireEvent.click(botonContinuar());
   elegirBoleta();
+  await sinDescuentosPendientes();
   fireEvent.click(screen.getByRole('button', { name: /^Enviar a cocina/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Sí, enviar comanda' }));
 };
@@ -93,7 +95,7 @@ describe('Pedido de mesa: nombre obligatorio y teléfono opcional', () => {
     fireEvent.change(screen.getByLabelText('Celular del cliente (opcional)'), { target: { value: '987654321' } });
     expect(botonContinuar().disabled).toBe(false);
 
-    enviarDesdePago();
+    await enviarDesdePago();
     await waitFor(() => expect(salonApi.abrirPedidoMesa).toHaveBeenCalledTimes(1));
     const [payload] = vi.mocked(salonApi.abrirPedidoMesa).mock.calls[0];
     expect(payload.cliente).toEqual({ nombre: 'Lucía', telefono: '987654321' });
@@ -106,7 +108,7 @@ describe('Pedido de mesa: nombre obligatorio y teléfono opcional', () => {
 
     expect(botonContinuar().disabled).toBe(false);
     expect(screen.getAllByText('Sin celular no recibirá su boleta por WhatsApp ni sumará puntos').length).toBeGreaterThan(0);
-    enviarDesdePago();
+    await enviarDesdePago();
     await waitFor(() => expect(salonApi.abrirPedidoMesa).toHaveBeenCalledTimes(1));
     expect(vi.mocked(salonApi.abrirPedidoMesa).mock.calls[0][0].cliente).toMatchObject({ nombre: 'Lucía', telefono: undefined });
   });
@@ -132,7 +134,7 @@ describe('Pedido de mesa: nombre obligatorio y teléfono opcional', () => {
 
     fireEvent.change(tel, { target: { value: '987654321' } });
     expect(screen.queryByText('El teléfono debe tener 9 dígitos, empezar con 9 y ser un número real')).toBeNull();
-    enviarDesdePago();
+    await enviarDesdePago();
 
     await waitFor(() => expect(salonApi.abrirPedidoMesa).toHaveBeenCalledTimes(1));
     const [payload] = vi.mocked(salonApi.abrirPedidoMesa).mock.calls[0];
@@ -161,7 +163,7 @@ describe('Pedido de mesa: nombre obligatorio y teléfono opcional', () => {
     expect(screen.getByText('Ana Pérez')).toBeInTheDocument();
     expect(botonContinuar().disabled).toBe(false);
 
-    enviarDesdePago();
+    await enviarDesdePago();
     await waitFor(() => expect(salonApi.abrirPedidoMesa).toHaveBeenCalledTimes(1));
     const [payload] = vi.mocked(salonApi.abrirPedidoMesa).mock.calls[0];
     expect(payload.clientePartyId).toBe('77');

@@ -744,6 +744,8 @@ export class CobrosService {
     sinAjusteEfectivo = false,
     /** Solo el botón «Anular cobro» de Caja: un cobro de Culqi no se anula a mano (se devuelve por Culqi). Las devoluciones internas lo anulan sin esta restricción. */
     bloquearCulqi = false,
+    /** Solo los botones manuales de Caja/ADMIN: con devolución ya registrada no se anula el cobro. La devolución al anular crea su devolución ANTES y anula el cobro después, por eso no lo pone. */
+    bloquearConDevolucion = false,
   ) {
     const motivo = dto?.motivo?.trim() || '';
     if (motivo.length < (cajaCerrada ? 10 : 5)) {
@@ -810,6 +812,14 @@ export class CobrosService {
             codigo: 'COBRO_YA_ANULADO',
             mensaje: 'El cobro ya fue previamente anulado',
           },
+          HttpStatus.CONFLICT,
+        );
+      }
+
+      // Con devolución registrada, el egreso de la devolución ya compensa el cobro: anularlo dejaría un faltante falso en el cierre
+      if (bloquearConDevolucion && await tx.devolucionPedido.findFirst({ where: { pedido_id: actual.pedido_id }, select: { id: true } })) {
+        throw new HttpException(
+          { codigo: 'COBRO_CON_DEVOLUCION', mensaje: 'Este pedido ya tiene una devolución registrada; no se puede anular el cobro' },
           HttpStatus.CONFLICT,
         );
       }
@@ -931,10 +941,12 @@ export class CobrosService {
     // La boleta/factura de ese cobro se da de baja (sin tumbar la anulación si SUNAT no responde: queda pendiente
     // de baja y se reintenta). Un nuevo cobro del pedido emite otra, nunca reutiliza esta.
     let comprobanteBaja: { comprobante: string; estado: string } | null = null;
+    let bajaFallo = false;
     try {
       comprobanteBaja = (await this.comprobantesService?.darDeBajaPorAnulacion(cobro.pedido_id, dto.motivo, usuario, ip)) ?? null;
     } catch {
       // el control de cuadre señala la boleta vigente de un pedido sin cobro
+      bajaFallo = true;
     }
 
     // 3. Auditar: quién pidió, quién aprobó con su PIN, motivo y los pagos anulados
@@ -994,7 +1006,9 @@ export class CobrosService {
         ? comprobanteBaja.estado === 'PENDIENTE_BAJA'
           ? `La baja de ${comprobanteBaja.comprobante} quedó pendiente: SUNAT no respondió y se reintenta sola.`
           : `${comprobanteBaja.comprobante} se dio de baja (${comprobanteBaja.estado}).`
-        : null,
+        : bajaFallo
+          ? 'No se pudo dar de baja la boleta/factura de este cobro: revísala en Comprobantes y dala de baja a mano.'
+          : null,
     };
   }
 
@@ -1009,14 +1023,14 @@ export class CobrosService {
    * Anula el cobro de una caja ya CERRADA. Solo ADMIN (se autoriza solo, queda auditado), motivo de 10+ caracteres.
    * La caja cerrada y su cierre no se tocan; el efectivo del cobro sale como egreso de ajuste en la caja abierta de hoy.
    */
-  async anularCobroCajaCerrada(id: bigint | string | number, dto: AnularCobroDto, usuario: any, ip?: string, sinAjusteEfectivo = false) {
+  async anularCobroCajaCerrada(id: bigint | string | number, dto: AnularCobroDto, usuario: any, ip?: string, sinAjusteEfectivo = false, bloquearConDevolucion = false) {
     if (!tieneRol(usuario ?? { rol: '' }, 'ADMIN')) {
       throw new HttpException(
         { codigo: 'SOLO_ADMIN', mensaje: 'Pide al administrador que lo anule: la caja de este cobro ya está cerrada.' },
         HttpStatus.FORBIDDEN,
       );
     }
-    return this.anularCobro(id, dto, usuario, ip, true, sinAjusteEfectivo);
+    return this.anularCobro(id, dto, usuario, ip, true, sinAjusteEfectivo, false, bloquearConDevolucion);
   }
 
   /**
