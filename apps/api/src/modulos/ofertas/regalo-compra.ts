@@ -171,11 +171,12 @@ export async function incluyeEnvioGratisPorOferta(
 export async function envioGratisPorOfertasDelPedido(
   prisma: PrismaService,
   pedido: { id: bigint; canal: string; modalidad: string; creado_en: Date },
+  regalosExcluidos: bigint[] = [],
 ): Promise<boolean> {
   // Combo: sus líneas. Regalo: solo si el pedido tiene la línea de regalo (una marca sola no da el envío)
   return envioGratisDeOfertas(prisma, { OR: [
     { tipo: 'COMBO', pedidoLineas: { some: { pedido_id: pedido.id } } },
-    { tipo: 'REGALO', pedidoLineas: { some: { pedido_id: pedido.id, es_regalo: true } } },
+    { tipo: 'REGALO', pedidoLineas: { some: { pedido_id: pedido.id, es_regalo: true, id: { notIn: regalosExcluidos } } } },
   ] }, {
     canal: pedido.canal,
     modalidad: pedido.modalidad,

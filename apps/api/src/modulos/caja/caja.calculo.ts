@@ -325,24 +325,8 @@ export async function calcularMontosCaja(
     else sistemaTarjeta += aCentimos(a.monto);
   }
 
-  // Devoluciones del día de la caja: la propina DIGITAL del pedido devuelto sale ese día (por el medio de su cobro).
-  // La propina en EFECTIVO NO se resta: la devolución no la devuelve (solo egresa lo devuelto, que ya va en egresos),
-  // así que sigue en el cajón y restarla daba un sobrante falso.
-  // Las ventas por medio no cambian: igual que hoy, una devolución no resta de sistemaYape/Plin/etc.
-  const inicioDia = new Date(caja.fecha.getTime() + 5 * 60 * 60 * 1000);
-  const devueltos = await cliente.pedido.findMany({
-    where: { devolucion: { is: { creado_en: { gte: inicioDia, lt: new Date(inicioDia.getTime() + MS_DIA) } } } },
-    select: { cobros: { where: { anulado_en: null }, select: { pagos: { select: { medio: true, propina: true } } } } },
-  });
-  for (const p of devueltos) {
-    for (const cobro of p.cobros ?? []) {
-      for (const pago of cobro.pagos ?? []) {
-        const propina = aCentimos(pago.propina);
-        const medio = (pago.medio || '').trim().toUpperCase();
-        if (['YAPE', 'PLIN', 'TRANSFERENCIA', 'TARJETA'].includes(medio)) propinasDigitales -= propina;
-      }
-    }
-  }
+  // Devoluciones: la propina (efectivo o digital) NO se devuelve, así que no se resta del día. Solo egresa lo devuelto
+  // (ya va en egresos) y las ventas por medio no cambian: una devolución no resta de sistemaYape/Plin/etc.
 
   const movimientos = await cliente.movimientoCaja.findMany({
     where: { caja_id: caja.id, anulado_en: null },

@@ -9,7 +9,7 @@ import { PagoPlanService, PlanPagoItem } from '../pedidos/pago-plan.service';
 import { ZonasService } from '../zonas/zonas.service';
 import { OfertasService } from '../ofertas/ofertas.service';
 import { calcularEnvioDelivery } from '../ofertas/envio-gratis-promo';
-import { envioGratisPorOfertasDelPedido } from '../ofertas/regalo-compra';
+import { cumpleCondicionRegalo, envioGratisPorOfertasDelPedido } from '../ofertas/regalo-compra';
 import { ImpresionService } from '../impresion/impresion.service';
 import { DireccionesClienteService } from '../clientes/direcciones-cliente.service';
 import { PartyPuntosService } from '../clientes/party-puntos.service';
@@ -242,6 +242,31 @@ export class EditarPedidoService {
     }));
   }
 
+  /**
+   * Líneas de regalo del pedido cuya promo ya no se cumple con la compra que queda (misma regla que la creación:
+   * `cumpleCondicionRegalo` sobre las líneas sin regalos ni cortesías y su subtotal). Si la promo no se encuentra, el regalo se queda.
+   */
+  private async regalosQueYaNoCumplen(mantenidas: LineaDb[], lineasNuevas: any[], productos: Map<string, any>, anfitriones: Map<string, any>): Promise<LineaDb[]> {
+    const regalos = mantenidas.filter((f) => f.es_regalo === true && f.oferta_id != null);
+    if (regalos.length === 0) return [];
+    const ofertas = await this.prisma.oferta.findMany({ where: { id: { in: [...new Set(regalos.map((f) => String(f.oferta_id)))].map((x) => BigInt(x)) } } });
+    const lineas = [
+      ...mantenidas.filter((f) => f.es_regalo !== true).flatMap((f) => {
+        const productoId = f.producto_id ?? anfitriones.get(String(f.oferta_id)) ?? null;
+        if (!productoId) return [];
+        const prod = productos.get(String(productoId));
+        const tam = f.tamano ? (prod?.tamanos ?? []).find((t: any) => t.tamano_valor?.nombre === f.tamano) : undefined;
+        return [{ productoId, categoriaId: prod?.categoria_id ?? null, tamanoValorId: tam?.tamano_valor_id ?? null, ofertaId: f.oferta_id ?? null, cantidad: f.cantidad, subtotal: Number(f.subtotal ?? Number(f.precio_unit) * f.cantidad) }];
+      }),
+      ...lineasNuevas.filter((l) => !l.cortesia).map((l) => ({ productoId: l.productoId, categoriaId: l.categoriaId, tamanoValorId: l.tamanoValorId ?? null, ofertaId: l.ofertaMarcaId ?? l.ofertaId ?? null, cantidad: l.cantidad, subtotal: l.subtotal })),
+    ];
+    const subtotal = redondear(lineas.reduce((a, l) => a + Number(l.subtotal), 0));
+    return regalos.filter((f) => {
+      const oferta = ofertas.find((o: any) => String(o.id) === String(f.oferta_id));
+      return oferta ? !cumpleCondicionRegalo(oferta as any, { lineas, subtotal }) : false;
+    });
+  }
+
   private async productosPorIds(ids: Array<bigint | string | number>): Promise<Map<string, any>> {
     const unicos = [...new Set(ids.filter((x) => x != null).map((x) => String(x)))].map((x) => BigInt(x));
     if (unicos.length === 0) return new Map();
@@ -374,6 +399,13 @@ export class EditarPedidoService {
       ? await this.pedidos.calcularLineasPedido(nuevasDto, clienteNombre, { canal: pedido.canal as any }, pedido.modalidad)
       : { lineasCalculadas: [] as any[], subtotalCalculado: 0 };
     const lineasNuevas = calculo.lineasCalculadas;
+    // Regalo que ya no cumple su promo con las líneas y el subtotal NUEVOS (compra mínima, producto, categoría, cantidad): se quita
+    // como cualquier línea quitada (su stock vuelve) y devuelve su uso a la oferta. Nunca se agregan regalos al editar.
+    const regalosQuitados = await this.regalosQueYaNoCumplen([...mantenidas.values()], lineasNuevas, productos, anfitriones);
+    for (const f of regalosQuitados) {
+      mantenidas.delete(String(f.id));
+      quitadas.push(f);
+    }
     // Los cargos libres no se editan aquí: se quedan, no llevan descuento y no cuentan para el mínimo ni el envío
     const cargosLibres = redondear(pedido.lineas.filter((l: LineaDb) => l.cargo_libre).reduce((a: number, l: LineaDb) => a + Number(l.subtotal ?? l.precio_unit), 0));
     // Líneas de regalo (promo «compra N y lleva un regalo»): solo suman lo que paga el cliente (sus extras) al total; no entran a la
@@ -450,7 +482,7 @@ export class EditarPedidoService {
     ];
 
     // 4. Modalidad, entrega y envío
-    const entregaNueva = await this.resolverEntrega(pedido, dto, subtotal);
+    const entregaNueva = await this.resolverEntrega(pedido, dto, subtotal, regalosQuitados.map((f) => f.id));
     const subtotalConCargos = redondear(subtotal + subtotalRegalos + cargosLibres);
     const total = redondear(Math.max(0, subtotalConCargos - descuento + (entregaNueva.envio ?? 0)));
     // Un pedido programado con adelanto no puede quedar por debajo de lo ya cobrado (saldo negativo)
@@ -495,6 +527,8 @@ export class EditarPedidoService {
         await tx.pedidoLinea.deleteMany({ where: { linea_combo_id: { in: idsQuitar }, pedido_id: id } });
         await tx.pedidoLinea.deleteMany({ where: { id: { in: idsQuitar } } });
       }
+      // Cada regalo quitado por no cumplir devuelve su uso a la promo (la creación cuenta un uso por regalo)
+      for (const f of regalosQuitados) await tx.oferta.updateMany({ where: { id: f.oferta_id, usos_actuales: { gt: 0 } }, data: { usos_actuales: { decrement: 1 } } });
       for (const n of notasRegalo) await tx.pedidoLinea.update({ where: { id: n.id }, data: { nota: n.nota } });
       if (lineasNuevas.length > 0) {
         await this.pedidos.escribirLineasPedido(tx, id, lineasNuevas, clienteNombre, { canal: pedido.canal as any });
@@ -782,7 +816,7 @@ export class EditarPedidoService {
   }
 
   /** Modalidad, dirección, zona y envío del pedido editado (misma lógica de la creación y del cambio de ubicación). */
-  private async resolverEntrega(pedido: any, dto: EditarPedidoDto, subtotal: number) {
+  private async resolverEntrega(pedido: any, dto: EditarPedidoDto, subtotal: number, regalosQuitadosIds: bigint[] = []) {
     const modalidad = dto.modalidad ?? pedido.modalidad;
     if ((pedido.modalidad === 'MESA') !== (modalidad === 'MESA')) {
       throw new ConflictException({
@@ -809,7 +843,7 @@ export class EditarPedidoService {
         throw new ConflictException({ codigo: 'FUERA_DE_COBERTURA', mensaje: 'La ubicación indicada se encuentra fuera de nuestra zona de cobertura' });
       }
       zonaId = zona.zonaId;
-      const calculo = await calcularEnvioDelivery(this.prisma, { subtotal, tarifaZona: Number(zona.tarifa), canal: pedido.canal, ahora: pedido.creado_en, envioGratisCupon: false, envioGratisOferta: await envioGratisPorOfertasDelPedido(this.prisma, pedido) });
+      const calculo = await calcularEnvioDelivery(this.prisma, { subtotal, tarifaZona: Number(zona.tarifa), canal: pedido.canal, ahora: pedido.creado_en, envioGratisCupon: false, envioGratisOferta: await envioGratisPorOfertasDelPedido(this.prisma, pedido, regalosQuitadosIds) });
       envio = calculo.envio;
       promoId = calculo.promo ? String(calculo.promo.id) : null;
       origen = e?.origen ?? pedido.entrega_origen ?? 'GPS';

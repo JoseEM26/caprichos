@@ -123,10 +123,10 @@ describe('caja.calculo', () => {
     expect(montos.sistemaYape).toBe(20);
   });
 
-  it('propina: suma al efectivo esperado y a su medio digital; la devolución del día resta solo la propina digital, no la de efectivo', async () => {
+  it('propina: suma al efectivo esperado y a su medio digital; la devolución del día no resta ninguna propina (la propina no se devuelve)', async () => {
     const cliente: any = {
       pedido: {
-        // pedido devuelto hoy: la devolución NO devuelve propina en efectivo (5, sigue en el cajón); la digital (0 aquí) sí sale del día
+        // pedido devuelto hoy: la devolución NO devuelve propina en efectivo (5, sigue en el cajón); tampoco la digital
         findMany: jest.fn().mockResolvedValue([{ cobros: [{ pagos: [{ medio: 'EFECTIVO', propina: new Prisma.Decimal(5) }, { medio: 'YAPE', propina: new Prisma.Decimal(0) }] }] }]),
       },
       cobro: {
@@ -155,11 +155,11 @@ describe('caja.calculo', () => {
     expect(montos.ventasEfectivo).toBe(30);
     expect(montos.propinasEfectivo).toBe(5);
     expect(montos.esperadoEfectivo).toBe(85);
-    // Yape incluye su propina cobrada (22); la digital neta es 2 - 0 (la devolución digital no traía propina)
+    // Yape incluye su propina cobrada (22); la propina digital es 2 (la devolución no la resta)
     expect(montos.sistemaYape).toBe(22);
     expect(montos.propinasDigitales).toBe(2);
-    // la ventana de devoluciones es el día Lima de la caja (05:00Z a 05:00Z del día siguiente)
-    expect(cliente.pedido.findMany.mock.calls[0][0].where.devolucion.is.creado_en.gte.toISOString()).toBe('2026-11-06T05:00:00.000Z');
+    // ya no se consultan pedidos devueltos: la devolución no toca las propinas
+    expect(cliente.pedido.findMany).not.toHaveBeenCalled();
   });
 
   describe('devolución del día y propina en efectivo (sin sobrante falso)', () => {
@@ -184,10 +184,10 @@ describe('caja.calculo', () => {
       expect(m.esperadoEfectivo).toBe(30);
     });
 
-    it('devolución digital: la propina Yape sigue saliendo del día y el efectivo no cambia', async () => {
+    it('devolución digital: la propina Yape NO se devuelve (decisión del dueño), así que no se resta del día y el efectivo no cambia', async () => {
       const m = await calcularMontosCaja(armar([{ medio: 'YAPE', monto: D(40), propina: D(5) }], 0) as any, caja);
       expect(m.sistemaYape).toBe(45);
-      expect(m.propinasDigitales).toBe(0);
+      expect(m.propinasDigitales).toBe(5);
       expect(m.esperadoEfectivo).toBe(0);
     });
 

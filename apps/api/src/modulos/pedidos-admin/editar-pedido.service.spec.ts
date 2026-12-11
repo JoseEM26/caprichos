@@ -87,6 +87,7 @@ function montar(pedido: any, extra: { nuevas?: any[]; subtotalNuevo?: number; ve
     pedidoLineaSabor: { deleteMany: jest.fn() },
     pedidoLineaOpcion: { deleteMany: jest.fn() },
     pedidoPagoPlan: { deleteMany: jest.fn(), createMany: jest.fn() },
+    oferta: { updateMany: jest.fn() },
     comandaArea: { create: jest.fn(), update: jest.fn(), deleteMany: jest.fn() },
     pedidoEstadoHistorial: { create: jest.fn() },
   };
@@ -204,6 +205,66 @@ describe('EditarPedidoService.editar', () => {
     it('cambiar el producto del regalo: 400 REGALO_NO_EDITABLE', async () => {
       const { servicio } = montar(base());
       await expect(servicio.editar('100', { version: 3, lineas: lineasDto({ productoId: '5' }) }, usuario)).rejects.toMatchObject({ response: { codigo: 'REGALO_NO_EDITABLE' } });
+    });
+  });
+
+  describe('regalo que deja de cumplir su promo al editar', () => {
+    const promo = (over: any = {}) => ({ id: BigInt(88), tipo: 'REGALO', lleva: null, compra_minima: 30, alcance_producto_id: null, alcance_categoria_ids: [], independiente: false, ...over });
+    const regalo = () => fila({ id: BigInt(2), producto_id: BigInt(7), nombre: 'Café regalo', cantidad: 1, subtotal: 0, precio_unit: 0, es_regalo: true, oferta_id: BigInt(88) });
+    const pedido32 = () => pedidoBase({ lineas: [fila({ cantidad: 2, subtotal: 32, precio_unit: 16 }), regalo()], subtotal: 32, total: 32 });
+    const dto = (cantidad: number) => ({ version: 3, lineas: [{ lineaId: '1', productoId: '5', cantidad } as any, { lineaId: '2', ofertaId: '88', productoId: '7', cantidad: 1 } as any] });
+
+    it('compra mínima 30, pedido de 32 que baja a 25: el regalo se quita, su stock vuelve, la promo recupera su uso y el total es 25', async () => {
+      const { servicio, prisma, tx } = montar(pedido32());
+      prisma.oferta.findMany.mockResolvedValue([promo()]);
+      (ajustarVentaProductos as jest.Mock).mockClear();
+      // el editor manda la línea 1 con otro precio resultante: se recalcula como línea nueva de 25
+      const { pedidos } = { pedidos: (servicio as any).pedidos };
+      pedidos.calcularLineasPedido.mockResolvedValue({ lineasCalculadas: [lineaNueva({ subtotal: 25, precioUnitario: 25 })], subtotalCalculado: 25 });
+      const r = await servicio.editar('100', { version: 3, lineas: [{ lineaId: '1', productoId: '5', cantidad: 3 } as any, { lineaId: '2', ofertaId: '88', productoId: '7', cantidad: 1 } as any] }, usuario);
+      expect(r.total).toBe(25);
+      expect(tx.pedidoLinea.deleteMany).toHaveBeenCalledWith({ where: { id: { in: [BigInt(1), BigInt(2)] } } });
+      const venta = (ajustarVentaProductos as jest.Mock).mock.calls[0][2];
+      expect(venta.map((v: any) => String(v.productoId))).toContain('7');
+      expect(tx.oferta.updateMany).toHaveBeenCalledWith({ where: { id: BigInt(88), usos_actuales: { gt: 0 } }, data: { usos_actuales: { decrement: 1 } } });
+    });
+
+    it('sigue en 31 (>= 30): el regalo se queda y no se toca el uso', async () => {
+      const { servicio, prisma, tx, pedidos } = montar(pedido32());
+      prisma.oferta.findMany.mockResolvedValue([promo()]);
+      pedidos.calcularLineasPedido.mockResolvedValue({ lineasCalculadas: [lineaNueva({ subtotal: 31 })], subtotalCalculado: 31 });
+      const r = await servicio.editar('100', { version: 3, lineas: [{ lineaId: '1', productoId: '5', cantidad: 3 } as any, { lineaId: '2', ofertaId: '88', productoId: '7', cantidad: 1 } as any] }, usuario);
+      expect(r.total).toBe(31);
+      expect(tx.pedidoLinea.deleteMany).toHaveBeenCalledTimes(2);
+      expect(tx.pedidoLinea.deleteMany).not.toHaveBeenCalledWith({ where: { id: { in: expect.arrayContaining([BigInt(2)]) } } });
+      expect(tx.oferta.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('pedido sin regalo: no consulta promos ni cambia nada', async () => {
+      const { servicio, prisma } = montar(pedidoBase());
+      prisma.oferta.findMany.mockClear();
+      await servicio.editar('100', { version: 3, lineas: [{ lineaId: '1', productoId: '5', cantidad: 2 } as any] }, usuario);
+      expect(prisma.oferta.findMany).not.toHaveBeenCalled();
+    });
+
+    it('regalo por producto: al quitar ese producto el regalo se quita; si el producto sigue, se queda', async () => {
+      const promoProd = promo({ compra_minima: null, lleva: 1, alcance_producto_id: BigInt(5) });
+      const base = () => pedidoBase({ lineas: [fila(), fila({ id: BigInt(3), producto_id: BigInt(6), nombre: 'Torta', cantidad: 1, subtotal: 10, precio_unit: 10 }), regalo()], subtotal: 30, total: 30 });
+      const lineas = (con5: boolean) => [
+        ...(con5 ? [{ lineaId: '1', productoId: '5', cantidad: 2 } as any] : []),
+        { lineaId: '3', productoId: '6', cantidad: 1 } as any,
+        { lineaId: '2', ofertaId: '88', productoId: '7', cantidad: 1 } as any,
+      ];
+      const sin = montar(base());
+      sin.prisma.oferta.findMany.mockResolvedValue([promoProd]);
+      const r1 = await sin.servicio.editar('100', { version: 3, lineas: lineas(false) }, usuario);
+      expect(r1.total).toBe(10);
+      expect(sin.tx.oferta.updateMany).toHaveBeenCalledTimes(1);
+      const con = montar(base());
+      con.prisma.oferta.findMany.mockResolvedValue([promoProd]);
+      const r2 = await con.servicio.editar('100', { version: 3, lineas: lineas(true) }, usuario);
+      expect(r2.total).toBe(30);
+      expect(con.tx.oferta.updateMany).not.toHaveBeenCalled();
     });
   });
 
