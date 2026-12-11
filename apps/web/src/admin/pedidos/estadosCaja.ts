@@ -6,7 +6,18 @@ const mayus = (v: unknown) => String(v || '').toUpperCase();
 
 export const ESTADOS_CERRADOS = ['ENTREGADO', 'ANULADO', 'RECHAZADO'];
 
-export const esCerrado = (p: Pedido) => ESTADOS_CERRADOS.includes(mayus(p.estado));
+/** Delivery entregado en efectivo que el cajero aún no recibe del repartidor (sin liquidar): sigue activo en Caja. */
+export const esEfectivoPorRecibir = (p: Pedido): boolean =>
+  mayus(p.estado) === 'ENTREGADO' && mayus(p.modalidad) === 'DELIVERY' && p.efectivoDelivery === true && !p.liquidado_en;
+
+/** Delivery en efectivo ya liquidado con su repartidor: «Finalizado». */
+export const esEfectivoFinalizado = (p: Pedido): boolean =>
+  mayus(p.estado) === 'ENTREGADO' && mayus(p.modalidad) === 'DELIVERY' && p.efectivoDelivery === true && !!p.liquidado_en;
+
+/** El reloj de espera ya no corre: entregado, anulado o rechazado (aunque falte recibir el efectivo). */
+export const terminoSuEspera = (p: Pedido) => ESTADOS_CERRADOS.includes(mayus(p.estado));
+
+export const esCerrado = (p: Pedido) => ESTADOS_CERRADOS.includes(mayus(p.estado)) && !esEfectivoPorRecibir(p);
 
 const tieneCoordinado = (p: Pedido) => Boolean(p.pago_coordinado_en) || mayus(p.pago_estado) === 'COORDINADO';
 
@@ -66,7 +77,7 @@ export function enEtapaCaja(p: Pedido, etapa: EtapaCaja): boolean {
   return true;
 }
 
-export type ClaveVisual = 'pendiente' | 'prep' | 'listo' | 'camino' | 'entregado' | 'anulado' | 'programado' | 'otro';
+export type ClaveVisual = 'pendiente' | 'prep' | 'listo' | 'camino' | 'entregado' | 'porRecibir' | 'anulado' | 'programado' | 'otro';
 
 export interface EstadoVisual {
   clave: ClaveVisual;
@@ -80,6 +91,12 @@ export interface EstadoVisual {
 /** Colores por estado: pendiente naranja, preparación dorado, listo verde, camino azul petróleo. */
 export function estadoVisual(p: Pedido): EstadoVisual {
   const est = mayus(p.estado);
+  if (esEfectivoPorRecibir(p)) {
+    return { clave: 'porRecibir', l: 'Entregado · falta recibir el efectivo', bg: '#FFF1DC', fg: '#8F3F0A', barra: '#E67929' };
+  }
+  if (esEfectivoFinalizado(p)) {
+    return { clave: 'entregado', l: 'Finalizado', bg: 'var(--cp-line, #E3D6C6)', fg: 'var(--cp-navy, #0B2C3E)', barra: '#D9CFC2' };
+  }
   if (esPorConfirmar(p)) {
     return { clave: 'pendiente', l: 'Por confirmar', bg: 'var(--cp-orange, #E67929)', fg: 'var(--cp-navy, #0B2C3E)', barra: '#E67929' };
   }

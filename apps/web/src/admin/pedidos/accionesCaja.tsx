@@ -9,7 +9,7 @@ import { ModalCobrar } from './ModalCobrar';
 import { useAvisoCocinaPendiente } from './avisoCocinaPendiente';
 import { useAvisoCobroPendiente } from './avisoCobroPendiente';
 import { esDeliveryContraEntrega } from './mediosPago';
-import { esCerrado, esPorConfirmar, estadoVisual } from './estadosCaja';
+import { esCerrado, esEfectivoPorRecibir, esPorConfirmar, estadoVisual } from './estadosCaja';
 
 /** Botón grande del pie de la tarjeta: la acción que sigue para ese pedido. */
 export type TipoAccionCaja = 'confirmar_pago' | 'cobrar' | 'estado' | 'mesa' | 'detalle';
@@ -30,7 +30,7 @@ const mayus = (v: unknown) => String(v || '').toUpperCase();
  * Cerrados: ninguna. Sin permiso para la acción: ninguna (el detalle sigue disponible al tocar la tarjeta).
  */
 export function accionDePedido(p: Pedido, tiene: (permiso: string) => boolean): AccionCaja | null {
-  if (esCerrado(p)) return null;
+  if (esCerrado(p) || esEfectivoPorRecibir(p)) return null;
   const est = mayus(p.estado);
   const mod = mayus(p.modalidad);
   const pagado = mayus(p.pago_estado) === 'PAGADO';

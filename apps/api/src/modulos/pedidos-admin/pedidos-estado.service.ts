@@ -60,11 +60,14 @@ import { INCLUIR_EXTRAS, resumenExtras } from './extras-pedido.util';
 const INCLUIR_LISTA = {
   lineas: { include: { opcionesElegidas: true, sabores: true, area: true } },
   zona: true,
-  cobros: { where: { anulado_en: null }, select: { id: true, en: true, cobrado_por: true, pagos: { select: { medio: true, origen: true, monto: true } } }, take: 1 },
+  // total y planPago: para saber si es delivery con efectivo por liquidar (efectivoDelRepartidor, misma regla que el cierre)
+  planPago: true,
+  cobros: { where: { anulado_en: null }, select: { id: true, en: true, cobrado_por: true, total: true, pagos: { select: { medio: true, origen: true, monto: true } } }, take: 1 },
   ...INCLUIR_EXTRAS,
 };
 /** Tope de «todas» en la lista: una jornada normal cabe sobrada. */
 export const LIMITE_TODAS = 2000;
+import { efectivoDelRepartidor } from '../caja';
 import { pagosOnlineDe } from './pago-online-resumen';
 import { FiltrarPedidosDto } from './dto/filtrar-pedidos.dto';
 import { FiltrosMisPedidos, RangoMisPedidos } from './dto/mis-pedidos-query.dto';
@@ -317,6 +320,15 @@ export class PedidosEstadoService {
           OR: [
             { estado: { in: ESTADOS_EN_CURSO_PENDIENTES } },
             { pago_estado: { in: ['PENDIENTE', 'COORDINADO'] } },
+            // Delivery entregado cuyo efectivo el repartidor aún no liquida: Caja sigue viéndolo hasta recibir el dinero
+            {
+              modalidad: 'DELIVERY',
+              estado: 'ENTREGADO',
+              liquidado_en: null,
+              repartidor_party_id: { not: null },
+              cobros: { none: { anulado_en: null } },
+              OR: [{ pago_metodo: { contains: 'EFECTIVO' } }, { planPago: { some: { medio: 'EFECTIVO' } } }],
+            },
           ],
         },
       ];
@@ -501,6 +513,10 @@ export class PedidosEstadoService {
         tiempoTotalSeg: totalSegDePedido(p),
         ...resumenExtras(p),
         cobro_vigente_id: cobroVigenteId,
+        // Delivery entregado cuyo efectivo trae el repartidor (misma definición que el cierre). Sin `liquidado_en` sigue
+        // activo en Caja hasta liquidar; liquidado, pasa a «Finalizado».
+        efectivoDelivery:
+          p.modalidad === 'DELIVERY' && p.estado === 'ENTREGADO' && p.repartidor_party_id != null && efectivoDelRepartidor(p as any) > 0,
         cobroMozo: cobrosMozo.get(String(p.id)) ?? null,
         clienteCumpleHoy: !!p.party_id && cumpleCerca.get(String(p.party_id)) === 0,
         clienteCumpleEnDias: cumpleDeEnDias(cumpleCerca, p.party_id),

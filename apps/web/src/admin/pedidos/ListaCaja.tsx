@@ -12,7 +12,7 @@ import { ReimprimirPedido } from './ReimprimirPedido';
 import { CANAL, MOD, aHora, fechaSiNoEsHoy, mesaTexto, textoPago } from './columnasCaja';
 import { MotivoAnulacion } from './MotivoAnulacion';
 import { EtiquetaEsperaPagoEnLinea, esperaPagoEnLinea } from './EsperaPagoEnLinea';
-import { esCerrado, estadoVisual } from './estadosCaja';
+import { esCerrado, estadoVisual, terminoSuEspera } from './estadosCaja';
 import { mediosDePedido, medioPorCulqi } from './mediosFila';
 import { textoMedio } from './EtiquetaMedio';
 import { totalDe } from './resumenDia';
@@ -178,7 +178,7 @@ const FilaLista = memo(function FilaLista({ pedido: p, accion, resaltado, alAcci
 
       <div className="lc-estado">
         <span className="lc-chip" data-testid="lista-estado" style={{ background: v.bg, color: v.fg, border: v.clave === 'anulado' ? '1.5px solid var(--cp-rust, #B2500F)' : undefined }}>{v.l}</span>
-        <PastillaEspera creadoEn={p.creado_en} programadoPara={p.programado_para} cerrado={cerrado || p.estado === 'PROGRAMADO'} />
+        <PastillaEspera creadoEn={p.creado_en} programadoPara={p.programado_para} cerrado={terminoSuEspera(p) || p.estado === 'PROGRAMADO'} />
       </div>
 
       <div className="lc-total">

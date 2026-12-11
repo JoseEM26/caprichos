@@ -18,6 +18,7 @@ describe('PedidosEstadoService.listar: filtro de días en hora de Lima', () => {
         findMany: jest.fn().mockResolvedValue([]),
       },
       parametro: { findMany: jest.fn().mockResolvedValue([]) },
+      pedidoCambioUbicacion: { findMany: jest.fn().mockResolvedValue([]) },
     };
     service = new PedidosEstadoService(prisma as any, {} as any, {} as any);
   });
@@ -66,11 +67,53 @@ describe('PedidosEstadoService.listar: filtro de días en hora de Lima', () => {
         OR: [
           { estado: { in: ['COLA', 'NUEVO', 'PREPARANDO', 'PREP', 'LISTO', 'EN_CAMINO', 'RUTA'] } },
           { pago_estado: { in: ['PENDIENTE', 'COORDINADO'] } },
+          // Delivery entregado con efectivo del repartidor sin liquidar: de días anteriores también sigue en Caja
+          {
+            modalidad: 'DELIVERY',
+            estado: 'ENTREGADO',
+            liquidado_en: null,
+            repartidor_party_id: { not: null },
+            cobros: { none: { anulado_en: null } },
+            OR: [{ pago_metodo: { contains: 'EFECTIVO' } }, { planPago: { some: { medio: 'EFECTIVO' } } }],
+          },
         ],
       },
       // Pagos en línea que nunca se pagaron no entran a Caja (se agrega siempre, después de los filtros de día)
       SIN_ABANDONADOS_EN_LINEA,
     ]);
+  });
+
+  describe('efectivoDelivery (delivery entregado en efectivo sin liquidar)', () => {
+    const base = {
+      id: 1n, codigo: 'CP-1', creado_en: new Date('2026-10-28T15:00:00Z'), estado: 'ENTREGADO', modalidad: 'DELIVERY',
+      pago_estado: 'PENDIENTE', pago_metodo: 'EFECTIVO', total: 30, repartidor_party_id: 9n, liquidado_en: null,
+      lineas: [], cobros: [], planPago: [], pedido_origen_id: null, pedidoOrigen: null, extras: [],
+    };
+    const listar = async (fila: any) => {
+      prisma.pedido.findMany.mockResolvedValue([fila]);
+      prisma.pedido.count.mockResolvedValue(1);
+      const r = await service.listar({ pendientes: '1' }, cajero);
+      return r.items[0] as any;
+    };
+
+    it('efectivo: marca true y expone liquidado_en', async () => {
+      const it = await listar(base);
+      expect(it.efectivoDelivery).toBe(true);
+      expect(it.liquidado_en).toBeNull();
+    });
+    it('liquidado: sigue marcado como efectivo y liquidado_en llega', async () => {
+      const it = await listar({ ...base, liquidado_en: new Date('2026-10-29T16:00:00Z') });
+      expect(it.efectivoDelivery).toBe(true);
+      expect(it.liquidado_en).toEqual(new Date('2026-10-29T16:00:00Z'));
+    });
+    it('Yape o con cobro vigente completo: false', async () => {
+      expect((await listar({ ...base, pago_metodo: 'YAPE' })).efectivoDelivery).toBe(false);
+      expect((await listar({ ...base, cobros: [{ id: 1n, total: 30, pagos: [] }] })).efectivoDelivery).toBe(false);
+    });
+    it('no entregado o sin repartidor: false', async () => {
+      expect((await listar({ ...base, estado: 'EN_CAMINO' })).efectivoDelivery).toBe(false);
+      expect((await listar({ ...base, repartidor_party_id: null })).efectivoDelivery).toBe(false);
+    });
   });
 });
 

@@ -271,6 +271,10 @@ export interface Pedido {
   /** Parte a crédito del personal (delivery con crédito): no se cobra; se cobra total - monto_credito (el envío) */
   monto_credito?: string | number | null;
   pago_coordinado_en?: string | null;
+  /** Delivery en efectivo: cuándo se liquidó con su repartidor (null = aún por liquidar) */
+  liquidado_en?: string | null;
+  /** El API marca el delivery entregado cuyo efectivo trae el repartidor (misma regla que el cierre) */
+  efectivoDelivery?: boolean;
   entregado_mesa_en?: string | null;
   entregado_en?: string | null;
   despachado_en?: string | null;

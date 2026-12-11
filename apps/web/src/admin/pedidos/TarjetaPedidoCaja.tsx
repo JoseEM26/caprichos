@@ -12,7 +12,7 @@ import { InsigniaCambioCobro } from './PanelCambioCobro';
 import { BotonCambiarPago } from './CambiarPago';
 import { FranjaCumpleHoy, InsigniaCumpleHoy } from '../../comun/InsigniaCumpleHoy';
 import { EtiquetaCajaCerrada } from './BannerCajaCerrada';
-import { esCerrado, estadoVisual } from './estadosCaja';
+import { estadoVisual, terminoSuEspera } from './estadosCaja';
 import type { AccionCaja } from './accionesCaja';
 import { ReimprimirPedido } from './ReimprimirPedido';
 import { itemsCaja, textoDetalle, MAX_PRODUCTOS_TARJETA, type ItemCaja } from './detalleCaja';
@@ -97,7 +97,6 @@ export const TarjetaPedidoCaja = memo(function TarjetaPedidoCaja({
   const pago = chipPago(o);
   const canal = claveCanal(o.canal, o.codigo);
   const clave = claveModalidad(o.modalidad);
-  const cerrado = esCerrado(o);
   const conMesa = !!o.mesa_nombre?.trim() && (clave === 'MESA' || /^en espera/i.test(o.mesa_nombre));
   const nombreCompleto = o.cliente_nombre?.trim() || 'Cliente';
   const lineas = o.lineas || [];
@@ -145,7 +144,7 @@ export const TarjetaPedidoCaja = memo(function TarjetaPedidoCaja({
 
         {/* La espera va aquí y no en la cabecera: allí tapaba el número del día */}
         <span className="cj2-espera-fila">
-          <PastillaEspera creadoEn={o.creado_en} programadoPara={o.programado_para} cerrado={cerrado || o.estado === 'PROGRAMADO'} ahora={ahora} />
+          <PastillaEspera creadoEn={o.creado_en} programadoPara={o.programado_para} cerrado={terminoSuEspera(o) || o.estado === 'PROGRAMADO'} ahora={ahora} />
         </span>
 
         {llevarOk && <ResumenParaLlevar lineas={lineas.filter((l) => !esCargoLibre(l))} />}

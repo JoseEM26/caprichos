@@ -3,7 +3,7 @@ import type { Pedido } from './pedidosApi';
 import { InsigniaMesa } from './InsigniaMesa';
 import { PastillaEspera } from './PastillaEspera';
 import { IconoModalidad, claveModalidad, textoMesa } from './InsigniaModalidad';
-import { estadoVisual, esCerrado } from './estadosCaja';
+import { estadoVisual, esCerrado, terminoSuEspera } from './estadosCaja';
 import type { AccionCaja } from './accionesCaja';
 import { ReimprimirPedido } from './ReimprimirPedido';
 import { BotonCambiarPago } from './CambiarPago';
@@ -114,7 +114,7 @@ export function TarjetaCuentaCaja({ cuenta, seleccionadoId, resaltados, puedeCam
             {conMesa && <InsigniaMesa mesaNombre={raiz.mesa_nombre} grande />}
             <NombreCliente pedido={raiz} />
           </span>
-          <PastillaEspera creadoEn={raiz.creado_en} programadoPara={raiz.programado_para} cerrado={esCerrado(raiz) || raiz.estado === 'PROGRAMADO'} ahora={ahora} />
+          <PastillaEspera creadoEn={raiz.creado_en} programadoPara={raiz.programado_para} cerrado={terminoSuEspera(raiz) || raiz.estado === 'PROGRAMADO'} ahora={ahora} />
         </span>
         <span className="cj2-mod">
           <span className="cj2-mod-texto" data-modalidad={clave}>

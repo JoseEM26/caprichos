@@ -1,4 +1,5 @@
 import type { Pedido } from './pedidosApi';
+import { esEfectivoPorRecibir } from './estadosCaja';
 
 /** Resumen del día de Caja: un solo cálculo para lo que viene del API (agrupado) y para la lista cargada. */
 
@@ -50,10 +51,11 @@ const ESTADO_DE: Record<Exclude<ContadorDia, 'porcobrar'>, string> = {
 };
 
 export const enContador = (p: Pedido, c: ContadorDia): boolean =>
-  c === 'porcobrar' ? esPorCobrar(p) : mayus(p.estado) === ESTADO_DE[c];
+  c === 'porcobrar' ? esPorCobrar(p) : c === 'entregados' ? mayus(p.estado) === 'ENTREGADO' && !esEfectivoPorRecibir(p) : mayus(p.estado) === ESTADO_DE[c];
 
 export function filasDePedidos(pedidos: Pedido[]): FilaResumen[] {
-  return pedidos.map((p) => ({ estado: String(p.estado), pago_estado: p.pago_estado ?? null, n: 1, total: totalDe(p) }));
+  // Delivery entregado con el efectivo sin recibir sigue activo: cuenta en Activos, no en Entregados (igual que la lista)
+  return pedidos.map((p) => ({ estado: esEfectivoPorRecibir(p) ? 'POR_RECIBIR' : String(p.estado), pago_estado: p.pago_estado ?? null, n: 1, total: totalDe(p) }));
 }
 
 export function resumirDia(filas: FilaResumen[]): ResumenDia {
