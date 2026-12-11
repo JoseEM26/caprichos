@@ -35,7 +35,7 @@ describe('layout del modal Nuevo pedido', () => {
 
   // Ampliación: ancho casi total, filtros en una línea y fila de línea compacta (360 / 768 / 1280 px por contenedor)
   it('el tamaño del panel queda como estaba (hasta 1120 px y alto original)', () => {
-    expect(tsx).toContain("width: 'min(1120px, calc(100% - 24px))'");
+    expect(tsx).toContain("width: 'min(1360px, calc(100% - 24px))'");
     expect(css).not.toMatch(/height:\s*96dvh/);
   });
 

@@ -946,3 +946,95 @@
     order: 5;
   }
 }
+
+/* ===== Rediseño: oferta en la tarjeta, visor de foto y modal más ancho en escritorio ===== */
+.np-producto-oferta {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: var(--cp-orange);
+  color: var(--cp-navy);
+  font-size: 10px;
+  font-weight: 800;
+  vertical-align: middle;
+}
+
+.np-producto-foto[role='button'] {
+  cursor: zoom-in;
+}
+
+.np-foto-visor {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(11, 44, 62, 0.94);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 16px;
+}
+
+.np-foto-visor-cerrar {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--cp-cream);
+  color: var(--cp-navy);
+  font-size: 20px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.np-foto-visor-caja {
+  max-width: min(92vw, 900px);
+  max-height: 72vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.np-foto-visor-caja img {
+  max-width: 100%;
+  max-height: 72vh;
+  object-fit: contain;
+  border-radius: 16px;
+}
+
+.np-foto-visor-sin {
+  color: var(--cp-cream);
+  font-weight: 700;
+}
+
+.np-foto-visor-pie {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--cp-cream);
+  font-family: Montserrat, sans-serif;
+}
+
+.np-foto-visor-pie button {
+  min-height: 48px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--cp-orange);
+  color: var(--cp-navy);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+@container np (min-width: 1500px) {
+  .np-grilla {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}

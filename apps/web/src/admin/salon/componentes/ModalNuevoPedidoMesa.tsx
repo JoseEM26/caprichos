@@ -34,6 +34,7 @@ import { pedidosApi, type DatosEdicionPedido, type LineaEdicionPedido } from '..
 import { AtajoParaLlevar, ResumenParaLlevar, SelectorParaLlevar, puedeRepartirLinea, repartirParaLlevar } from '../../pedidos/paraLlevar';
 import { PanelEdicionPedido } from './PanelEdicionPedido';
 import { BarraCategorias, TarjetaProducto } from './SelectorCartaTactil';
+import { infoStockDe } from '../../../carta/stock';
 import { leerSaborRechazado, leerStockInsuficiente, mensajeSaborRechazado, mensajeStockInsuficiente } from '../../pedidos/stockInsuficiente';
 import { comprobantesApi } from '../../comprobantes/comprobantesApi';
 import { ModalVoucherPedido } from '../ModalVoucherPedido';
@@ -693,6 +694,8 @@ export function ModalNuevoPedidoMesa({
   const [categoriaActivaId, setCategoriaActivaId] = useState<string>('todas');
   const [busqueda, setBusqueda] = useState('');
   const [conImagenes, setConImagenes] = useState(true);
+  const [soloDisponibles, setSoloDisponibles] = useState(false);
+  const [fotoVista, setFotoVista] = useState<ProductoCarta | null>(null);
 
   // Ventana de opciones del producto
   const [productoSeleccionado, setProductoSeleccionado] = useState<ProductoCarta | null>(null);
@@ -2010,6 +2013,9 @@ export function ModalNuevoPedidoMesa({
     let prods: ProductoCarta[] = [];
     if (categoriaActivaId === 'todas') {
       prods = categorias.flatMap((c) => c.productos || []);
+    } else if (categoriaActivaId === 'ofertas') {
+      // «Ofertas»: los productos que tienen un combo o promo vigente
+      prods = categorias.flatMap((c) => c.productos || []).filter((p) => comboDeProducto(ofertasCombo, p.id));
     } else {
       const cat = categorias.find((c) => c.id === categoriaActivaId);
       prods = cat?.productos || [];
@@ -2023,8 +2029,16 @@ export function ModalNuevoPedidoMesa({
           p.descripcion?.toLowerCase().includes(q),
       );
     }
+    if (soloDisponibles) prods = prods.filter((p) => infoStockDe(p).quedan !== 0);
     return prods;
-  }, [categorias, categoriaActivaId, busquedaDif]);
+  }, [categorias, categoriaActivaId, busquedaDif, ofertasCombo, soloDisponibles]);
+
+  // Cuántas ofertas hay para la categoría «Ofertas» (combos con producto + promos de regalo para Caja)
+  const totalOfertasCarta = useMemo(
+    () =>
+      categorias.flatMap((c) => c.productos || []).filter((p) => comboDeProducto(ofertasCombo, p.id)).length,
+    [categorias, ofertasCombo],
+  );
 
   // Título del modal según paso
   const tituloPaso = useMemo(() => {
@@ -2100,7 +2114,7 @@ export function ModalNuevoPedidoMesa({
           style={{
             position: 'relative',
             zIndex: 60,
-            width: 'min(1120px, calc(100% - 24px))',
+            width: 'min(1360px, calc(100% - 24px))',
             background: 'var(--cp-cream)',
             borderRadius: '20px',
             boxShadow: '0 20px 50px rgba(11, 44, 62, 0.4)',
@@ -3371,6 +3385,7 @@ export function ModalNuevoPedidoMesa({
                   categorias={categorias}
                   activaId={categoriaActivaId}
                   alElegir={setCategoriaActivaId}
+                  ofertas={totalOfertasCarta}
                 />
 
                 {/* Buscador y toggle con/sin imagen */}
@@ -3389,6 +3404,14 @@ export function ModalNuevoPedidoMesa({
                     onClick={() => setConImagenes(!conImagenes)}
                   >
                     {conImagenes ? 'Con imagen' : 'Sin imagen'}
+                  </button>
+                  <button
+                    type="button"
+                    className={soloDisponibles ? 'np-toggle-img np-toggle-img--on' : 'np-toggle-img'}
+                    aria-pressed={soloDisponibles}
+                    onClick={() => setSoloDisponibles(!soloDisponibles)}
+                  >
+                    Solo disponibles
                   </button>
                 </div>
 
@@ -3409,6 +3432,8 @@ export function ModalNuevoPedidoMesa({
                         producto={p}
                         conImagenes={conImagenes}
                         alElegir={setProductoSeleccionado}
+                        alVerFoto={setFotoVista}
+                        esOferta={categoriaActivaId !== 'ofertas' && !!comboDeProducto(ofertasCombo, p.id)}
                       />
                     ))}
                   </div>
@@ -4283,6 +4308,43 @@ export function ModalNuevoPedidoMesa({
       )}
 
       {/* Ventana de Opciones de Producto */}
+      {fotoVista && (
+        <div
+          className="np-foto-visor"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Foto de ${fotoVista.nombre}`}
+          data-testid="np-foto-visor"
+          onClick={() => setFotoVista(null)}
+        >
+          <button type="button" className="np-foto-visor-cerrar" aria-label="Cerrar foto" onClick={() => setFotoVista(null)}>
+            ✕
+          </button>
+          <div className="np-foto-visor-caja" onClick={(e) => e.stopPropagation()}>
+            {fotoVista.fotoUrl ? (
+              <img src={fotoVista.fotoUrl} alt={fotoVista.nombre} />
+            ) : (
+              <span className="np-foto-visor-sin">Sin foto</span>
+            )}
+          </div>
+          <div className="np-foto-visor-pie" onClick={(e) => e.stopPropagation()}>
+            <b>{fotoVista.nombre}</b>
+            <span>
+              {(fotoVista.tamanos || []).length > 0 ? 'Desde ' : ''}S/ {Number(fotoVista.precio || 0).toFixed(2)}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setProductoSeleccionado(fotoVista);
+                setFotoVista(null);
+              }}
+            >
+              Agregar al pedido
+            </button>
+          </div>
+        </div>
+      )}
+
       {productoSeleccionado && (
         <VentanaOpcionesProducto
           producto={productoConSaldoLibre(productoSeleccionado, lineas)}

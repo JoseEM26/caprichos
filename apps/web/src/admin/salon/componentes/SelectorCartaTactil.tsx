@@ -7,10 +7,13 @@ export const BarraCategorias = memo(function BarraCategorias({
   categorias,
   activaId,
   alElegir,
+  ofertas = 0,
 }: {
   categorias: CategoriaCarta[];
   activaId: string;
   alElegir: (id: string) => void;
+  /** Cantidad de ofertas/combos vigentes: con más de 0 aparece la categoría «Ofertas» junto a «Todos». */
+  ofertas?: number;
 }) {
   const tira = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -40,6 +43,7 @@ export const BarraCategorias = memo(function BarraCategorias({
     <div className="np-categorias-wrap">
       <div className="np-categorias" ref={tira}>
         {chip('todas', 'Todos')}
+        {ofertas > 0 && chip('ofertas', `🔥 Ofertas (${ofertas})`)}
         {categorias.map((c) => chip(c.id, c.nombre))}
       </div>
     </div>
@@ -51,16 +55,41 @@ export const TarjetaProducto = memo(function TarjetaProducto({
   producto: p,
   conImagenes,
   alElegir,
+  alVerFoto,
+  esOferta = false,
 }: {
   producto: ProductoCarta;
   conImagenes: boolean;
   alElegir: (p: ProductoCarta) => void;
+  /** Tocar la foto la abre a pantalla completa (sin agregar el producto). */
+  alVerFoto?: (p: ProductoCarta) => void;
+  esOferta?: boolean;
 }) {
   const sinStock = infoStockDe(p).quedan === 0;
   return (
     <button type="button" onClick={() => alElegir(p)} className="np-producto">
       {conImagenes && (
-        <span className="np-producto-foto">
+        <span
+          className="np-producto-foto"
+          {...(alVerFoto
+            ? {
+                role: 'button',
+                tabIndex: 0,
+                'aria-label': `Ver foto de ${p.nombre}`,
+                onClick: (e: React.MouseEvent) => {
+                  e.stopPropagation();
+                  alVerFoto(p);
+                },
+                onKeyDown: (e: React.KeyboardEvent) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    alVerFoto(p);
+                  }
+                },
+              }
+            : {})}
+        >
           {p.fotoUrl ? (
             <img src={p.fotoUrl} alt={p.nombre} width={56} height={56} loading="lazy" decoding="async" />
           ) : (
@@ -76,7 +105,10 @@ export const TarjetaProducto = memo(function TarjetaProducto({
         </span>
       )}
       <span className="np-producto-texto">
-        <span className="np-producto-nombre">{p.nombre}</span>
+        <span className="np-producto-nombre">
+          {esOferta && <span className="np-producto-oferta">Oferta</span>}
+          {p.nombre}
+        </span>
         <span className="np-producto-precio">
           {(p.tamanos || []).length > 0 ? 'Desde ' : ''}S/ {Number(p.precio || 0).toFixed(2)}
         </span>
