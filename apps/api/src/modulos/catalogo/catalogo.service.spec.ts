@@ -631,6 +631,32 @@ describe('CatalogoService', () => {
       );
     });
 
+    it('crea una categoría que no entra en cocina y la devuelve con entraCocina', async () => {
+      prisma.categoria.findFirst = jest.fn().mockResolvedValue(null);
+      prisma.categoria.aggregate = jest.fn().mockResolvedValue({ _max: { orden: 5 } });
+      prisma.categoria.create = jest.fn().mockResolvedValue({ id: BigInt(11), nombre: 'TERMOS', area_id: BigInt(2), orden: 6, lleva_opciones: true, oculta: false, entra_cocina: false });
+      const res = await service.crearCategoria({ nombre: 'TERMOS', areaId: '2', entraCocina: false });
+      expect(prisma.categoria.create).toHaveBeenCalledWith({ data: expect.objectContaining({ entra_cocina: false }) });
+      expect(res.entraCocina).toBe(false);
+    });
+
+    it('por defecto una categoría nueva entra en cocina', async () => {
+      prisma.categoria.findFirst = jest.fn().mockResolvedValue(null);
+      prisma.categoria.aggregate = jest.fn().mockResolvedValue({ _max: { orden: 1 } });
+      prisma.categoria.create = jest.fn().mockResolvedValue({ id: BigInt(12), nombre: 'X', area_id: BigInt(2), orden: 2, lleva_opciones: true, oculta: false, entra_cocina: true });
+      await service.crearCategoria({ nombre: 'X', areaId: '2' });
+      expect(prisma.categoria.create).toHaveBeenCalledWith({ data: expect.objectContaining({ entra_cocina: true }) });
+    });
+
+    it('actualiza entraCocina de una categoría', async () => {
+      const base = { id: BigInt(3), nombre: 'TERMOS', area_id: BigInt(2), orden: 1, lleva_opciones: true, oculta: false, entra_cocina: true };
+      prisma.categoria.findUnique = jest.fn().mockResolvedValue(base);
+      prisma.categoria.update = jest.fn().mockResolvedValue({ ...base, entra_cocina: false });
+      const res = await service.actualizarCategoria(3, { entraCocina: false });
+      expect(prisma.categoria.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ entra_cocina: false }) }));
+      expect(res.entraCocina).toBe(false);
+    });
+
     it('lista las listas y valores con conteo de usos', async () => {
       prisma.lista.findMany.mockResolvedValue([
         {

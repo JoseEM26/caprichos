@@ -47,7 +47,7 @@ const LINEAS_AREAS = {
   cantidad: true,
   despachadas: true,
   area_id: true,
-  producto: { select: { categoria: { select: { area_id: true } } } },
+  producto: { select: { categoria: { select: { area_id: true, entra_cocina: true } } } },
 } satisfies Prisma.PedidoLineaSelect;
 
 /** Plan de pago y solicitud de cambio de cobro pendiente: lo que formatearPedidoReparto necesita para el cobro real. */

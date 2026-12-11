@@ -137,6 +137,8 @@ export interface CategoriaAdmin {
   orden: number;
   oculta: boolean;
   llevaOpciones: boolean;
+  /** false = categoría de venta directa (termos): sus productos no pasan por cocina. */
+  entraCocina?: boolean;
 }
 
 export interface ValorListaAdmin {
@@ -278,6 +280,7 @@ export const catalogoApi = {
     orden?: number;
     llevaOpciones?: boolean;
     oculta?: boolean;
+    entraCocina?: boolean;
   }): Promise<CategoriaAdmin> {
     return api.post<CategoriaAdmin>('/admin/catalogo/categorias', data);
   },
@@ -290,6 +293,7 @@ export const catalogoApi = {
       orden?: number;
       llevaOpciones?: boolean;
       oculta?: boolean;
+      entraCocina?: boolean;
     },
   ): Promise<CategoriaAdmin> {
     return api.patch<CategoriaAdmin>(`/admin/catalogo/categorias/${id}`, data);

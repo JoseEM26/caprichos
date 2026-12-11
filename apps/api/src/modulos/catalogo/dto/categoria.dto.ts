@@ -19,6 +19,10 @@ export class CrearCategoriaDto {
   @IsOptional()
   @IsBoolean()
   oculta?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  entraCocina?: boolean;
 }
 
 export class ActualizarCategoriaDto {
@@ -40,4 +44,8 @@ export class ActualizarCategoriaDto {
   @IsOptional()
   @IsBoolean()
   oculta?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  entraCocina?: boolean;
 }

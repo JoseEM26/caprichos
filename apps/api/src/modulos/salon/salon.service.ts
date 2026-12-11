@@ -76,7 +76,7 @@ export class SalonService {
                         opcionesElegidas: true,
                         sabores: true,
                         cortesia: true,
-                        producto: { select: { categoria: { select: { area_id: true } } } },
+                        producto: { select: { categoria: { select: { area_id: true, entra_cocina: true } } } },
                       },
                     },
                     // Cocina y entrega en vivo para la vista previa de la mesa

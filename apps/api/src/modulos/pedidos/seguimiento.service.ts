@@ -217,7 +217,7 @@ export interface TiempoSeguimiento {
 // Área de cada línea (para contar las líneas por área en el progreso): solo ids, nunca nombres de cliente
 const SELECCION_AREA_LINEA = {
   area_id: true,
-  producto: { select: { categoria: { select: { area_id: true } } } },
+  producto: { select: { categoria: { select: { area_id: true, entra_cocina: true } } } },
 };
 
 // Áreas de cocina del pedido y su estado (despejada o no)
@@ -296,7 +296,7 @@ type PedidoSeguimiento = {
   zona: { minutos_min: number | null; minutos_max: number | null } | null;
   entregado_mesa_en: Date | null;
   repartidor_party_id: unknown;
-  lineas: { nombre: string; cantidad: number; nota?: string | null; area_id?: bigint | null; producto?: { categoria?: { area_id: bigint | null } | null } | null }[];
+  lineas: { nombre: string; cantidad: number; nota?: string | null; area_id?: bigint | null; producto?: { categoria?: { area_id: bigint | null; entra_cocina?: boolean } | null } | null }[];
   comandas: { area_id: bigint; estado: string; area: { nombre: string } }[];
   historial: { estado_nuevo: string; en: Date }[];
 };

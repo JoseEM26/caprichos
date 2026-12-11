@@ -11,7 +11,7 @@ export interface LineaAreaEntrada {
   cantidad: number;
   despachadas?: number | null;
   area_id?: bigint | null;
-  producto?: { categoria?: { area_id: bigint | null } | null } | null;
+  producto?: { categoria?: { area_id: bigint | null; entra_cocina?: boolean } | null } | null;
 }
 export interface EstadoAreaPedido {
   areaId: string;
@@ -30,7 +30,16 @@ export interface EstadoAreasPedido {
   completo: boolean;
 }
 
-const areaDe = (l: LineaAreaEntrada) => l.area_id ?? l.producto?.categoria?.area_id ?? null;
+/**
+ * Área de cocina de una línea: null si su categoría no entra a cocina (termos: venta directa, sin comanda).
+ * Fuente única; si no, la propia de la línea o la de su categoría.
+ */
+export function areaDeLinea(l: Pick<LineaAreaEntrada, 'area_id' | 'producto'>): bigint | null {
+  const cat = l.producto?.categoria;
+  if (cat?.entra_cocina === false) return null;
+  return l.area_id ?? cat?.area_id ?? null;
+}
+const areaDe = areaDeLinea;
 
 export function estadoAreasDePedido(comandas: ComandaAreaEntrada[], lineas: LineaAreaEntrada[]): EstadoAreasPedido {
   const areas = comandas

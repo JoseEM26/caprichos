@@ -15,6 +15,17 @@ import { listarAreasCocina } from '../cocina/cocinaApi';
 import type { AreaCocina } from '../cocina/cocinaTipos';
 
 const AYUDA_AREA = 'Define en qué pantalla de Cocina aparecen los productos de esta categoría.';
+const TEXTO_SIN_COCINA = 'No entra en cocina (solo venta directa)';
+const NOTA_SIN_COCINA = 'Se vende directo: no pasa por cocina';
+const estiloCasillaSinCocina = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  minHeight: 44,
+  fontSize: 13,
+  fontWeight: 700,
+  cursor: 'pointer',
+} as const;
 const estiloSelectArea = {
   minHeight: 44,
   borderRadius: 10,
@@ -67,6 +78,8 @@ export function ListasCategoriasView() {
   const [areasCocina, setAreasCocina] = useState<AreaCocina[]>([]);
   const [nuevaCatAreaId, setNuevaCatAreaId] = useState('');
   const [editandoAreaId, setEditandoAreaId] = useState('');
+  const [nuevaCatSinCocina, setNuevaCatSinCocina] = useState(false);
+  const [editandoSinCocina, setEditandoSinCocina] = useState(false);
 
   // Mensaje de validación / error local
   const [mensajeLocal, setMensajeLocal] = useState('');
@@ -312,7 +325,8 @@ export function ListasCategoriasView() {
       try {
         const nueva = await catalogoApi.crearCategoria({
           nombre: val,
-          ...(nuevaCatAreaId ? { areaId: nuevaCatAreaId } : {}),
+          ...(nuevaCatAreaId && !nuevaCatSinCocina ? { areaId: nuevaCatAreaId } : {}),
+          entraCocina: !nuevaCatSinCocina,
           llevaOpciones: true,
           oculta: false,
         });
@@ -364,7 +378,8 @@ export function ListasCategoriasView() {
       try {
         const act = await catalogoApi.actualizarCategoria(itemId, {
           nombre: val,
-          areaId: editandoAreaId || undefined,
+          areaId: editandoSinCocina ? undefined : editandoAreaId || undefined,
+          entraCocina: !editandoSinCocina,
         });
         setCategoriasCarta((prev) =>
           prev.map((c) => (c.id === itemId ? { ...c, ...act, nombre: val } : c)),
@@ -433,6 +448,16 @@ export function ListasCategoriasView() {
       );
     } catch (err: any) {
       setMensajeLocal(err?.message || 'Error al cambiar modo de opciones');
+    }
+  };
+
+  const handleAlternarEntraCocina = async (cat: CategoriaAdmin) => {
+    const entraCocina = cat.entraCocina === false;
+    try {
+      await catalogoApi.actualizarCategoria(cat.id, { entraCocina });
+      setCategoriasCarta((prev) => prev.map((c) => (c.id === cat.id ? { ...c, entraCocina } : c)));
+    } catch (err: any) {
+      setMensajeLocal(err?.message || 'Error al cambiar si entra en cocina');
     }
   };
 
@@ -851,22 +876,37 @@ export function ListasCategoriasView() {
                 </button>
               </div>
               {itemIzquierdaActual.id === 'carta' && (
-                <label style={{ fontSize: 13, fontWeight: 700 }}>
-                  Área de cocina donde se prepara
-                  <select
-                    value={nuevaCatAreaId}
-                    onChange={(e) => setNuevaCatAreaId(e.target.value)}
-                    style={{ ...estiloSelectArea, display: 'block', width: '100%', marginTop: 4 }}
-                  >
-                    <option value="">Primera área (por defecto)</option>
-                    {areasCocina.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.nombre}
-                      </option>
-                    ))}
-                  </select>
-                  <span style={{ fontWeight: 400, color: 'var(--cp-soft)' }}>{AYUDA_AREA}</span>
-                </label>
+                <>
+                  <label style={estiloCasillaSinCocina}>
+                    <input
+                      type="checkbox"
+                      checked={nuevaCatSinCocina}
+                      onChange={(e) => setNuevaCatSinCocina(e.target.checked)}
+                      style={{ width: 22, height: 22 }}
+                    />
+                    {TEXTO_SIN_COCINA}
+                  </label>
+                  {nuevaCatSinCocina ? (
+                    <span style={{ fontSize: 13, color: 'var(--cp-soft)' }}>{NOTA_SIN_COCINA}</span>
+                  ) : (
+                    <label style={{ fontSize: 13, fontWeight: 700 }}>
+                      Área de cocina donde se prepara
+                      <select
+                        value={nuevaCatAreaId}
+                        onChange={(e) => setNuevaCatAreaId(e.target.value)}
+                        style={{ ...estiloSelectArea, display: 'block', width: '100%', marginTop: 4 }}
+                      >
+                        <option value="">Primera área (por defecto)</option>
+                        {areasCocina.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.nombre}
+                          </option>
+                        ))}
+                      </select>
+                      <span style={{ fontWeight: 400, color: 'var(--cp-soft)' }}>{AYUDA_AREA}</span>
+                    </label>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -934,7 +974,7 @@ export function ListasCategoriasView() {
                             <div style={{ fontWeight: 700, fontSize: 14 }}>{cat.nombre}</div>
                             <div style={{ fontSize: 12, color: 'var(--cp-soft)' }}>
                               {usosTexto}
-                              {nombreArea ? ` · Cocina: ${nombreArea}` : ''}
+                              {cat.entraCocina === false ? ' · Venta directa' : nombreArea ? ` · Cocina: ${nombreArea}` : ''}
                             </div>
                           </div>
 
@@ -958,10 +998,31 @@ export function ListasCategoriasView() {
                           </button>
 
                           <button
+                            onClick={() => handleAlternarEntraCocina(cat)}
+                            aria-pressed={cat.entraCocina === false}
+                            aria-label={`${TEXTO_SIN_COCINA}: ${cat.nombre}`}
+                            title={TEXTO_SIN_COCINA}
+                            style={{
+                              minHeight: 44,
+                              padding: '0 12px',
+                              borderRadius: 9999,
+                              border: '1.5px solid var(--cp-navy)',
+                              fontWeight: 700,
+                              fontSize: 12,
+                              background: cat.entraCocina === false ? 'var(--cp-gold)' : 'transparent',
+                              color: 'var(--cp-navy)',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {cat.entraCocina === false ? 'Sin cocina' : 'Pasa por cocina'}
+                          </button>
+
+                          <button
                             onClick={() => {
                               setEditandoItemId(cat.id);
                               setEditandoItemValor(cat.nombre);
                               setEditandoAreaId(cat.areaId);
+                              setEditandoSinCocina(cat.entraCocina === false);
                               setMensajeLocal('');
                             }}
                             aria-label={`Editar nombre de ${cat.nombre}`}
@@ -1016,21 +1077,34 @@ export function ListasCategoriasView() {
                               fontSize: 14,
                             }}
                           />
-                          <label style={{ flex: '1 1 100%', fontSize: 13, fontWeight: 700 }}>
-                            Área de cocina donde se prepara
-                            <select
-                              value={editandoAreaId}
-                              onChange={(e) => setEditandoAreaId(e.target.value)}
-                              style={{ ...estiloSelectArea, display: 'block', width: '100%', marginTop: 4 }}
-                            >
-                              {areasCocina.map((a) => (
-                                <option key={a.id} value={a.id}>
-                                  {a.nombre}
-                                </option>
-                              ))}
-                            </select>
-                            <span style={{ fontWeight: 400, color: 'var(--cp-soft)' }}>{AYUDA_AREA}</span>
+                          <label style={{ ...estiloCasillaSinCocina, flex: '1 1 100%' }}>
+                            <input
+                              type="checkbox"
+                              checked={editandoSinCocina}
+                              onChange={(e) => setEditandoSinCocina(e.target.checked)}
+                              style={{ width: 22, height: 22 }}
+                            />
+                            {TEXTO_SIN_COCINA}
                           </label>
+                          {editandoSinCocina ? (
+                            <span style={{ flex: '1 1 100%', fontSize: 13, color: 'var(--cp-soft)' }}>{NOTA_SIN_COCINA}</span>
+                          ) : (
+                            <label style={{ flex: '1 1 100%', fontSize: 13, fontWeight: 700 }}>
+                              Área de cocina donde se prepara
+                              <select
+                                value={editandoAreaId}
+                                onChange={(e) => setEditandoAreaId(e.target.value)}
+                                style={{ ...estiloSelectArea, display: 'block', width: '100%', marginTop: 4 }}
+                              >
+                                {areasCocina.map((a) => (
+                                  <option key={a.id} value={a.id}>
+                                    {a.nombre}
+                                  </option>
+                                ))}
+                              </select>
+                              <span style={{ fontWeight: 400, color: 'var(--cp-soft)' }}>{AYUDA_AREA}</span>
+                            </label>
+                          )}
                           <button
                             onClick={() => handleGuardarEdicionItem(cat.id)}
                             style={{

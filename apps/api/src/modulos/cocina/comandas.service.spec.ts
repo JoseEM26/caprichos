@@ -119,6 +119,43 @@ describe('ComandasService', () => {
       expect(areas).toEqual([1n, 2n]);
     });
 
+    it('termos (categoría sin cocina): pedido mixto solo crea la comanda de la comida', async () => {
+      prisma.pedido.findUnique.mockResolvedValue({
+        id: 5n,
+        codigo: 'CP-0105',
+        estado: 'COLA',
+        numero_dia: null,
+        lineas: [
+          { id: 50n, nombre: 'Sandwich', area_id: 1n, producto: { categoria: { area_id: 1n, entra_cocina: true } } },
+          { id: 51n, nombre: 'Termo 500', area_id: 3n, producto: { categoria: { area_id: 3n, entra_cocina: false } } },
+          { id: 52n, nombre: 'Termo 750', area_id: null, producto: { categoria: { area_id: 4n, entra_cocina: false } } },
+        ],
+        comandas: [],
+      });
+      prisma.comandaArea.create.mockResolvedValue({ id: 1 });
+
+      expect(await service.sincronizarPedido(5n)).toBe(1);
+      expect(prisma.comandaArea.create).toHaveBeenCalledTimes(1);
+      expect(prisma.comandaArea.create.mock.calls[0][0].data.area_id).toBe(1n);
+    });
+
+    it('termos: un pedido solo de termos queda sin comandas, con número del día y sin romper', async () => {
+      prisma.pedido.findUnique.mockResolvedValue({
+        id: 6n,
+        codigo: 'CP-0106',
+        estado: 'COLA',
+        numero_dia: null,
+        lineas: [{ id: 60n, nombre: 'Termo 500', area_id: 3n, producto: { categoria: { area_id: 3n, entra_cocina: false } } }],
+        comandas: [],
+      });
+
+      expect(await service.sincronizarPedido(6n)).toBe(0);
+      expect(prisma.comandaArea.create).not.toHaveBeenCalled();
+      expect(prisma.pedido.updateMany).toHaveBeenCalledWith({ where: { id: 6n, numero_dia: null }, data: expect.objectContaining({ numero_dia: 1 }) });
+      // el descuento de stock NO depende de la comanda (se hace al crear el pedido)
+      expect(descuentoServiceMock.descontarPedido).not.toHaveBeenCalled();
+    });
+
     it('la primera llegada a cocina asigna el número del día; una segunda sincronización no lo cambia', async () => {
       prisma.pedido.findUnique.mockResolvedValue({
         id: 4n,

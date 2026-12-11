@@ -27,6 +27,7 @@ import {
 } from './cocina.util';
 import { motivoResaltado, resaltadoDeLineas, type Resaltado } from './opcion-menos-pedida';
 import { asignarNumeroDia } from './numero-dia';
+import { areaDeLinea } from './areas-pedido';
 import { nombreComboDeLinea, notaDeLinea, notaSinCombo } from '../pedidos/lineas-combo.util';
 import { mesaDePedido } from './mesa-comanda.util';
 import { ConsumoRecetaService } from '../almacen';
@@ -38,9 +39,7 @@ export interface DescuentoPedidoHook {
 const esAfirmativo = (v: unknown) => v === true || ['si', 'sí', 'true', '1'].includes(String(v).toLowerCase());
 
 /** Área de cocina de una línea: la propia del producto, o la de su categoría. */
-function areaDeLineaPedido(l: { area_id: bigint | null; producto?: { categoria?: { area_id: bigint | null } | null } | null }): bigint | null {
-  return l.area_id ?? l.producto?.categoria?.area_id ?? null;
-}
+const areaDeLineaPedido = (l: Parameters<typeof areaDeLinea>[0]): bigint | null => areaDeLinea(l);
 
 /** Modalidades que se despachan por producto (delivery sigue su flujo de reparto). */
 const MODALIDADES_DESPACHO = ['MESA', 'RECOGER', 'LLEVAR', 'COMER_LOCAL'];
@@ -81,7 +80,7 @@ export function notaParaCocina(l: { linea_combo_id?: unknown; nota?: string | nu
  */
 export function lineasDeArea(lineas: any[], areaId: bigint, resaltado?: Resaltado) {
   return lineas
-    .filter((l) => (l.area_id ?? l.producto?.categoria?.area_id) === areaId)
+    .filter((l) => areaDeLinea(l) === areaId)
     .map((l) => {
       const comboNombre = nombreComboDeLinea(l, lineas) ?? extraerNombreCombo(l);
       return {
@@ -210,13 +209,8 @@ export class ComandasService {
     const areasRequeridasMap = new Map<string, bigint>();
 
     for (const linea of pedido.lineas) {
-      let areaId: bigint | null = null;
-
-      if (linea.area_id) {
-        areaId = linea.area_id;
-      } else if (linea.producto?.categoria?.area_id) {
-        areaId = linea.producto.categoria.area_id;
-      }
+      // Termos (categoría que no entra a cocina) no generan comanda
+      const areaId = areaDeLinea(linea);
 
       if (areaId) {
         areasRequeridasMap.set(areaId.toString(), areaId);
@@ -231,6 +225,14 @@ export class ComandasService {
     }
 
     if (areasACrear.length === 0) {
+      // Pedido solo de venta directa (termos): sin comandas, pero con su número del día como cualquier pedido
+      if (comandasExistentes.length === 0 && pedido.numero_dia == null && pedido.lineas.length > 0) {
+        try {
+          await this.prisma.$transaction((tx) => asignarNumeroDia(tx, pId, pedido.pasa_cocina_en ?? pedido.creado_en ?? new Date()));
+        } catch {
+          // el número es referencial: si otra transacción lo tomó, basta
+        }
+      }
       return 0; // Idempotente: ya están creadas todas
     }
 
@@ -545,7 +547,7 @@ export class ComandasService {
         listas: true,
         despachadas: true,
         area_id: true,
-        producto: { select: { categoria: { select: { area_id: true } } } },
+        producto: { select: { categoria: { select: { area_id: true, entra_cocina: true } } } },
       },
     });
     return lineas.filter((l) => areaDeLineaPedido(l) !== null);
@@ -754,7 +756,7 @@ export class ComandasService {
     const pId = this.parsearId(pedidoId, 'pedido');
     const pedido = await this.prisma.pedido.findUnique({
       where: { id: pId },
-      include: { comandas: { include: { area: true } }, lineas: { select: { id: true, cantidad: true, listas: true, despachadas: true, area_id: true, producto: { select: { categoria: { select: { area_id: true } } } } } } },
+      include: { comandas: { include: { area: true } }, lineas: { select: { id: true, cantidad: true, listas: true, despachadas: true, area_id: true, producto: { select: { categoria: { select: { area_id: true, entra_cocina: true } } } } } } },
     });
     if (!pedido) {
       throw new NotFoundException({ codigo: 'PEDIDO_NO_ENCONTRADO', mensaje: 'Pedido no encontrado' });
@@ -863,7 +865,7 @@ export class ComandasService {
         listas: true,
         despachadas: true,
         area_id: true,
-        producto: { select: { categoria: { select: { area_id: true } } } },
+        producto: { select: { categoria: { select: { area_id: true, entra_cocina: true } } } },
       },
     });
     if (!linea) {
@@ -1021,7 +1023,7 @@ export class ComandasService {
             listas: true,
             despachadas: true,
             area_id: true,
-            producto: { select: { categoria: { select: { area_id: true } } } },
+            producto: { select: { categoria: { select: { area_id: true, entra_cocina: true } } } },
           },
         },
       },
@@ -1410,7 +1412,7 @@ export class ComandasService {
 
       const lineasArea = p.lineas
         .filter((l) => {
-          const lineaAreaId = l.area_id ?? l.producto?.categoria?.area_id;
+          const lineaAreaId = areaDeLinea(l);
           return lineaAreaId === c.area_id;
         })
         .map((l) => ({

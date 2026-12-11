@@ -184,7 +184,7 @@ describe('PedidosEstadoService.misPedidos', () => {
 
     const select = prisma.pedido.findMany.mock.calls[0][0].select;
     expect(select.comandas).toEqual({ select: { area_id: true, estado: true, area: { select: { nombre: true } } } });
-    expect(select.lineas.select.producto).toEqual({ select: { categoria: { select: { area_id: true } } } });
+    expect(select.lineas.select.producto).toEqual({ select: { categoria: { select: { area_id: true, entra_cocina: true } } } });
     expect(prisma.pedido.findMany).toHaveBeenCalledTimes(1);
   });
 

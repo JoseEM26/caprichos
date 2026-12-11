@@ -750,7 +750,7 @@ export class PedidosEstadoService {
             sabores: { select: { sabor_nombre: true, cantidad: true }, orderBy: { id: 'asc' } },
             // Solo para contar líneas por área del progreso; no se devuelven
             area_id: true,
-            producto: { select: { categoria: { select: { area_id: true } } } },
+            producto: { select: { categoria: { select: { area_id: true, entra_cocina: true } } } },
           },
           orderBy: { id: 'asc' },
         },

@@ -36,3 +36,14 @@ describe('estadoAreasDePedido', () => {
     expect(r.completo).toBe(true);
   });
 });
+
+describe('estadoAreasDePedido con termos (categoría sin cocina)', () => {
+  const termo = { cantidad: 1, area_id: 3n, producto: { categoria: { area_id: 3n, entra_cocina: false } } };
+  it('una línea de termo no cuenta para el área y el pedido mixto se completa con la comida lista', () => {
+    const r = estadoAreasDePedido([c(1, 'DESPEJADA'), c(3, 'EN_COCINA')], [l(1), termo]);
+    expect(r).toMatchObject({ areasTotal: 1, areasListas: 1, completo: true });
+  });
+  it('pedido solo de termos: sin áreas', () => {
+    expect(estadoAreasDePedido([], [termo])).toMatchObject({ areasTotal: 0, completo: false });
+  });
+});

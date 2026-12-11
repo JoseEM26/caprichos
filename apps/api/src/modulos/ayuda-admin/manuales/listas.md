@@ -43,6 +43,9 @@ Ver tambien: [[disenador]]
 4. Pulsa "Si, continuar". El elemento quedara marcado como inactivo sin perder su historial en comandas previas.
 Ver tambien: [[productos]]
 
+## Como se hace: Categoria que no pasa por cocina (termos)
+En Categorias de la carta, cada categoria tiene el boton "Pasa por cocina / Sin cocina" y, al editarla o crearla, la casilla "No entra en cocina (solo venta directa)". Con esa casilla activa, sus productos no generan comanda ni etiquetas de cocina: se venden y se entregan directo. Tambien aparece al crear una categoria nueva desde Productos.
+
 ## Errores y dudas comunes
 - No puedo borrar una opcion por completo: las opciones y categorias no se eliminan para no alterar pedidos historicos ni comprobantes registrados; la forma correcta de retirarlas es usando la accion de ocultar.
 - Diferencia entre categorias de la carta y listas de opciones: las categorias de la carta agrupan productos principales para la venta (como Frappes o Waffles), mientras que las listas de opciones definen variantes y agregados dentro de cada producto (como Grande o Sin azucar).

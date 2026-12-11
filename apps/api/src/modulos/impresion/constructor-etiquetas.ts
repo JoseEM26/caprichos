@@ -187,8 +187,11 @@ export function construirEtiquetaGeneral(pedido: any): EtiquetaGeneralDatos {
 /** Marca de la línea que se empaca para llevar (en un pedido de mesa o de salón). */
 export const TEXTO_PARA_LLEVAR = 'PARA LLEVAR';
 
+/** Línea que pasa por cocina: false si su categoría es de venta directa (termos). Sin la categoría cargada, sí. */
+export const lineaEntraCocina = (l: any): boolean => l?.producto?.categoria?.entra_cocina !== false;
+
 export function construirEtiquetasArea(pedido: any): EtiquetaAreaDatos[] {
-  const lineas: any[] = pedido.lineas || [];
+  const lineas: any[] = (pedido.lineas || []).filter(lineaEntraCocina);
   const modalidadPill = obtenerModalidadPill(pedido);
   const hora = formatearHora(pedido.creado_en);
   const fecha = formatearFecha(pedido.creado_en);
@@ -266,7 +269,7 @@ export function construirEtiquetasArea(pedido: any): EtiquetaAreaDatos[] {
 }
 
 export function construirEtiquetasBebida(pedido: any): EtiquetaBebidaDatos[] {
-  const lineas: any[] = pedido.lineas || [];
+  const lineas: any[] = (pedido.lineas || []).filter(lineaEntraCocina);
   const hora = formatearHora(pedido.creado_en);
   const clienteNombre = obtenerNombreCliente(pedido);
   const bebidas: EtiquetaBebidaDatos[] = [];
@@ -396,7 +399,7 @@ export function construirTicketComandaSalon(pedido: any, lineasAMostrar?: any[])
 export function construirTicketComandaArea(pedido: any, areaId: bigint | null): TicketComandaSalonDatos {
   const todas: any[] = pedido.lineas || [];
   const contenedores = new Set(todas.filter((l) => l.linea_combo_id != null).map((l) => String(l.linea_combo_id)));
-  const lineas = todas.filter((l) => String(l.area_id ?? null) === String(areaId) && !(l.id != null && contenedores.has(String(l.id))));
+  const lineas = todas.filter((l) => lineaEntraCocina(l) && String(l.area_id ?? null) === String(areaId) && !(l.id != null && contenedores.has(String(l.id))));
   const nombre: string | null = lineas.find((l) => l.area?.nombre)?.area.nombre ?? null;
   return {
     ...construirTicketComandaSalon(pedido, lineas),
@@ -409,6 +412,7 @@ export function construirTicketComandaArea(pedido: any, areaId: bigint | null): 
 export function areasDeLineas(pedido: any): Array<bigint | null> {
   const vistas: Array<bigint | null> = [];
   for (const l of pedido.lineas || []) {
+    if (!lineaEntraCocina(l)) continue;
     const id: bigint | null = l.area_id ?? null;
     if (!vistas.some((v) => String(v) === String(id))) vistas.push(id);
   }

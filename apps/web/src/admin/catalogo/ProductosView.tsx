@@ -31,6 +31,8 @@ import { AgotarProductoModal } from './AgotarProductoModal';
 import { useAhora } from '../pedidos/PastillaEspera';
 import { useTiempoReal } from '../../comun/socket';
 import { clienteFetch } from '../../comun/api';
+import { listarAreasCocina } from '../cocina/cocinaApi';
+import type { AreaCocina } from '../cocina/cocinaTipos';
 import { cronometroAgotado, esIndefinido, textoRestante, type HorarioDia } from '../../comun/agotadoTiempo';
 
 const PPAGE = 24;
@@ -170,6 +172,13 @@ export function ProductosView() {
   const [npNuevaCatAbierta, setNpNuevaCatAbierta] = useState(false);
   const [npNuevaCatNombre, setNpNuevaCatNombre] = useState('');
   const [npNuevaCatConOpc, setNpNuevaCatConOpc] = useState(true);
+  const [npNuevaCatAreaId, setNpNuevaCatAreaId] = useState('');
+  const [npNuevaCatSinCocina, setNpNuevaCatSinCocina] = useState(false);
+  const [areasCocina, setAreasCocina] = useState<AreaCocina[]>([]);
+  // Las áreas se piden solo al abrir el alta rápida de categoría
+  useEffect(() => {
+    if (npNuevaCatAbierta && areasCocina.length === 0) listarAreasCocina().then(setAreasCocina).catch(() => setAreasCocina([]));
+  }, [npNuevaCatAbierta]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Formulario Editar Producto
   const [edNombre, setEdNombre] = useState('');
@@ -652,11 +661,15 @@ export function ProductosView() {
       const nueva = await catalogoApi.crearCategoria({
         nombre: npNuevaCatNombre.trim().toUpperCase(),
         llevaOpciones: npNuevaCatConOpc,
+        entraCocina: !npNuevaCatSinCocina,
+        ...(npNuevaCatAreaId && !npNuevaCatSinCocina ? { areaId: npNuevaCatAreaId } : {}),
       });
       setCategorias((prev) => [...prev, nueva]);
       setNpCategoriaId(nueva.id);
       setNpNuevaCatAbierta(false);
       setNpNuevaCatNombre('');
+      setNpNuevaCatAreaId('');
+      setNpNuevaCatSinCocina(false);
     } catch (err: any) {
       setNpError(err?.message || 'Error al crear categoría');
     }
@@ -1585,6 +1598,35 @@ export function ProductosView() {
                     Se vende fijo (como postres sueltos)
                   </button>
                 </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={npNuevaCatSinCocina}
+                    onChange={(e) => setNpNuevaCatSinCocina(e.target.checked)}
+                    style={{ width: 22, height: 22 }}
+                  />
+                  No entra en cocina (solo venta directa)
+                </label>
+                {npNuevaCatSinCocina ? (
+                  <span style={{ fontSize: 13, color: 'var(--cp-soft)' }}>Se vende directo: no pasa por cocina</span>
+                ) : (
+                  <label style={{ fontSize: 13, fontWeight: 700 }}>
+                    Área de cocina
+                    <select
+                      value={npNuevaCatAreaId}
+                      onChange={(e) => setNpNuevaCatAreaId(e.target.value)}
+                      style={{ display: 'block', width: '100%', marginTop: 4, minHeight: 44, borderRadius: 10, border: '1.5px solid var(--cp-navy)', background: 'var(--cp-white)', padding: '0 10px', fontSize: 14 }}
+                    >
+                      <option value="">Primera área (por defecto)</option>
+                      {areasCocina.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.nombre}
+                        </option>
+                      ))}
+                    </select>
+                    <span style={{ fontWeight: 400, color: 'var(--cp-soft)' }}>Define en qué pantalla de Cocina aparecen los productos de esta categoría.</span>
+                  </label>
+                )}
                 <button
                   onClick={crearCategoriaRapida}
                   style={{

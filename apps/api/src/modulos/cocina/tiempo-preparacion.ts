@@ -1,5 +1,6 @@
 import { PrismaService } from '../../comun/prisma/prisma.service';
 import { inicioOperativo } from '../../comun/inicio-espera';
+import { areaDeLinea } from './areas-pedido';
 
 /** Ventana móvil de días para el promedio de preparación (igual que las opciones menos pedidas). */
 export const VENTANA_DIAS_PREPARACION = 30;
@@ -61,7 +62,7 @@ export async function promedioPreparacionPorProducto(
       producto_id: true,
       area_id: true,
       listo_en: true,
-      producto: { select: { categoria: { select: { area_id: true } } } },
+      producto: { select: { categoria: { select: { area_id: true, entra_cocina: true } } } },
       pedido: {
         select: {
           creado_en: true,
@@ -76,7 +77,7 @@ export async function promedioPreparacionPorProducto(
   const muestras = new Map<string, number[]>();
   for (const f of filas) {
     if (!f.listo_en || f.producto_id === null) continue;
-    const area = f.area_id ?? f.producto?.categoria?.area_id ?? null;
+    const area = areaDeLinea(f);
     const comanda = area !== null ? f.pedido.comandas.find((c) => c.area_id === area) : undefined;
     // Programado: desde que pasó a cocina (no desde su creación, que puede ser de días antes)
     const llegada = comanda?.llego_en ?? inicioOperativo(f.pedido);

@@ -1716,6 +1716,7 @@ export class CatalogoService implements OnApplicationBootstrap {
       orden: c.orden,
       oculta: c.oculta,
       llevaOpciones: c.lleva_opciones,
+      entraCocina: c.entra_cocina,
     }));
   }
 
@@ -1767,6 +1768,7 @@ export class CatalogoService implements OnApplicationBootstrap {
         orden: dto.orden !== undefined ? dto.orden : undefined,
         oculta: dto.oculta !== undefined ? dto.oculta : undefined,
         lleva_opciones: dto.llevaOpciones !== undefined ? dto.llevaOpciones : undefined,
+        entra_cocina: dto.entraCocina !== undefined ? dto.entraCocina : undefined,
       },
     });
 
@@ -1798,6 +1800,7 @@ export class CatalogoService implements OnApplicationBootstrap {
       orden: updated.orden,
       oculta: updated.oculta,
       llevaOpciones: updated.lleva_opciones,
+      entraCocina: updated.entra_cocina,
     };
   }
 
@@ -1905,6 +1908,7 @@ export class CatalogoService implements OnApplicationBootstrap {
         orden,
         lleva_opciones: dto.llevaOpciones ?? true,
         oculta: dto.oculta ?? false,
+        entra_cocina: dto.entraCocina ?? true,
       },
     });
 
@@ -1936,6 +1940,7 @@ export class CatalogoService implements OnApplicationBootstrap {
       orden: nueva.orden,
       oculta: nueva.oculta,
       llevaOpciones: nueva.lleva_opciones,
+      entraCocina: nueva.entra_cocina,
     };
   }
 

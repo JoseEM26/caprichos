@@ -1,3 +1,4 @@
+import { areaDeLinea as areaDeLineaCocina } from '../cocina/areas-pedido';
 import { restanteEnCamino, ConfigEta } from '../repartos/eta-entrega';
 import type { TiemposPreparacion } from '../cocina/tiempo-preparacion';
 
@@ -71,7 +72,7 @@ export interface EntradaProgreso {
     despachadas?: number;
     producto_id?: bigint | null;
     area_id?: bigint | null;
-    producto?: { categoria?: { area_id: bigint | null } | null } | null;
+    producto?: { categoria?: { area_id: bigint | null; entra_cocina?: boolean } | null } | null;
   }[];
 }
 
@@ -92,8 +93,8 @@ const textoRango = (min: number, max: number) =>
   min === max ? `unos ${min} minutos` : `unos ${min} a ${max} minutos`;
 
 /** Área de una línea: la propia del producto, o la de su categoría (igual que la sincronía de comandas). */
-const areaDeLinea = (l: NonNullable<EntradaProgreso['lineas']>[number]): bigint | null =>
-  l.area_id ?? l.producto?.categoria?.area_id ?? null;
+// (null si su categoría no entra a cocina: termos)
+const areaDeLinea = (l: NonNullable<EntradaProgreso['lineas']>[number]): bigint | null => areaDeLineaCocina(l);
 
 export function progresoDelPedido(p: EntradaProgreso, ctx?: ContextoProgreso): ProgresoPedido {
   const vacio = { areas: [] as AreaProgreso[], listasDe: 0, totalAreas: 0, enCamino: false };

@@ -493,6 +493,7 @@ model Categoria {
   area_id        BigInt
   orden          Int        @default(0)
   oculta         Boolean    @default(false)
+  entra_cocina   Boolean    @default(true)
   area           AreaCocina @relation(fields: [area_id], references: [id])
   productos      Producto[]
   ofertasAlcance Oferta[]

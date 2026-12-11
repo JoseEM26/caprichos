@@ -374,3 +374,22 @@ describe('etiqueta de área: línea de regalo', () => {
     expect((barra.lineas.find((l) => l.nombre === 'Dona') as any)?.regalo).toBe(false);
   });
 });
+
+describe('Termos (categoría que no entra en cocina)', () => {
+  const pedido: any = {
+    id: 9n, codigo: 'CP-9', modalidad: 'LLEVAR', cliente_nombre: 'Ana', canal: 'CARTA', creado_en: new Date('2026-10-27T17:30:00.000Z'),
+    lineas: [
+      { id: 1n, cantidad: 1, nombre: 'Sandwich', area_id: 1n, area: { id: 1n, nombre: 'Cocina' }, producto: { categoria: { entra_cocina: true } } },
+      { id: 2n, cantidad: 1, nombre: 'Termo 500', area_id: 1n, area: { id: 1n, nombre: 'Cocina' }, producto: { categoria: { entra_cocina: false } } },
+    ],
+  };
+  it('el sticker de área no lista el termo, el general sí', () => {
+    const areas = construirEtiquetasArea(pedido);
+    expect(areas).toHaveLength(1);
+    expect(areas[0].lineas.map((l) => l.nombre)).toEqual(['Sandwich']);
+    expect(construirEtiquetaGeneral(pedido).productos.map((p) => p.nombre)).toEqual(['Sandwich', 'Termo 500']);
+  });
+  it('un pedido solo de termos no saca etiquetas de área', () => {
+    expect(construirEtiquetasArea({ ...pedido, lineas: [pedido.lineas[1]] })).toEqual([]);
+  });
+});

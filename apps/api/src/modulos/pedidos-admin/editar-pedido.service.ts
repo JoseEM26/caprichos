@@ -10,6 +10,7 @@ import { ZonasService } from '../zonas/zonas.service';
 import { OfertasService } from '../ofertas/ofertas.service';
 import { calcularEnvioDelivery } from '../ofertas/envio-gratis-promo';
 import { cumpleCondicionRegalo, envioGratisPorOfertasDelPedido } from '../ofertas/regalo-compra';
+import { areaDeLinea } from '../cocina/areas-pedido';
 import { ImpresionService } from '../impresion/impresion.service';
 import { DireccionesClienteService } from '../clientes/direcciones-cliente.service';
 import { PartyPuntosService } from '../clientes/party-puntos.service';
@@ -882,10 +883,10 @@ export class EditarPedidoService {
   private async sincronizarCocina(tx: Prisma.TransactionClient, id: bigint, pedido: any, hayLineasNuevas: boolean, usuario: UsuarioAutenticado): Promise<string> {
     const lineas = await tx.pedidoLinea.findMany({
       where: { pedido_id: id },
-      select: { id: true, cantidad: true, listas: true, area_id: true, producto: { select: { categoria: { select: { area_id: true } } } } },
+      select: { id: true, cantidad: true, listas: true, area_id: true, producto: { select: { categoria: { select: { area_id: true, entra_cocina: true } } } } },
     });
     const conArea = lineas
-      .map((l) => ({ ...l, area: l.area_id ?? l.producto?.categoria?.area_id ?? null }))
+      .map((l) => ({ ...l, area: areaDeLinea(l) }))
       .filter((l) => l.area !== null) as Array<{ cantidad: number; listas: number; area: bigint }>;
     const existentes: any[] = pedido.comandas ?? [];
     if (existentes.length > 0) {

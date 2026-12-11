@@ -32,7 +32,7 @@ describe('Categoría: área de cocina', () => {
     const sel = await screen.findAllByLabelText(/Área de cocina donde se prepara/);
     fireEvent.change(sel[sel.length - 1], { target: { value: '2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
-    await waitFor(() => expect(patch).toHaveBeenCalledWith('7', { nombre: 'Postres', areaId: '2' }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('7', { nombre: 'Postres', areaId: '2', entraCocina: true }));
     expect(await screen.findByText(/Cocina: Postres y bebidas/)).toBeInTheDocument();
   });
 });
