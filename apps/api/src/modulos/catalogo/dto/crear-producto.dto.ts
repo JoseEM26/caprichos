@@ -85,6 +85,11 @@ export class CrearProductoDto {
   @IsBoolean()
   controlaStock?: boolean;
 
+  /** «Stock compartido entre sabores»: un solo conteo para todos los sabores (solo con sabores y controla stock). */
+  @IsOptional()
+  @IsBoolean()
+  stockCompartidoSabores?: boolean;
+
   /** «Alcanza para»: texto corto, p. ej. «8 a 10 personas». */
   @IsOptional()
   @IsString({ message: 'Alcanza para debe ser un texto' })

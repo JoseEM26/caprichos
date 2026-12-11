@@ -8,6 +8,7 @@ jest.mock('../../../comun/socket/eventos.gateway', () => ({
 
 jest.mock('../../stock/producto-controlado', () => ({
   controlaPorSabor: () => false,
+  eligeSabores: () => false,
   validarSaboresLinea: jest.fn(),
   descontarVentaProductos: jest.fn(async () => ({ agotados: [], saboresAgotados: [] })),
   devolverCortesiaProductos: jest.fn(async () => 1),

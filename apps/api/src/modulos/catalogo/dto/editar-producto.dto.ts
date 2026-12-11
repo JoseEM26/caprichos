@@ -73,6 +73,11 @@ export class EditarProductoDto {
   @IsBoolean()
   controlaStock?: boolean;
 
+  /** «Stock compartido entre sabores»: un solo conteo para todos los sabores (solo con sabores y controla stock). */
+  @IsOptional()
+  @IsBoolean()
+  stockCompartidoSabores?: boolean;
+
   /** Carta: mostrar la foto de cada sabor / de cada tamaño. */
   @IsOptional()
   @IsBoolean()

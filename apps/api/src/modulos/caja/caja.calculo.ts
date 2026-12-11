@@ -325,8 +325,9 @@ export async function calcularMontosCaja(
     else sistemaTarjeta += aCentimos(a.monto);
   }
 
-  // Devoluciones del día de la caja: la propina del pedido devuelto sale ese día (por el medio de su cobro).
-  // Es el mismo criterio del acumulado mensual (resumenMes), así que el cierre y el acumulado no divergen.
+  // Devoluciones del día de la caja: la propina DIGITAL del pedido devuelto sale ese día (por el medio de su cobro).
+  // La propina en EFECTIVO NO se resta: la devolución no la devuelve (solo egresa lo devuelto, que ya va en egresos),
+  // así que sigue en el cajón y restarla daba un sobrante falso.
   // Las ventas por medio no cambian: igual que hoy, una devolución no resta de sistemaYape/Plin/etc.
   const inicioDia = new Date(caja.fecha.getTime() + 5 * 60 * 60 * 1000);
   const devueltos = await cliente.pedido.findMany({
@@ -338,8 +339,7 @@ export async function calcularMontosCaja(
       for (const pago of cobro.pagos ?? []) {
         const propina = aCentimos(pago.propina);
         const medio = (pago.medio || '').trim().toUpperCase();
-        if (medio === 'EFECTIVO') propinasEfectivo -= propina;
-        else if (['YAPE', 'PLIN', 'TRANSFERENCIA', 'TARJETA'].includes(medio)) propinasDigitales -= propina;
+        if (['YAPE', 'PLIN', 'TRANSFERENCIA', 'TARJETA'].includes(medio)) propinasDigitales -= propina;
       }
     }
   }

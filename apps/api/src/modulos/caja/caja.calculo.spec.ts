@@ -123,10 +123,10 @@ describe('caja.calculo', () => {
     expect(montos.sistemaYape).toBe(20);
   });
 
-  it('propina: suma al efectivo esperado y a su medio digital; la devolución del día la resta (sin doble conteo)', async () => {
+  it('propina: suma al efectivo esperado y a su medio digital; la devolución del día resta solo la propina digital, no la de efectivo', async () => {
     const cliente: any = {
       pedido: {
-        // pedido devuelto hoy: su propina en efectivo (5) sale de la caja; la digital (2) sale del día
+        // pedido devuelto hoy: la devolución NO devuelve propina en efectivo (5, sigue en el cajón); la digital (0 aquí) sí sale del día
         findMany: jest.fn().mockResolvedValue([{ cobros: [{ pagos: [{ medio: 'EFECTIVO', propina: new Prisma.Decimal(5) }, { medio: 'YAPE', propina: new Prisma.Decimal(0) }] }] }]),
       },
       cobro: {
@@ -151,15 +151,51 @@ describe('caja.calculo', () => {
       apertura: new Prisma.Decimal(50),
     });
 
-    // venta en efectivo 30; propina efectiva 5 cobrada y devuelta hoy => 0 neta
+    // venta en efectivo 30; propina efectiva 5: la devolución no la devuelve, así que sigue en el cajón (50 + 30 + 5)
     expect(montos.ventasEfectivo).toBe(30);
-    expect(montos.propinasEfectivo).toBe(0);
-    expect(montos.esperadoEfectivo).toBe(80);
+    expect(montos.propinasEfectivo).toBe(5);
+    expect(montos.esperadoEfectivo).toBe(85);
     // Yape incluye su propina cobrada (22); la digital neta es 2 - 0 (la devolución digital no traía propina)
     expect(montos.sistemaYape).toBe(22);
     expect(montos.propinasDigitales).toBe(2);
     // la ventana de devoluciones es el día Lima de la caja (05:00Z a 05:00Z del día siguiente)
     expect(cliente.pedido.findMany.mock.calls[0][0].where.devolucion.is.creado_en.gte.toISOString()).toBe('2026-11-06T05:00:00.000Z');
+  });
+
+  describe('devolución del día y propina en efectivo (sin sobrante falso)', () => {
+    const D = (n: number) => new Prisma.Decimal(n);
+    const caja = { id: 10n, fecha: new Date('2026-11-06T00:00:00.000Z'), apertura: D(0) };
+    const armar = (pagos: any[], devuelto: number, devueltos = true) => ({
+      // pedido devuelto hoy + egreso de lo devuelto (como lo crea devolucion-pedido.service)
+      pedido: { findMany: jest.fn().mockResolvedValue(devueltos ? [{ cobros: [{ pagos }] }] : []) },
+      cobro: { findMany: jest.fn().mockResolvedValue([{ id: 1n, anulado_en: null, pagos }]) },
+      movimientoCaja: { findMany: jest.fn().mockResolvedValue(devuelto ? [{ tipo: 'EGRESO', monto: D(devuelto) }] : []) },
+      liquidacion: { findMany: jest.fn().mockResolvedValue([]) },
+    });
+
+    it('venta 40 + propina 5 en efectivo, devolución de 40: el esperado es 5 (lo que hay en el cajón)', async () => {
+      const m = await calcularMontosCaja(armar([{ medio: 'EFECTIVO', monto: D(40), propina: D(5) }], 40) as any, caja);
+      expect(m.propinasEfectivo).toBe(5);
+      expect(m.esperadoEfectivo).toBe(5);
+    });
+
+    it('devolución parcial (15 de 40) con propina 5: esperado = 40 + 5 - 15', async () => {
+      const m = await calcularMontosCaja(armar([{ medio: 'EFECTIVO', monto: D(40), propina: D(5) }], 15) as any, caja);
+      expect(m.esperadoEfectivo).toBe(30);
+    });
+
+    it('devolución digital: la propina Yape sigue saliendo del día y el efectivo no cambia', async () => {
+      const m = await calcularMontosCaja(armar([{ medio: 'YAPE', monto: D(40), propina: D(5) }], 0) as any, caja);
+      expect(m.sistemaYape).toBe(45);
+      expect(m.propinasDigitales).toBe(0);
+      expect(m.esperadoEfectivo).toBe(0);
+    });
+
+    it('venta sin devolución: el esperado incluye la propina en efectivo, igual que antes', async () => {
+      const m = await calcularMontosCaja(armar([{ medio: 'EFECTIVO', monto: D(40), propina: D(5) }], 0, false) as any, caja);
+      expect(m.propinasEfectivo).toBe(5);
+      expect(m.esperadoEfectivo).toBe(45);
+    });
   });
 
   it('propina en pago dividido con los 5 medios: cada medio recibe su parte y el total de propinas cuadra', async () => {

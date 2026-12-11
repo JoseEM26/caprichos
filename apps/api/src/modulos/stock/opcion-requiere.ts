@@ -25,6 +25,8 @@ interface ProductoSaldo {
   oculto: boolean;
   agotadoHasta: Date | null;
   controlaStock: boolean;
+  /** «Stock compartido entre sabores»: un solo saldo del producto, los sabores no tienen saldo propio. */
+  compartido?: boolean;
   /** Saldo del producto sin sabores (suma de sus filas de stock). */
   saldo: number;
   /** Sabores del producto (activos o no; se filtran al calcular). */
@@ -68,6 +70,7 @@ export async function saldosDeRequisitos(db: any, requisitos: RequisitoOpcion[])
       oculto: true,
       agotado_hasta: true,
       controla_stock: true,
+      stock_compartido_sabores: true,
       stocks: { select: { cantidad: true } },
       sabores: { select: { id: true, producto_id: true, activo: true, agotado_hasta: true, stockSabor: { select: { cantidad: true } } } },
     },
@@ -84,8 +87,9 @@ export async function saldosDeRequisitos(db: any, requisitos: RequisitoOpcion[])
       oculto: p.oculto,
       agotadoHasta: p.agotado_hasta ?? null,
       controlaStock: p.controla_stock,
+      compartido: !!p.stock_compartido_sabores,
       saldo: (p.stocks ?? []).reduce((acc: number, f: any) => acc + Number(f.cantidad), 0),
-      sabores: sabs,
+      sabores: p.stock_compartido_sabores ? [] : sabs,
     });
     for (const s of sabs) sabores.set(s.id, s);
   }
@@ -131,7 +135,7 @@ export function requisitosFaltantes(requisitos: RequisitoOpcion[], saldos: Saldo
   for (const [saborId, { productoId, cantidad }] of porSabor) {
     // Producto que no controla stock (p. ej. empanadas): su sabor no tiene saldo que mirar; solo cuenta que no esté oculto/agotado
     const producto = saldos.productos.get(productoId);
-    if (producto && !producto.controlaStock) {
+    if (producto && (!producto.controlaStock || producto.compartido)) {
       if (unidadesDeProducto(producto, ahora) === 0) faltan.push({ productoId, saborId, cantidad });
       continue;
     }
@@ -169,6 +173,7 @@ export async function lineasDeRequisitosOpcion(db: any, requisitos: RequisitoOpc
       id: true,
       nombre: true,
       controla_stock: true,
+      stock_compartido_sabores: true,
       sabores: { where: { activo: true }, orderBy: { id: 'asc' }, select: { id: true, nombre: true } },
       ofertasAlcance: { where: { tipo: 'COMBO' }, select: { id: true }, take: 1 },
     },
@@ -195,7 +200,7 @@ export async function lineasDeRequisitosOpcion(db: any, requisitos: RequisitoOpc
     const p = porId.get(pid);
     const sabDemanda = [...demandaSabor.entries()].filter(([, d]) => d.productoId === pid);
     const prodDemanda = demandaProducto.get(pid) ?? 0;
-    if (!controlaPorSabor({ controla_stock: p.controla_stock, sabores: p.sabores, ofertasAlcance: p.ofertasAlcance })) {
+    if (!controlaPorSabor({ controla_stock: p.controla_stock, stock_compartido_sabores: p.stock_compartido_sabores, sabores: p.sabores, ofertasAlcance: p.ofertasAlcance })) {
       const total = prodDemanda + sabDemanda.reduce((acc, [, d]) => acc + d.cantidad, 0);
       if (total > 0) lineas.push({ productoId: p.id, cantidad: total });
       continue;

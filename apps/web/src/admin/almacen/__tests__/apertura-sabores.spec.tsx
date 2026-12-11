@@ -179,3 +179,19 @@ describe('Apertura del día por sabor', () => {
     expect(productoPendienteApertura(TORTA)).toBe(true);
   });
 });
+
+describe('Apertura del día con stock compartido entre sabores', () => {
+  it('el producto sale como UNA fila sin desglose por sabores', async () => {
+    vi.restoreAllMocks();
+    vi.spyOn(sesionModulo, 'useSesion').mockReturnValue({ usuario: { partyId: '1', nombres: 'Ana', rol: 'COCINA' }, tiene: () => true } as any);
+    vi.spyOn(almacenApi, 'obtenerApertura').mockResolvedValue({
+      fecha: '2026-12-11',
+      productos: [{ productoId: 'c14', nombre: 'CROISSANT', areaNombre: null, saldo: 10, quedaronAyer: 10, producidoHoy: 0, aperturaHoy: false, aperturaCantidad: null, sabores: [] }],
+    });
+    render(<AperturaDiaView />);
+    expect(await screen.findByText('CROISSANT')).toBeInTheDocument();
+    expect(screen.getAllByTestId('apertura-fila')).toHaveLength(1);
+    expect(screen.getByLabelText('Quedaron de ayer CROISSANT')).toHaveValue(10);
+    expect(screen.queryByText(/\d+ sabores/)).not.toBeInTheDocument();
+  });
+});

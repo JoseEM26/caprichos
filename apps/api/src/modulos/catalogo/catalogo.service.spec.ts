@@ -932,6 +932,40 @@ describe('CatalogoService', () => {
       expect(carta[0].productos[1]).toMatchObject({ controlaStock: true, quedan: 0, disponible: false });
     });
   });
+  describe('Stock compartido entre sabores (croissant)', () => {
+    const croissant = {
+      id: BigInt(14), nombre: 'Croissant', descripcion: null, precio: 6, oculto: false, agotado_hasta: null, no_suma_beneficios: false,
+      controla_stock: true, stock_compartido_sabores: true, foto_archivo: null, tamanos: [], grupos: [],
+      sabores: ['Cacao', 'Jamon', 'Pollo'].map((n, i) => ({ id: BigInt(141 + i), nombre: n, activo: true, agotado_hasta: null })),
+    };
+    const carta = async (saldo: number) => {
+      prisma.categoria.findMany.mockResolvedValue([{ id: BigInt(3), nombre: 'Panes', orden: 1, oculta: false, productos: [croissant] }]);
+      prisma.producto.findMany.mockResolvedValue([{ id: BigInt(14) }]);
+      prisma.stock = { findMany: jest.fn().mockResolvedValue([{ producto_id: BigInt(14), cantidad: saldo }]) };
+      prisma.stockSabor = { findMany: jest.fn().mockResolvedValue([]) };
+      return (await (service as any).obtenerCarta())[0].productos[0];
+    };
+
+    it('la carta muestra un solo «Quedan N»; los sabores no llevan saldo propio y están disponibles', async () => {
+      const p = await carta(6);
+      expect(p).toMatchObject({ quedan: 6, disponible: true, stockCompartidoSabores: true });
+      expect(p.sabores.map((x: any) => x.quedan)).toEqual([null, null, null]);
+      expect(p.sabores.every((x: any) => x.disponible)).toBe(true);
+    });
+
+    it('con el stock general en 0 todos los sabores salen agotados a la vez', async () => {
+      const p = await carta(0);
+      expect(p).toMatchObject({ quedan: 0, disponible: false });
+      expect(p.sabores.every((x: any) => x.disponible === false)).toBe(true);
+    });
+
+    it('encender el interruptor con stock por sabor cargado se bloquea (no migra datos en silencio)', async () => {
+      prisma.producto.findUnique.mockResolvedValue({ id: BigInt(14), nombre: 'Croissant', precio: 6, oculto: false, categoria_id: BigInt(1), controla_stock: true, stock_compartido_sabores: false, tamanos: [], grupos: [], sabores: [] });
+      prisma.stockSabor = { findMany: jest.fn().mockResolvedValue([{ cantidad: 4 }]) };
+      await expect(service.editarProducto(14, { stockCompartidoSabores: true } as any)).rejects.toMatchObject({ response: { codigo: 'STOCK_POR_SABOR_CARGADO' } });
+    });
+  });
+
   describe('8. Productos por sabor en la carta (stock por sabor)', () => {
     const donaSabor = (saboresAgotados: number[] = []) => ({
       id: BigInt(40),

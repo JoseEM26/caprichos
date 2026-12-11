@@ -19,6 +19,8 @@ export interface EditarProductoModalProps {
   precio: string; setPrecio: (v: string) => void;
   oculto: boolean; setOculto: (v: boolean) => void;
   controlaStock: boolean; setControlaStock: (v: boolean) => void;
+  /** «Stock compartido entre sabores» (solo con sabores y controla stock). */
+  stockCompartido?: boolean; setStockCompartido?: (v: boolean) => void;
   porciones: string; setPorciones: (v: string) => void;
   alergenos: string[]; setAlergenos: (v: string[]) => void;
   /** Alérgenos personalizados ya usados en otros productos (para reutilizarlos con un toque). */
@@ -58,14 +60,15 @@ export function EditarProductoModal(p: EditarProductoModalProps) {
     if (v && !p.alergenos.includes(v)) p.setAlergenos([...p.alergenos, v]);
     if (v) setOtroAlergeno('');
   };
-  const inicial = useRef(JSON.stringify([p.nombre, p.categoriaId, p.precio, p.oculto, p.controlaStock, p.fotoUrl, p.sabores, p.porciones, p.alergenos, p.alergenosConfirmados, p.mostrarImagenesSabores]));
-  const sucio = JSON.stringify([p.nombre, p.categoriaId, p.precio, p.oculto, p.controlaStock, p.fotoUrl, p.sabores, p.porciones, p.alergenos, p.alergenosConfirmados, p.mostrarImagenesSabores]) !== inicial.current;
+  const inicial = useRef(JSON.stringify([p.nombre, p.categoriaId, p.precio, p.oculto, p.controlaStock, p.stockCompartido, p.fotoUrl, p.sabores, p.porciones, p.alergenos, p.alergenosConfirmados, p.mostrarImagenesSabores]));
+  const sucio = JSON.stringify([p.nombre, p.categoriaId, p.precio, p.oculto, p.controlaStock, p.stockCompartido, p.fotoUrl, p.sabores, p.porciones, p.alergenos, p.alergenosConfirmados, p.mostrarImagenesSabores]) !== inicial.current;
   // Tamaños y opciones reemplaza a este modal (nunca dos a la vez): con cambios sin guardar, se avisa antes.
   const abrirOpciones = () => (sucio ? setConfirmarOpciones(true) : p.alAbrirOpciones());
   const cerrar = () => (sucio ? setConfirmarSalir(true) : p.alCancelar());
   const bloqueado = !p.puedeEditar;
 
-  const hayVentas = p.sabores.length > 0;
+  const compartido = p.controlaStock && p.stockCompartido === true && p.sabores.length > 0;
+  const hayVentas = p.sabores.length > 0 && !compartido;
   const guardado = p.producto.controlaStock === true; // el estado de abajo es el del servidor, no el del interruptor sin guardar
   const sinAperturaSabores = p.sabores.some((s) => s.aperturaHoy === false || s.quedan === null || s.quedan === undefined);
   const totalQuedan = p.sabores.reduce((a, s) => a + (s.activo !== false && typeof s.quedan === 'number' ? s.quedan : 0), 0);
@@ -195,6 +198,18 @@ export function EditarProductoModal(p: EditarProductoModalProps) {
           <Tip etiqueta="Controlar stock"
             texto="Para productos que se acaban, como donas o galletas: se descuenta al vender, se marca Agotado al llegar a 0 y la carta muestra cuántos quedan. Necesita el conteo de apertura de cada día." />
         </div>
+        {p.controlaStock && p.sabores.length > 0 && !esCombo && (
+          <div className="ep-ajuste">
+            <label className="eo-interruptor">
+              <input type="checkbox" aria-label="Stock compartido entre sabores" checked={p.stockCompartido === true} disabled={bloqueado}
+                onChange={(e) => p.setStockCompartido?.(e.target.checked)} />
+              <span className="eo-pista" aria-hidden="true" />
+              <span className="eo-interruptor-texto">Stock compartido entre sabores (un solo conteo para todos)</span>
+            </label>
+            <Tip etiqueta="Stock compartido entre sabores"
+              texto="Para productos como el croissant, donde todos los sabores salen del mismo pan: se cuenta un solo número en la apertura del día, la carta muestra un solo «Quedan» y vender cualquier sabor descuenta del mismo total. Para cambiarlo, el stock actual debe estar en 0." />
+          </div>
+        )}
         {p.controlaStock && !guardado && (
           <div className="ep-estado" role="status">Se activa al guardar. Después carga el conteo en <Link to="/admin/apertura">Apertura del día</Link>.</div>
         )}
@@ -225,7 +240,7 @@ export function EditarProductoModal(p: EditarProductoModalProps) {
               <div className="ep-sabor" key={s.id ?? `nuevo-${i}`}>
                 <div className="ep-sabor-nombre">
                   <div className="ep-sabor-titulo">{s.nombre}</div>
-                  {p.controlaStock && (
+                  {p.controlaStock && !compartido && (
                     <div className={sin ? 'ep-sabor-estado ep-sin' : 'ep-sabor-estado'}>
                       {sin ? 'Sin apertura hoy' : `Quedan ${s.quedan}${s.aperturaHoy === false ? ' · sin apertura hoy' : ''}`}
                     </div>

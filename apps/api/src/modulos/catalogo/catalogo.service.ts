@@ -40,7 +40,7 @@ import {
   CrearListaDto,
 } from './dto/lista.dto';
 import { invalidarOpcionesMenosPedida } from '../cocina/opcion-menos-pedida';
-import { aperturaHoyProductos, estadoSaborCarta, estadoSaboresHoy, limpiarAgotadosAutomaticosDeProducto, quedanProductos } from '../stock/producto-controlado';
+import { aperturaHoyProductos, estadoSaborCarta, estadoSaboresHoy, limpiarAgotadosAutomaticosDeProducto, quedanProductos, saborVista, saldoProducto } from '../stock/producto-controlado';
 import { normalizarAlergenos } from './alergenos.util';
 
 export function normalizarTexto(texto: string): string {
@@ -82,11 +82,12 @@ export { obtenerFotoUrl };
  * Igual que la carta (el admin no debe mostrar «Disponible» lo que el cliente ve agotado).
  */
 function sinSaldoAdmin(
-  p: { id: bigint; controla_stock: boolean; sabores?: Array<{ id: bigint; activo: boolean }> },
+  p: { id: bigint; controla_stock: boolean; stock_compartido_sabores?: boolean; sabores?: Array<{ id: bigint; activo: boolean }> },
   estadoSabores: Map<string, { saldo: number }>,
   quedan: Map<string, number>,
 ): boolean {
   if (!p.controla_stock) return false;
+  if (p.stock_compartido_sabores) return (quedan.get(p.id.toString()) ?? 0) <= 0;
   const activos = (p.sabores ?? []).filter((s) => s.activo);
   if (activos.length > 0) return !activos.some((s) => (estadoSabores.get(s.id.toString())?.saldo ?? 0) >= 1);
   return (quedan.get(p.id.toString()) ?? 0) <= 0;
@@ -337,10 +338,11 @@ export class CatalogoService implements OnApplicationBootstrap {
         const esAnfitrionCombo = (p.ofertasAlcance ?? []).length > 0;
         const sabores: SaborCarta[] = (esAnfitrionCombo ? [] : p.sabores || [])
           .filter((s) => s.activo)
-          .map((s) => ({ ...estadoSaborCarta(s, estadoSabores.get(s.id.toString()), p.controla_stock), fotoUrl: obtenerFotoUrl(s.foto_archivo) }));
+          .map((s) => ({ ...saborVista(p, s, estadoSabores.get(s.id.toString()), quedanPorProducto.get(p.id.toString())), fotoUrl: obtenerFotoUrl(s.foto_archivo) }));
         const saboresConStock = sabores.some((s) => s.disponible);
-        // Producto por sabor: su stock y su disponibilidad salen de los sabores (quedan = suma de los disponibles)
-        const porSabor = p.controla_stock && sabores.length > 0;
+        // Producto por sabor: su stock y su disponibilidad salen de los sabores (quedan = suma de los disponibles).
+        // Con «Stock compartido entre sabores» no: un solo «Quedan N» del producto.
+        const porSabor = p.controla_stock && !p.stock_compartido_sabores && sabores.length > 0;
         const quedanProducto = quedanPorProducto.get(p.id.toString()) ?? null;
         const disponibles = sabores.filter((s) => s.disponible);
         const quedan = porSabor
@@ -430,6 +432,7 @@ export class CatalogoService implements OnApplicationBootstrap {
           disponible,
           agotadoHasta,
           controlaStock: p.controla_stock,
+      stockCompartidoSabores: p.controla_stock && p.stock_compartido_sabores,
           saboresConStock,
           quedan,
           porciones: p.porciones ?? null,
@@ -584,6 +587,7 @@ export class CatalogoService implements OnApplicationBootstrap {
       alergenos: p.alergenos ?? [],
       alergenosConfirmados: p.alergenos_confirmados ?? false,
       controlaStock: p.controla_stock,
+      stockCompartidoSabores: p.controla_stock && p.stock_compartido_sabores,
       esAnfitrionCombo: (p.ofertasAlcance ?? []).length > 0,
       quedan: p.controla_stock ? stockAdmin.quedan.get(p.id.toString()) ?? 0 : null,
       aperturaHoy: p.controla_stock ? stockAdmin.apertura.has(p.id.toString()) : null,
@@ -623,7 +627,7 @@ export class CatalogoService implements OnApplicationBootstrap {
         })),
       })),
       sabores: (p.sabores || []).map((s) => ({
-        ...estadoSaborCarta(s, estadoSabores.get(s.id.toString()), p.controla_stock),
+        ...saborVista(p, s, estadoSabores.get(s.id.toString()), stockAdmin.quedan.get(p.id.toString())),
         aperturaHoy: estadoSabores.get(s.id.toString())?.aperturaHoy ?? false,
         fotoArchivoId: s.foto_archivo_id ? s.foto_archivo_id.toString() : null,
         fotoUrl: obtenerFotoUrl(s.foto_archivo),
@@ -691,6 +695,7 @@ export class CatalogoService implements OnApplicationBootstrap {
       alergenos: p.alergenos ?? [],
       alergenosConfirmados: p.alergenos_confirmados ?? false,
       controlaStock: p.controla_stock,
+      stockCompartidoSabores: p.controla_stock && p.stock_compartido_sabores,
       esAnfitrionCombo: (p.ofertasAlcance ?? []).length > 0,
       quedan: p.controla_stock ? stockAdmin.quedan.get(p.id.toString()) ?? 0 : null,
       aperturaHoy: p.controla_stock ? stockAdmin.apertura.has(p.id.toString()) : null,
@@ -725,7 +730,7 @@ export class CatalogoService implements OnApplicationBootstrap {
         })),
       })),
       sabores: (p.sabores || []).map((s) => ({
-        ...estadoSaborCarta(s, estadoSabores.get(s.id.toString()), p.controla_stock),
+        ...saborVista(p, s, estadoSabores.get(s.id.toString()), stockAdmin.quedan.get(p.id.toString())),
         aperturaHoy: estadoSabores.get(s.id.toString())?.aperturaHoy ?? false,
         fotoArchivoId: s.foto_archivo_id ? s.foto_archivo_id.toString() : null,
         fotoUrl: obtenerFotoUrl(s.foto_archivo),
@@ -885,6 +890,7 @@ export class CatalogoService implements OnApplicationBootstrap {
           no_suma_beneficios: dto.noSumaBeneficios ?? false,
           resaltar_opcion_menos_pedida: dto.resaltarOpcionMenosPedida ?? false,
           controla_stock: dto.controlaStock ?? false,
+          stock_compartido_sabores: (dto.controlaStock ?? false) && (dto.stockCompartidoSabores ?? false),
           porciones: dto.porciones?.trim() || null,
           alergenos: normalizarAlergenos(dto.alergenos ?? []),
           alergenos_confirmados: dto.alergenosConfirmados ?? false,
@@ -1027,6 +1033,28 @@ export class CatalogoService implements OnApplicationBootstrap {
           : null
         : actual.foto_archivo_id;
 
+    // «Stock compartido entre sabores»: no se migra stock en silencio. Cambiar de modo con saldo cargado en el modo
+    // actual se bloquea (hay que dejarlo en 0 con la apertura o una merma, o contarlo de nuevo en el modo nuevo).
+    const controlaFinal = dto.controlaStock ?? actual.controla_stock;
+    let stockCompartido: boolean | undefined = dto.stockCompartidoSabores;
+    if (!controlaFinal) stockCompartido = false;
+    if (controlaFinal && stockCompartido !== undefined && stockCompartido !== actual.stock_compartido_sabores) {
+      if (stockCompartido) {
+        const porSabor = await this.prisma.stockSabor.findMany({ where: { sabor: { producto_id: pId }, cantidad: { not: 0 } }, select: { cantidad: true } });
+        if (porSabor.length > 0) {
+          throw new ConflictException({
+            codigo: 'STOCK_POR_SABOR_CARGADO',
+            mensaje: 'Este producto tiene stock cargado por sabor. Déjalo en 0 en cada sabor (apertura del día o merma) antes de compartir el stock entre sabores.',
+          });
+        }
+      } else if (Math.abs(await saldoProducto(this.prisma, pId)) > 0) {
+        throw new ConflictException({
+          codigo: 'STOCK_GENERAL_CARGADO',
+          mensaje: 'Este producto tiene stock general cargado. Déjalo en 0 (apertura del día o merma) antes de llevar el stock por sabor.',
+        });
+      }
+    }
+
     await this.prisma.$transaction(async (tx) => {
       // Apagar «Controlar stock»: el agotado automático (saldo 0) ya no aplica y se limpia; el MANUAL se respeta.
       if (dto.controlaStock === false && actual.controla_stock) {
@@ -1046,6 +1074,7 @@ export class CatalogoService implements OnApplicationBootstrap {
           resaltar_opcion_menos_pedida:
             dto.resaltarOpcionMenosPedida !== undefined ? dto.resaltarOpcionMenosPedida : undefined,
           controla_stock: dto.controlaStock !== undefined ? dto.controlaStock : undefined,
+          stock_compartido_sabores: stockCompartido,
           porciones: dto.porciones !== undefined ? dto.porciones?.trim() || null : undefined,
           alergenos: dto.alergenos !== undefined ? normalizarAlergenos(dto.alergenos) : undefined,
           alergenos_confirmados: dto.alergenosConfirmados !== undefined ? dto.alergenosConfirmados : undefined,

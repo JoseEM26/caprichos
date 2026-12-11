@@ -111,6 +111,8 @@ export interface ProductoAdmin {
   mostrarImagenesTamanos?: boolean;
   /** Stock propio del producto (donas, galletas): se descuenta al vender y se marca agotado en 0. Necesita conteo de apertura. */
   controlaStock: boolean;
+  /** «Stock compartido entre sabores»: un solo conteo para todos los sabores (solo con sabores y controla stock). */
+  stockCompartidoSabores?: boolean;
   /** Anfitrión de un combo (Dúo, Cajita): su disponibilidad sale de lo que lo compone; no usa stock ni sabores propios. */
   esAnfitrionCombo?: boolean;
   /** Saldo de hoy (solo si controla stock; null si no). Sin sabores es el del producto. */
@@ -185,6 +187,7 @@ export const catalogoApi = {
     noSumaBeneficios?: boolean;
     resaltarOpcionMenosPedida?: boolean;
     controlaStock?: boolean;
+    stockCompartidoSabores?: boolean;
     porciones?: string;
     alergenos?: string[];
     alergenosConfirmados?: boolean;
@@ -211,6 +214,7 @@ export const catalogoApi = {
       noSumaBeneficios?: boolean;
       resaltarOpcionMenosPedida?: boolean;
       controlaStock?: boolean;
+      stockCompartidoSabores?: boolean;
       porciones?: string;
       alergenos?: string[];
       alergenosConfirmados?: boolean;

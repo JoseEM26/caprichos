@@ -14,6 +14,7 @@ export interface BorradorProducto {
   categoriaNombre?: string;
   categoriaId?: string;
   controlaStock?: boolean;
+  stockCompartidoSabores?: boolean;
   quedan?: number | null;
   porciones?: string | null;
   alergenos?: string[];
@@ -80,6 +81,7 @@ export function aProductoCarta(
     controlaStock: Boolean(d.controlaStock),
     quedan: d.controlaStock ? (d.quedan ?? null) : null,
     saboresConStock: Boolean(d.controlaStock) && (d.sabores ?? []).length > 0,
+    stockCompartidoSabores: Boolean(d.controlaStock) && Boolean(d.stockCompartidoSabores),
     porciones: d.porciones?.trim() || null,
     alergenos: d.alergenos ?? [],
     alergenosConfirmados: Boolean(d.alergenosConfirmados),

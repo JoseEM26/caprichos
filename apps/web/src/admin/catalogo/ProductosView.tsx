@@ -177,6 +177,7 @@ export function ProductosView() {
   const [edPrecio, setEdPrecio] = useState('');
   const [edOculto, setEdOculto] = useState(false);
   const [edControlaStock, setEdControlaStock] = useState(false);
+  const [edStockCompartido, setEdStockCompartido] = useState(false);
   const [edPorciones, setEdPorciones] = useState('');
   const [edAlergenos, setEdAlergenos] = useState<string[]>([]);
   const [edAlergenosConfirmados, setEdAlergenosConfirmados] = useState(false);
@@ -435,6 +436,7 @@ export function ProductosView() {
     setEdPrecio(p.precio.toFixed(2));
     setEdOculto(p.oculto === true);
     setEdControlaStock(p.controlaStock === true);
+    setEdStockCompartido(p.stockCompartidoSabores === true);
     setEdPorciones(p.porciones ?? '');
     setEdAlergenos(p.alergenos ?? []);
     setEdAlergenosConfirmados(p.alergenosConfirmados === true);
@@ -476,6 +478,7 @@ export function ProductosView() {
             ...(precioNum !== o.precio ? { precio: precioNum } : {}),
             ...(edOculto !== (o.oculto === true) ? { oculto: edOculto } : {}),
             ...(edControlaStock !== (o.controlaStock === true) ? { controlaStock: edControlaStock } : {}),
+            ...(edStockCompartido !== (o.stockCompartidoSabores === true) ? { stockCompartidoSabores: edStockCompartido } : {}),
             ...(edPorciones.trim() !== (o.porciones ?? '') ? { porciones: edPorciones.trim() } : {}),
             ...(JSON.stringify([...edAlergenos].sort()) !== JSON.stringify([...(o.alergenos ?? [])].sort()) ? { alergenos: edAlergenos } : {}),
             ...(edAlergenosConfirmados !== (o.alergenosConfirmados === true) ? { alergenosConfirmados: edAlergenosConfirmados } : {}),
@@ -1848,6 +1851,7 @@ export function ProductosView() {
           precio={edPrecio} setPrecio={setEdPrecio}
           oculto={edOculto} setOculto={setEdOculto}
           controlaStock={edControlaStock} setControlaStock={setEdControlaStock}
+          stockCompartido={edStockCompartido} setStockCompartido={setEdStockCompartido}
           porciones={edPorciones} setPorciones={setEdPorciones}
           alergenos={edAlergenos} setAlergenos={setEdAlergenos}
           alergenosSugeridos={alergenosSugeridos}

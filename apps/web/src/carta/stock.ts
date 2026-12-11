@@ -14,6 +14,8 @@ export interface InfoStock {
   disponible: boolean;
   /** Solo con saboresConStock: stock de cada sabor (null = sin tope). */
   sabores?: Record<string, { nombre: string; disponible: boolean; quedan: number | null }>;
+  /** Stock compartido entre sabores: el tope de la mezcla es el saldo del producto, no el de cada sabor. */
+  compartido?: boolean;
 }
 
 /** Stock por productoId, tomado de la última carta cargada. */
@@ -30,7 +32,7 @@ export interface ExcesoStock {
 }
 
 export function infoStockDe(
-  p: Pick<ProductoCarta, 'controlaStock' | 'quedan' | 'disponible'> & Partial<Pick<ProductoCarta, 'saboresConStock' | 'sabores'>>,
+  p: Pick<ProductoCarta, 'controlaStock' | 'quedan' | 'disponible'> & Partial<Pick<ProductoCarta, 'saboresConStock' | 'sabores' | 'stockCompartidoSabores'>>,
 ): InfoStock {
   const controla = p.controlaStock === true;
   const info: InfoStock = {
@@ -38,6 +40,7 @@ export function infoStockDe(
     quedan: controla && typeof p.quedan === 'number' ? p.quedan : null,
     disponible: p.disponible,
   };
+  if (p.stockCompartidoSabores === true) info.compartido = true;
   if (p.saboresConStock === true) {
     info.sabores = Object.fromEntries(
       (p.sabores ?? []).map((s) => [String(s.id), { nombre: s.nombre, disponible: s.disponible, quedan: s.quedan ?? null }]),
@@ -76,6 +79,10 @@ export function saboresParaLinea(info: InfoStock, lineas: LineaCarrito[], produc
 
 /** Cuántas mezclas de `unidadesPorMezcla` unidades caben para esta línea; null sin límite. */
 export function mezclasDisponibles(info: InfoStock, lineas: LineaCarrito[], productoId: string, unidadesPorMezcla: number, lineaId?: string): number | null {
+  if (info.compartido && info.controlaStock && info.quedan !== null) {
+    const otras = unidadesEnCarrito(lineas.filter((l) => l.id !== lineaId), productoId);
+    return Math.max(0, Math.floor((info.quedan - otras) / Math.max(1, unidadesPorMezcla)));
+  }
   return maximoMezclas(saboresParaLinea(info, lineas, productoId, lineaId), unidadesPorMezcla);
 }
 

@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { PrismaService } from '../../comun/prisma/prisma.service';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { UsuarioAutenticado } from '../acceso/acceso.tipos';
-import { controlaPorSabor, descontarVentaProductos, devolverCortesiaProductos, validarSaboresLinea } from '../stock/producto-controlado';
+import { eligeSabores, descontarVentaProductos, devolverCortesiaProductos, validarSaboresLinea } from '../stock/producto-controlado';
 import { avisoCumpleanosRepetido, etiquetaMotivo, validarMotivoCortesia } from './cortesia.tipos';
 import { partyClienteDelPedido, CANALES_CLIENTE_EN_PARTY } from '../clientes/cliente-del-pedido';
 import { diaCalendarioLima, finDiaLimaIso, hoyLimaIso, inicioDiaLimaIso } from '../../comun/fechas-lima';
@@ -74,7 +74,7 @@ export class CortesiasService {
     const ahora = new Date();
     // Producto por sabor: el sabor elegido se lleva todas las unidades (tamaño × cantidad)
     const enviados = dto.sabores ?? (dto.saborId ? [{ saborId: dto.saborId, cantidad: unidades * cantidad }] : undefined);
-    const sabores = controlaPorSabor(producto)
+    const sabores = eligeSabores(producto)
       ? validarSaboresLinea(producto, unidades, cantidad, enviados, ahora)
       : [];
     const unidadesStock = unidades * cantidad;

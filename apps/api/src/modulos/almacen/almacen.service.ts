@@ -76,6 +76,7 @@ export class AlmacenService {
         id: true,
         nombre: true,
         controla_stock: true,
+        stock_compartido_sabores: true,
         foto_archivo: { select: { ruta: true } },
         categoria: { select: { area: { select: { nombre: true } } } },
         sabores: { where: { activo: true }, orderBy: { nombre: 'asc' }, select: { id: true, nombre: true, activo: true } },
@@ -189,6 +190,7 @@ export class AlmacenService {
         id: true,
         nombre: true,
         controla_stock: true,
+        stock_compartido_sabores: true,
         categoria: { select: { area_id: true } },
         sabores: { where: { activo: true }, select: { id: true, nombre: true, activo: true } },
       },
@@ -312,6 +314,7 @@ export class AlmacenService {
         id: true,
         nombre: true,
         controla_stock: true,
+        stock_compartido_sabores: true,
         categoria: { select: { area_id: true } },
         sabores: { where: { activo: true }, select: { id: true, nombre: true, activo: true } },
       },
@@ -851,7 +854,7 @@ export class AlmacenService {
             where: { producto_id: producto.id, activo: true },
             select: { id: true, nombre: true, activo: true },
           });
-          const porSabor = controlaPorSabor({ controla_stock: producto.controla_stock, sabores: saboresActivos });
+          const porSabor = controlaPorSabor({ controla_stock: producto.controla_stock, stock_compartido_sabores: producto.stock_compartido_sabores, sabores: saboresActivos });
           if (porSabor) {
             if (linea.saborId === undefined || linea.saborId === null || linea.saborId === '') {
               throw new BadRequestException({
@@ -1536,7 +1539,7 @@ export class AlmacenService {
   async obtenerProductosDelDia() {
     // Productos por sabor: su saldo vive en stock_sabor. Se listan con el desglose por sabor (su merma va por registrarMermaProducto).
     const porSabor = await this.prisma.producto.findMany({
-      where: { controla_stock: true, oculto: false, sabores: { some: { activo: true } } },
+      where: { controla_stock: true, stock_compartido_sabores: false, oculto: false, sabores: { some: { activo: true } } },
       orderBy: { nombre: 'asc' },
       select: {
         id: true,

@@ -26,13 +26,23 @@ export const esAgotadoAutomatico = (origen: string | null | undefined) => origen
  * Producto que controla stock POR SABOR: la casilla está marcada, tiene al menos un sabor activo y NO es anfitrión
  * de una oferta COMBO (un Dúo se arma con los grupos del combo, no con una mezcla de sabores propia).
  */
-export function controlaPorSabor(prod: {
+type ProdSabores = {
   controla_stock: boolean;
+  /** «Stock compartido entre sabores»: un solo saldo del producto (tabla `stock`) aunque tenga sabores. */
+  stock_compartido_sabores?: boolean | null;
   sabores?: Array<{ activo?: boolean }> | null;
   ofertasAlcance?: Array<unknown> | null;
-}): boolean {
+};
+
+/** Producto que controla stock, tiene sabores activos y no es anfitrión de combo: la venta elige sabores (con stock por sabor o compartido). */
+export function eligeSabores(prod: ProdSabores): boolean {
   if ((prod.ofertasAlcance ?? []).length > 0) return false;
   return !!prod.controla_stock && (prod.sabores ?? []).some((s) => s.activo !== false);
+}
+
+/** Igual que `eligeSabores`, pero con «Stock compartido entre sabores» encendido el saldo es uno solo y NO es por sabor. */
+export function controlaPorSabor(prod: ProdSabores): boolean {
+  return !prod.stock_compartido_sabores && eligeSabores(prod);
 }
 
 /** Fecha de hoy en hora de Lima, 'YYYY-MM-DD'. */
@@ -201,6 +211,7 @@ export async function descontarVentaProductos(
     select: {
       id: true,
       nombre: true,
+      stock_compartido_sabores: true,
       sabores: { where: { activo: true }, select: { id: true } },
       ofertasAlcance: { where: { tipo: 'COMBO' }, select: { id: true }, take: 1 },
     },
@@ -219,7 +230,8 @@ export async function descontarVentaProductos(
     if (!lugarId) continue;
 
     // Anfitrión de combo (oferta COMBO): no se descuenta por sabor aunque le queden filas de sabor
-    if ((prod.sabores ?? []).length > 0 && (prod.ofertasAlcance ?? []).length === 0) {
+    // Stock compartido entre sabores: todo va al saldo general del producto (sin mirar sabores)
+    if ((prod.sabores ?? []).length > 0 && (prod.ofertasAlcance ?? []).length === 0 && !prod.stock_compartido_sabores) {
       if (a.sabores.size === 0) {
         throw new BadRequestException({
           codigo: 'SABORES_INVALIDOS',
@@ -284,9 +296,16 @@ export async function ajustarVentaProductos(
 ): Promise<{ agotados: bigint[]; saboresAgotados: bigint[] }> {
   type Clave = { productoId: bigint; saborId: bigint | null; delta: number; nombre?: string };
   const claves = new Map<string, Clave>();
+  // Productos con stock compartido entre sabores: se ajustan como un producto sin sabores
+  const idsLineas = [...new Set([...quitar, ...agregar].map((l) => l.productoId))];
+  const compartidos = new Set<string>(
+    idsLineas.length
+      ? (await db.producto.findMany({ where: { id: { in: idsLineas }, stock_compartido_sabores: true }, select: { id: true } })).map((p: any) => p.id.toString())
+      : [],
+  );
   const sumar = (lineas: LineaVentaProducto[], signo: 1 | -1) => {
     for (const l of lineas) {
-      if (l.sabores && l.sabores.length > 0) {
+      if (l.sabores && l.sabores.length > 0 && !compartidos.has(l.productoId.toString())) {
         for (const s of l.sabores) {
           const k = `S:${s.saborId}`;
           const c = claves.get(k) ?? { productoId: l.productoId, saborId: s.saborId, delta: 0, nombre: s.nombre };
@@ -693,6 +712,21 @@ export function estadoSaborCarta(
     disponible: s.activo && !agotado && !(quedan !== null && quedan <= 0),
     quedan,
   };
+}
+
+/**
+ * Sabor tal como lo ve la carta y el admin. Con «Stock compartido entre sabores» el sabor no tiene saldo propio
+ * (quedan null): se ve agotado cuando se acaba el stock general del producto (todos a la vez).
+ */
+export function saborVista(
+  p: { controla_stock: boolean; stock_compartido_sabores?: boolean },
+  s: { id: bigint; nombre: string; activo: boolean; agotado_hasta: Date | null },
+  e: { saldo: number } | undefined,
+  quedanProducto: number | null | undefined,
+) {
+  if (!(p.controla_stock && p.stock_compartido_sabores)) return estadoSaborCarta(s, e, p.controla_stock);
+  const base = estadoSaborCarta(s, e, false);
+  return { ...base, disponible: base.disponible && (quedanProducto ?? 0) > 0 };
 }
 
 /** Nota de los movimientos de producción que suma la apertura del día («Produje hoy»). */

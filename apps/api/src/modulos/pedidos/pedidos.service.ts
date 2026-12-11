@@ -57,7 +57,7 @@ import { leerConfigPropina } from '../propinas/propinas.service';
 import { normalizarPropina, propinaActivaParaCanal } from '../propinas/propinas.util';
 import { StockService } from '../stock/stock.service';
 import { lineasSeparadasDelPedido } from '../stock/separado-programado.util';
-import { LineaVentaProducto, controlaPorSabor, descontarVentaProductos, validarSaboresLinea } from '../stock/producto-controlado';
+import { LineaVentaProducto, controlaPorSabor, eligeSabores, descontarVentaProductos, validarSaboresLinea } from '../stock/producto-controlado';
 import { RequisitoOpcion, lineasDeRequisitosOpcion, requisitosDeOpciones, requisitosFaltantes, saldosDeRequisitos } from '../stock/opcion-requiere';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { validarMotivoCortesia } from '../cortesias/cortesia.tipos';
@@ -597,7 +597,8 @@ export class PedidosService {
     }
 
     // Producto por sabor (controla stock y tiene sabores activos): sus unidades se reparten entre sabores
-    const porSabor = controlaPorSabor(prodDb);
+    // (con «Stock compartido entre sabores» también se eligen sabores, pero el saldo es uno solo)
+    const porSabor = eligeSabores(prodDb);
     const saboresLinea = porSabor
       ? validarSaboresLinea(prodDb, unidadesTamano, cantidad, l.sabores, ahora)
       : [];

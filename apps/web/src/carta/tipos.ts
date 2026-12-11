@@ -74,6 +74,8 @@ export interface ProductoCarta {
   quedan?: number | null;
   /** Stock por sabor (donas y galletas por media docena o docena): se elige cuántas de cada sabor. */
   saboresConStock?: boolean;
+  /** «Stock compartido entre sabores»: un solo «Quedan N» del producto; los sabores no llevan saldo propio. */
+  stockCompartidoSabores?: boolean;
   /** «Alcanza para …» (texto corto), si el producto lo trae. */
   porciones?: string | null;
   /** Alérgenos del producto; solo se muestran con alergenosConfirmados. */

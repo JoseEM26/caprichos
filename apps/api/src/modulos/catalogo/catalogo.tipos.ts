@@ -61,6 +61,8 @@ export interface ProductoCarta {
   agotadoHasta: string | null;
   /** Controla su stock (conteo de apertura). */
   controlaStock: boolean;
+  /** Stock compartido entre sabores: un solo «Quedan N» del producto. */
+  stockCompartidoSabores?: boolean;
   /** Quedan con apertura de hoy (entero, nunca negativo); null si no controla stock o no hay apertura hoy. */
   quedan: number | null;
   /** Hay al menos un sabor disponible para elegir. */
