@@ -223,3 +223,10 @@ describe('envío gratis con promo independiente', () => {
     expect(await envioGratisPorOfertasDelPedido(fakePrisma([indep], lineas), pedido)).toBe(true);
   });
 });
+
+describe('compra mínima en una promo con producto y cantidad', () => {
+  it('un pedido grande de otras cosas NO abre el regalo (solo las unidades del producto)', () => {
+    const o = regalo({ independiente: false, lleva: 2, compra_minima: 16, alcance_producto_id: DONA, alcance_categoria_ids: [], alcance_categoria_id: null });
+    expect(cumpleCondicionRegalo(o, { lineas: [], subtotal: 73 })).toBe(false);
+  });
+});

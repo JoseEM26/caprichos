@@ -264,6 +264,11 @@ function resaltarCoincidencia(texto: string, q: string) {
 
 const PISOS_VACIOS: PisoSalon[] = [];
 
+type PromoRegaloCaja = OfertaItem & { independiente?: boolean; alcanceTamanoValorId?: string | null };
+/** Promo «compra N y llévate regalo» de un producto: el cajero la agrega con un botón (el servidor pone el regalo a S/ 0). */
+const esPromoRegaloCaja = (o: PromoRegaloCaja): boolean =>
+  o.tipo === 'REGALO' && o.independiente === true && o.activo !== false && o.vigenteAhora !== false && !!o.alcanceProductoId && Number(o.lleva) > 0;
+
 /** Combos de la carta + el motivo por el que alguno está agotado (solo para el personal; la carta pública no lo trae). */
 async function cargarCombosConMotivo(): Promise<OfertaItem[]> {
   const r = await api.get<OfertaItem[]>('/carta/ofertas');
@@ -1143,6 +1148,30 @@ export function ModalNuevoPedidoMesa({
     setLineaEnCambio(null);
     if (i < 0) return [...prev, ...nuevas];
     return [...prev.slice(0, i), ...nuevas, ...prev.slice(i + 1)];
+  };
+
+  // Promo de regalo (p. ej. 2 carrot cake + 1 gratis): entra el paquete marcado con la promo y el servidor suma el regalo a S/ 0
+  const agregarPromoRegalo = (o: PromoRegaloCaja) => {
+    const prod = categorias.flatMap((c) => c.productos).find((p) => String(p.id) === String(o.alcanceProductoId));
+    if (!prod) return;
+    const tam = o.alcanceTamanoValorId ? prod.tamanos.find((t) => String(t.tamanoValorId) === String(o.alcanceTamanoValorId)) : undefined;
+    if (prod.tamanos.length > 0 && !tam) return;
+    const cant = Number(o.lleva);
+    const unit = Number(tam ? tam.precio : prod.precio);
+    const nueva: LineaPedidoMesa = {
+      id: `${prod.id}-promo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      productoId: prod.id,
+      nombre: `🎁 ${prod.nombre} · ${cant} + ${Number(o.regaloCantidad) || 1} gratis`,
+      tamanoId: tam?.id,
+      tamanoNombre: tam?.nombre,
+      cantidad: cant,
+      precioUnitario: unit,
+      precioTotal: unit * cant,
+      opciones: [],
+      ofertaId: String(o.id),
+      unidadesTamano: tam?.unidades,
+    };
+    setLineas((prev) => insertarEnLugar(prev, [nueva]));
   };
 
   // Agregar producto desde VentanaOpcionesProducto
@@ -3325,6 +3354,17 @@ export function ModalNuevoPedidoMesa({
             <div className="np-items">
               {/* IZQUIERDA: Catálogo de productos */}
               <div className="np-catalogo">
+                {!edicion && !extra && ofertasCombo.filter((o) => esPromoRegaloCaja(o as PromoRegaloCaja)).map((o) => (
+                  <button
+                    key={o.id}
+                    type="button"
+                    data-testid={`promo-regalo-${o.id}`}
+                    onClick={() => agregarPromoRegalo(o as PromoRegaloCaja)}
+                    style={{ margin: '0 0 8px', minHeight: 44, width: '100%', borderRadius: 12, border: '1.5px solid var(--cp-orange)', background: 'var(--cp-cream)', color: 'var(--cp-navy)', fontWeight: 800, fontSize: 13, cursor: 'pointer', textAlign: 'left', padding: '6px 12px' }}
+                  >
+                    {`🎁 ${o.nombre} · Agregar ${Number(o.lleva)} + ${Number(o.regaloCantidad) || 1} gratis`}
+                  </button>
+                ))}
                 {/* Categorías en tira horizontal (sticky) */}
                 <div className="np-filtros">
                 <BarraCategorias

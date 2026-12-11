@@ -62,7 +62,8 @@ export function cumpleCondicionRegalo(o: OfertaCondicion, ctx: Pick<ContextoRega
   }
   const unidades = ctx.lineas.filter((l) => aplicaLinea(o, l)).reduce((suma, l) => suma + l.cantidad, 0);
   const porCantidad = o.lleva != null && unidades >= o.lleva;
-  const porMonto = o.compra_minima != null && ctx.subtotal >= Number(o.compra_minima);
+  // Con un producto y una cantidad exigidos («2 carrot cake»), la compra mínima no abre el regalo: cualquier pedido de ese monto lo llevaría
+  const porMonto = o.compra_minima != null && ctx.subtotal >= Number(o.compra_minima) && !(o.alcance_producto_id != null && o.lleva != null && o.lleva > 0);
   return porCantidad || porMonto;
 }
 
