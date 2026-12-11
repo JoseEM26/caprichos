@@ -1887,6 +1887,11 @@ export class CatalogoService implements OnApplicationBootstrap {
     let areaId: bigint;
     if (dto.areaId) {
       areaId = this.parsearId(dto.areaId);
+    } else if (dto.entraCocina !== false && !dto.areaId) {
+      throw new BadRequestException({
+        codigo: 'AREA_REQUERIDA',
+        mensaje: 'El área de cocina es requerida (o marca que no entra en cocina)',
+      });
     } else {
       const primeraArea = await this.prisma.areaCocina.findFirst({
         where: { activo: true },

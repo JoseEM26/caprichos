@@ -5,8 +5,9 @@ export class CrearCategoriaDto {
   @IsNotEmpty({ message: 'El nombre de la categoría es requerido' })
   nombre!: string;
 
-  @IsNotEmpty({ message: 'El área de cocina es requerida' })
-  areaId!: string | number;
+  /** Opcional: una categoría que no entra en cocina (venta directa) no manda área; el servicio usa la primera activa. */
+  @IsOptional()
+  areaId?: string | number;
 
   @IsOptional()
   @IsInt({ message: 'El orden debe ser un entero' })

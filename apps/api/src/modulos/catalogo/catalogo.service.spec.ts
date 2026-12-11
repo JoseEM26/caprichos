@@ -640,6 +640,16 @@ describe('CatalogoService', () => {
       expect(res.entraCocina).toBe(false);
     });
 
+    it('sin área y sin la casilla «no entra en cocina» responde AREA_REQUERIDA; con la casilla se crea sin área', async () => {
+      prisma.categoria.findFirst = jest.fn().mockResolvedValue(null);
+      prisma.areaCocina.findFirst = jest.fn().mockResolvedValue({ id: BigInt(2) });
+      prisma.categoria.aggregate = jest.fn().mockResolvedValue({ _max: { orden: 5 } });
+      prisma.categoria.create = jest.fn().mockResolvedValue({ id: BigInt(13), nombre: 'TERMO', area_id: BigInt(2), orden: 6, lleva_opciones: true, oculta: false, entra_cocina: false });
+      await expect(service.crearCategoria({ nombre: 'TERMO' })).rejects.toMatchObject({ response: { codigo: 'AREA_REQUERIDA' } });
+      const res = await service.crearCategoria({ nombre: 'TERMO', entraCocina: false });
+      expect(res.entraCocina).toBe(false);
+    });
+
     it('por defecto una categoría nueva entra en cocina', async () => {
       prisma.categoria.findFirst = jest.fn().mockResolvedValue(null);
       prisma.categoria.aggregate = jest.fn().mockResolvedValue({ _max: { orden: 1 } });
