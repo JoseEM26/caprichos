@@ -1309,6 +1309,31 @@ describe('OfertasService', () => {
       expect(res.detalles.some((d) => d.nombre === '2x1 ICED COFFE')).toBe(true);
     });
 
+    it('una promo LLEVA_PAGA guardada sin lleva/paga ni alcance NO descuenta nada (antes suponía 2x1 en toda la carta)', async () => {
+      prismaMock.reglaAcumulacion.upsert.mockResolvedValueOnce({ id: 1, cupon_con_descuento: true, promo_con_descuento: true });
+      prismaMock.producto.findMany.mockResolvedValueOnce([
+        { id: 20n, categoria_id: 3n, no_suma_beneficios: false },
+        { id: 21n, categoria_id: 3n, no_suma_beneficios: false },
+      ]);
+      prismaMock.oferta.findMany.mockResolvedValueOnce([
+        {
+          id: 14n, tipo: 'LLEVA_PAGA', nombre: '3er carrot cake', lleva: null, paga: null,
+          alcance_categoria_id: null, alcance_producto_id: null, descuento_tipo: 'MONTO', descuento_valor: new Prisma.Decimal(16),
+          compra_minima: null, dias: [], hora_desde: null, hora_hasta: null, fecha_desde: null, fecha_hasta: null,
+          canales: ['CARTA', 'CAJA'], limite_usos: null, usos_actuales: 0, activo: true,
+        },
+      ]);
+      const res = await service.calcularDescuentosParaPedido({
+        subtotal: 73,
+        lineas: [
+          { productoId: 20n, cantidad: 2, subtotal: 37.5, precioUnitario: 18.75, noSumaBeneficios: false },
+          { productoId: 21n, cantidad: 2, subtotal: 35.5, precioUnitario: 17.75, noSumaBeneficios: false },
+        ],
+        canal: 'CAJA',
+      });
+      expect(res.descuentoTotal).toBe(0);
+    });
+
     it('sigue bonificando el 2x1 de un producto normal aunque exista un combo en la base', async () => {
       prismaMock.reglaAcumulacion.upsert.mockResolvedValueOnce({ id: 1, cupon_con_descuento: false });
       prismaMock.oferta.findMany

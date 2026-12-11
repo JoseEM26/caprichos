@@ -2229,8 +2229,10 @@ export class OfertasService {
           monto = Math.min(valor, baseLinea);
         }
       } else if (d.tipo === 'LLEVA_PAGA') {
-        const lleva = d.lleva || 2;
-        const paga = d.paga || 1;
+        // Sin sus cantidades no hay promo: nunca se supone «2x1» (una oferta guardada sin lleva/paga descontaba media carta)
+        if (!d.lleva || !d.paga) continue;
+        const lleva = d.lleva;
+        const paga = d.paga;
         if (lleva <= paga || lleva <= 0) continue;
 
         let matching: typeof lineasElegibles = [];
