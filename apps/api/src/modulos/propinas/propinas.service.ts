@@ -15,8 +15,8 @@ export class PropinasService {
 
   /**
    * Acumulado de propinas de un mes calendario de Lima. Cuenta lo COBRADO (cobro vigente: un cobro anulado
-   * sale). Una DEVOLUCIÓN de pedido resta su propina el día en que se devuelve, por el medio del cobro
-   * (efectivo o digital): es el mismo criterio que el cierre de caja (calcularMontosCaja), así que no divergen.
+   * sale). La propina NO se devuelve al cliente en una devolución de pedido: se queda en el día de su cobro
+   * (mismo criterio que el cierre de caja), así que `devuelto` es siempre 0 (campo conservado por compatibilidad).
    */
   async resumenMes(anio: number, mes: number) {
     if (!Number.isInteger(anio) || anio < 2000 || anio > 2100 || !Number.isInteger(mes) || mes < 1 || mes > 12) {
@@ -25,52 +25,27 @@ export class PropinasService {
     const { inicio, fin } = rangoMesLima(anio, mes);
     const filas = await this.filasCobradas(inicio, fin);
     const resumen = resumirPropinas(filas);
-    const devuelto = Math.round(filas.filter((f) => f.propina < 0).reduce((a, f) => a - f.propina, 0) * 100) / 100;
-    return { anio, mes, ...resumen, devuelto };
+    return { anio, mes, ...resumen, devuelto: 0 };
   }
 
   /**
-   * Filas de propina de un rango [inicio, fin): cada cobro vigente suma el día del cobro y cada devolución resta
-   * (en negativo) el día en que se devuelve. Es la fuente única del acumulado del mes y del reparto por día.
+   * Filas de propina de un rango [inicio, fin): cada cobro vigente suma el día del cobro. No se resta nada por
+   * devoluciones de pedido (la propina no se devuelve). Fuente única del acumulado del mes y del reparto por día.
    */
   private async filasCobradas(inicio: Date, fin: Date) {
-    const [cobrados, devueltos] = await Promise.all([
-      this.prisma.cobroPago.findMany({
-        where: { propina: { gt: 0 }, cobro: { anulado_en: null, en: { gte: inicio, lt: fin } } },
-        select: { medio: true, propina: true, cobro: { select: { en: true, pedido: { select: { canal: true } } } } },
-      }),
-      this.prisma.devolucionPedido.findMany({
-        where: { creado_en: { gte: inicio, lt: fin } },
-        select: {
-          creado_en: true,
-          pedido: {
-            select: {
-              canal: true,
-              cobros: { where: { anulado_en: null }, select: { pagos: { select: { medio: true, propina: true } } } },
-            },
-          },
-        },
-      }),
-    ]);
-    return [
-      ...cobrados.map((f) => ({
-        en: f.cobro.en,
-        medio: f.medio,
-        canal: f.cobro.pedido.canal,
-        propina: Number(f.propina),
-      })),
-      // Devolución: propina de cada renglón del cobro vigente, en negativo, el día de la devolución
-      ...devueltos.flatMap((d) =>
-        d.pedido.cobros.flatMap((c) =>
-          c.pagos
-            .filter((p) => Number(p.propina) > 0)
-            .map((p) => ({ en: d.creado_en, medio: p.medio, canal: d.pedido.canal, propina: -Number(p.propina) })),
-        ),
-      ),
-    ];
+    const cobrados = await this.prisma.cobroPago.findMany({
+      where: { propina: { gt: 0 }, cobro: { anulado_en: null, en: { gte: inicio, lt: fin } } },
+      select: { medio: true, propina: true, cobro: { select: { en: true, pedido: { select: { canal: true } } } } },
+    });
+    return cobrados.map((f) => ({
+      en: f.cobro.en,
+      medio: f.medio,
+      canal: f.cobro.pedido.canal,
+      propina: Number(f.propina),
+    }));
   }
 
-  /** Propina neta de cada día de Lima entre dos fechas AAAA-MM-DD (incluidas): cobros menos devoluciones. */
+  /** Propina neta de cada día de Lima entre dos fechas AAAA-MM-DD (incluidas): cobros vigentes (sin restar devoluciones). */
   async totalesPorDia(desde: string, hasta: string): Promise<Array<{ fecha: string; total: number }>> {
     const inicio = new Date(`${desde}T00:00:00-05:00`);
     const fin = new Date(new Date(`${hasta}T00:00:00-05:00`).getTime() + 86_400_000);

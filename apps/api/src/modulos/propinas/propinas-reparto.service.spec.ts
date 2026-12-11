@@ -2,6 +2,7 @@ import { CLAVE_PERMISO } from '../acceso/permiso.decorator';
 import { UsuarioAutenticado } from '../acceso/acceso.tipos';
 import { PropinasMiController, PropinasRepartoController } from './propinas-reparto.controller';
 import { PropinasRepartoService, mesTerminado } from './propinas-reparto.service';
+import { PropinasService } from './propinas.service';
 
 // El controlador importa el guard (que arrastra @nestjs/jwt, solo ESM): aquí solo se leen los metadatos.
 jest.mock('../acceso/acceso.guard', () => ({ AccesoGuard: class AccesoGuardFalso {} }));
@@ -163,6 +164,23 @@ describe('PropinasRepartoService: cálculo proporcional', () => {
     });
     expect((await sinParticipantes.servicio.vista(2026, 11, AHORA)).previa.error).toMatchObject({ codigo: 'SIN_PARTICIPANTES' });
     expect(sinParticipantes.prisma.propinaReparto.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('PropinasRepartoService: devoluciones y PROPINAS_NEGATIVAS', () => {
+  it('con el PropinasService real, una devolución mayor que las propinas del mes no resta ni dispara PROPINAS_NEGATIVAS', async () => {
+    const prismaProp: any = {
+      cobroPago: { findMany: jest.fn(async () => [{ medio: 'EFECTIVO', propina: 5, cobro: { en: new Date('2026-11-06T15:00:00Z'), pedido: { canal: 'CARTA' } } }]) },
+      // si el código aún consultara devoluciones, restaría 50 y el total saldría negativo
+      devolucionPedido: { findMany: jest.fn(async () => [{ creado_en: new Date('2026-11-08T14:00:00Z'), pedido: { canal: 'CARTA', cobros: [{ pagos: [{ medio: 'EFECTIVO', propina: 50 }] }] } }]) },
+    };
+    const base = crear({ horas: [persona(2, 'Ana', { horas: 10 })], personas: personasDe([2], ['Ana']) });
+    const servicio = new PropinasRepartoService((base.servicio as any).prisma, new PropinasService(prismaProp), { horasTrabajadasDelMes: jest.fn(async () => [persona(2, 'Ana', { horas: 10 })]) } as any, base.auditoria, {} as any);
+
+    const { previa } = await servicio.vista(2026, 11, AHORA);
+
+    expect(previa.error).toBeNull();
+    expect(previa.totalPropinas).toBe(5);
   });
 });
 

@@ -1,6 +1,6 @@
 import { PropinasService } from './propinas.service';
 
-/** Acumulado: el cobro suma en su día y la devolución resta el día en que se devuelve (mismo criterio que el cierre). */
+/** Acumulado: el cobro suma en su día; la devolución de un pedido NO resta propina (no se devuelve al cliente). */
 describe('PropinasService', () => {
   function crearServicio(opts: { cobros?: unknown[]; devueltos?: unknown[]; pedidos?: unknown[] }) {
     const prisma: any = {
@@ -11,40 +11,34 @@ describe('PropinasService', () => {
     return { servicio: new PropinasService(prisma), prisma };
   }
 
-  it('resumenMes: cobros del mes menos la propina devuelta el día de la devolución, por medio original', async () => {
+  it('resumenMes: un pedido devuelto conserva su propina en el día del cobro; no hay fila negativa el día de la devolución', async () => {
+    // La propina no se devuelve al cliente: antes se restaba (-4 el día 08); ahora esa devolución se ignora.
     const { servicio, prisma } = crearServicio({
       cobros: [
         { medio: 'EFECTIVO', propina: 10, cobro: { en: new Date('2026-11-06T15:00:00Z'), pedido: { canal: 'CARTA' } } },
         { medio: 'YAPE', propina: 8.5, cobro: { en: new Date('2026-11-07T15:00:00Z'), pedido: { canal: 'WHATSAPP' } } },
       ],
       devueltos: [
-        {
-          creado_en: new Date('2026-11-08T14:00:00Z'),
-          pedido: {
-            canal: 'CARTA',
-            cobros: [{ pagos: [{ medio: 'EFECTIVO', propina: 4 }] }],
-          },
-        },
+        { creado_en: new Date('2026-11-08T14:00:00Z'), pedido: { canal: 'CARTA', cobros: [{ pagos: [{ medio: 'EFECTIVO', propina: 4 }] }] } },
       ],
     });
 
     const r = await servicio.resumenMes(2026, 11);
 
-    expect(r.total).toBe(14.5);
-    expect(r.efectivo).toBe(6);
+    expect(r.total).toBe(18.5);
+    expect(r.efectivo).toBe(10);
     expect(r.digital).toBe(8.5);
-    expect(r.devuelto).toBe(4);
-    // la devolución cae en su propio día (08), no en el del cobro
+    expect(r.devuelto).toBe(0);
     expect(r.porDia).toEqual([
       { fecha: '2026-11-06', total: 10, efectivo: 10, digital: 0 },
       { fecha: '2026-11-07', total: 8.5, efectivo: 0, digital: 8.5 },
-      { fecha: '2026-11-08', total: -4, efectivo: -4, digital: 0 },
     ]);
-    // el rango del mes se pide por fecha de cobro y de devolución
-    expect(prisma.devolucionPedido.findMany.mock.calls[0][0].where.creado_en.gte.toISOString()).toBe('2026-11-01T05:00:00.000Z');
+    expect(r.porDia.some((d) => d.total < 0)).toBe(false);
+    // ya no se consultan devoluciones de pedido
+    expect(prisma.devolucionPedido.findMany).not.toHaveBeenCalled();
   });
 
-  it('totalesPorDia: propina neta de cada día de Lima (la devolución resta el día en que se devuelve)', async () => {
+  it('totalesPorDia: la devolución no resta ni crea un día negativo', async () => {
     const { servicio } = crearServicio({
       cobros: [
         { medio: 'EFECTIVO', propina: 10, cobro: { en: new Date('2026-11-06T15:00:00Z'), pedido: { canal: 'CARTA' } } },
@@ -52,10 +46,15 @@ describe('PropinasService', () => {
       ],
       devueltos: [{ creado_en: new Date('2026-11-08T14:00:00Z'), pedido: { canal: 'CARTA', cobros: [{ pagos: [{ medio: 'EFECTIVO', propina: 4 }] }] } }],
     });
-    expect(await servicio.totalesPorDia('2026-11-02', '2026-11-08')).toEqual([
-      { fecha: '2026-11-06', total: 15 },
-      { fecha: '2026-11-08', total: -4 },
-    ]);
+    expect(await servicio.totalesPorDia('2026-11-02', '2026-11-08')).toEqual([{ fecha: '2026-11-06', total: 15 }]);
+  });
+
+  it('pedido sin devolución: igual que antes (suma por día y medio)', async () => {
+    const { servicio } = crearServicio({
+      cobros: [{ medio: 'TARJETA', propina: 3, cobro: { en: new Date('2026-11-06T15:00:00Z'), pedido: { canal: 'CAJA' } } }],
+    });
+    const r = await servicio.resumenMes(2026, 11);
+    expect(r).toMatchObject({ total: 3, digital: 3, efectivo: 0, devuelto: 0 });
   });
 
   it('resumenMes cuenta igual la propina de MOZO y CAJA con pago mixto (propina por renglón) y la de CARTA; sin filtrar por canal', async () => {
