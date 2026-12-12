@@ -55,4 +55,18 @@ describe('Carta: banner que lleva a una promoción', () => {
     await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Banner promo' })[1]); });
     expect(mockAbrirModal).not.toHaveBeenCalled();
   });
+
+  it('«Ver promociones» lleva a la sección Promociones sin elegir una', async () => {
+    pintar(datos([oferta({})], { tipo: 'PROMOCIONES' }));
+    await tocar();
+    expect(screen.getByTestId('categoria-promociones')).toBeInTheDocument();
+    expect(mockAbrirModal).not.toHaveBeenCalled();
+  });
+
+  it('«Ver promociones» sin promociones cae a la carta sin error', async () => {
+    pintar(datos([], { tipo: 'PROMOCIONES' }));
+    await tocar();
+    expect(mockAbrirModal).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Banner promo' })).toBeInTheDocument();
+  });
 });

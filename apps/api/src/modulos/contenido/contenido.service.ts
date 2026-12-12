@@ -448,9 +448,22 @@ export class ContenidoService {
           ).map((o: any) => o.id.toString())
         : [],
     );
+    // «Ver promociones»: solo enlaza si hoy hay al menos una promoción vigente visible en la carta
+    let hayPromos = false;
+    if (lista.some((b) => b.enlace?.tipo === 'PROMOCIONES')) {
+      hayPromos =
+        (await this.prisma.oferta.count({
+          where: {
+            activo: true,
+            archivada: false,
+            visible_carta: true,
+            AND: [{ OR: [{ fecha_desde: null }, { fecha_desde: { lte: hoyFecha } }] }, { OR: [{ fecha_hasta: null }, { fecha_hasta: { gte: hoyFecha } }] }],
+          },
+        })) > 0;
+    }
     const imagenes = lista.map((b) => {
       const t = b.enlace?.tipo;
-      if ((t === 'CATEGORIA' && !okCat.has(b.enlace.valor)) || (t === 'PRODUCTO' && !okProd.has(b.enlace.valor)) || (t === 'OFERTA' && !okOf.has(b.enlace.valor))) {
+      if ((t === 'PROMOCIONES' && !hayPromos) || (t === 'CATEGORIA' && !okCat.has(b.enlace.valor)) || (t === 'PRODUCTO' && !okProd.has(b.enlace.valor)) || (t === 'OFERTA' && !okOf.has(b.enlace.valor))) {
         const { enlace: _x, ...sin } = b;
         return sin;
       }

@@ -33,4 +33,11 @@ describe('Banners del Diseñador: destino promoción', () => {
     expect(screen.getByRole('option', { name: 'Promoción no disponible' })).toBeInTheDocument();
     expect(screen.getByRole('alert').textContent).toContain('promoción');
   });
+
+  it('el selector lista «Ver promociones (Descuentos)» (también sin promociones) y al elegirla guarda el tipo sin id', () => {
+    const cambia = montar(banner());
+    expect(screen.getByRole('option', { name: 'Ver promociones (Descuentos)' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Enlace del banner 1'), { target: { value: 'PROMOCIONES' } });
+    expect(cambia.mock.calls.at(-1)![0][0].enlace).toEqual({ tipo: 'PROMOCIONES' });
+  });
 });

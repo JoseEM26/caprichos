@@ -364,6 +364,9 @@ function ContenidoCartaPublica({ vistaPrevia, paginaInicial }: { vistaPrevia?: V
       // Combo con producto propio (Dúo, Cajita): se pide desde su ventana de producto
       const propio = ofe?.alcanceProductoId ? categorias.flatMap((c) => c.productos).find((p) => String(p.id) === String(ofe.alcanceProductoId)) : null;
       if (propio) return abrirModalProducto(propio);
+    } else if (e.tipo === 'PROMOCIONES') {
+      // Toda la sección Descuentos, sin elegir una promoción; si no hay promociones, cae a la carta
+      if (ofertasPromo.length > 0) return irAPromociones();
     } else if (e.tipo === 'CATEGORIA') {
       const cat = categorias.find((c) => c.id === e.valor);
       if (cat) {

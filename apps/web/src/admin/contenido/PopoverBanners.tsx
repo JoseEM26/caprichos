@@ -240,6 +240,7 @@ export function PopoverBanners({ imagenes, intervaloSeg, categorias, productos, 
                       if (t === 'CARTA') setEnlace(b.id, { tipo: 'CARTA' });
                       else if (t === 'CATEGORIA') setEnlace(b.id, categorias[0] ? { tipo: 'CATEGORIA', valor: categorias[0].id } : undefined);
                       else if (t === 'PRODUCTO') setEnlace(b.id, productos[0] ? { tipo: 'PRODUCTO', valor: productos[0].id } : undefined);
+                      else if (t === 'PROMOCIONES') setEnlace(b.id, { tipo: 'PROMOCIONES' });
                       else if (t === 'OFERTA') setEnlace(b.id, ofertas[0] ? { tipo: 'OFERTA', valor: ofertas[0].id } : undefined);
                       else setEnlace(b.id, undefined);
                     }}
@@ -248,6 +249,7 @@ export function PopoverBanners({ imagenes, intervaloSeg, categorias, productos, 
                     <option value="CARTA">La carta</option>
                     <option value="CATEGORIA">Una categoría</option>
                     <option value="PRODUCTO">Un producto</option>
+                    <option value="PROMOCIONES">Ver promociones (Descuentos)</option>
                     {ofertas.length > 0 && <option value="OFERTA">Una promoción</option>}
                     <option value="URL">Enlace externo</option>
                   </select>

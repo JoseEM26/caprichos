@@ -25,7 +25,7 @@ describe('Banner que redirige a una promoción', () => {
       rankingMes: { findMany: jest.fn().mockResolvedValue([]) },
       novedad: { findMany: jest.fn().mockResolvedValue([]) },
       destacada: { findMany: jest.fn().mockResolvedValue([]) },
-      oferta: { findMany: jest.fn().mockResolvedValue([]) },
+      oferta: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
       categoria: { findMany: jest.fn().mockResolvedValue([]) },
       producto: { findMany: jest.fn().mockResolvedValue([]) },
     };
@@ -75,5 +75,32 @@ describe('Banner que redirige a una promoción', () => {
   it('si la promoción caducó, se apagó o se archivó el banner cae a la carta (sin enlace)', async () => {
     prisma.oferta.findMany.mockResolvedValue([]);
     expect((await publica()).enlace).toBeUndefined();
+  });
+
+  describe('destino «Ver promociones» (sin elegir una)', () => {
+    it('lo guarda sin id', async () => {
+      await service.guardarBorradorDiseno({ contenido: { banner: banner({ tipo: 'PROMOCIONES' }) } } as any, usuario);
+      expect(prisma.versionCarta.create.mock.calls[0][0].data.contenido.banner.imagenes[0].enlace).toEqual({ tipo: 'PROMOCIONES' });
+    });
+
+    it('rechaza un tipo inválido', async () => {
+      await expect(service.guardarBorradorDiseno({ contenido: { banner: banner({ tipo: 'PROMOS' }) } } as any, usuario)).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    const publicaP = async () => {
+      prisma.versionCarta.findFirst.mockResolvedValue({ id: BigInt(2), decoracion: 'NINGUNO', organizacion: 'SECCIONES', contenido: { banner: banner({ tipo: 'PROMOCIONES' }) }, publicada_en: null });
+      return ((await service.obtenerContenidoPublicoCarta()) as any).banner.imagenes[0];
+    };
+
+    it('la carta pública lo conserva si hoy hay promociones vigentes', async () => {
+      prisma.oferta.count.mockResolvedValue(2);
+      expect((await publicaP()).enlace).toEqual({ tipo: 'PROMOCIONES' });
+      expect(prisma.oferta.count.mock.calls[0][0].where).toMatchObject({ activo: true, archivada: false, visible_carta: true });
+    });
+
+    it('lo quita si no hay promociones vigentes', async () => {
+      prisma.oferta.count.mockResolvedValue(0);
+      expect((await publicaP()).enlace).toBeUndefined();
+    });
   });
 });

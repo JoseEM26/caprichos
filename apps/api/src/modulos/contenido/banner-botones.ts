@@ -27,7 +27,7 @@ const activo = (v: unknown) => v !== false;
 export const MODOS_BANNER = ['MES', 'IMAGENES'] as const;
 export const MAX_BANNERS_IMAGEN = 8;
 export const INTERVALO_BANNER = { min: 3, max: 15, defecto: 5 };
-export const TIPOS_ENLACE_BANNER = ['CARTA', 'CATEGORIA', 'PRODUCTO', 'OFERTA', 'URL'] as const;
+export const TIPOS_ENLACE_BANNER = ['CARTA', 'CATEGORIA', 'PRODUCTO', 'OFERTA', 'PROMOCIONES', 'URL'] as const;
 const MAX_ALT = 150;
 
 /** Imagen propia: ruta de archivos subidos o https. Nunca javascript:, data: ni http plano. */
@@ -56,7 +56,7 @@ function enlace(e: any, estricto: boolean, pos: number): { tipo: string; valor?:
     if (estricto) throw new BadRequestException(`Banner ${pos}: tipo de enlace no válido`);
     return undefined;
   }
-  if (tipo === 'CARTA') return { tipo };
+  if (tipo === 'CARTA' || tipo === 'PROMOCIONES') return { tipo };
   if (tipo === 'URL') {
     const url = urlHttpsSegura(e.valor);
     if (!url) {
