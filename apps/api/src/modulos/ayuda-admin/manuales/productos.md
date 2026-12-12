@@ -70,10 +70,19 @@ Para productos que se acaban en el dia. Los insumos (leche, harina) se siguen co
 4. El saldo siempre es el tope de venta, haya o no apertura de hoy: no se puede vender mas de lo que hay.
 Despues: [[apertura]]
 
+## Como se hace: Poner mas de una imagen a un producto
+1. Abre el producto (Editar), pestana Datos, seccion "Mas imagenes" (debajo de la imagen principal).
+2. Pulsa "Agregar imagenes" y elige varias fotos a la vez (hasta 10 extra). Se guardan al instante.
+3. Con las flechas de cada miniatura las ordenas; "Quitar" la borra. La imagen principal siempre va primero.
+4. En la carta, la ventana del producto muestra un carrusel grande (flechas, puntos o deslizar con el dedo). Si el sabor o el tamano elegido tiene foto propia (y esta activo "Mostrar imagenes"), el carrusel salta a esa foto. Tambien se ve en Caja y mozo al armar el pedido.
+
+## Como se hace: Enlazar una opcion con el stock de otro producto
+La pestana "Stock de opciones" (dentro de Tamanos y opciones) solo aparece si alguna opcion ya se lleva stock de otro producto o si el producto es un combo. Sirve para opciones como "2 Donas", que descuentan 2 del producto Dona. Una opcion que no consume stock (por ejemplo un color) no necesita nada ahi. Para el primer enlace, usa el boton "Enlazar una opcion con el stock de otro producto" en "Preguntas al cliente".
+
 ## Como se hace: Configurar sabores y unidades por tamano (donas y galletas)
-1. En el editor del producto, en "Sabores o variantes" agrega cada sabor en "Nuevo sabor (ej.: Pistacho, Nutella, Americana)". Cada sabor se marca Disponible o Agotado tocandolo, y muestra "Quedan N" o "Sin apertura hoy". Los sabores son las opciones que el cliente elige (relleno, sabor) y tambien las usa el bot de WhatsApp.
+1. En el editor del producto, en "Sabores o variantes" agrega cada sabor en "Nuevo sabor (ej.: Pistacho, Nutella, Americana)". Cada sabor se marca Disponible o Agotado tocandolo, y muestra "Quedan N" o "Sin apertura hoy". Los sabores son las opciones que el cliente elige (relleno, sabor) y tambien las usa el bot de WhatsApp. Los sabores sirven tambien para COLORES (por ejemplo, termos): agrega un "sabor" por cada color. Con "Controlar stock" activo, la apertura del dia pide la cantidad de cada uno y la carta muestra "Quedan N" por cada uno.
 2. El stock de cada sabor no se escribe aqui: se registra en Apertura del dia (Almacen).
-3. En Tamanos y precios, en la columna Unidades escribe cuantas unidades incluye cada tamano: Unidad 1, 1/2 docena 6, Docena 12. Asi, vender una media docena descuenta 6 del stock, y el tope en la carta se calcula en unidades.
+3. En Tamanos y precios, en la columna Unidades escribe cuantas unidades incluye cada tamano: Unidad 1, 1/2 docena 6, Docena 12. Asi, vender una media docena descuenta 6 del stock (un tamano no lleva conteo propio: el stock se cuenta por producto o por sabor), y el tope en la carta se calcula en unidades.
 4. El cliente reparte las unidades de la media docena o docena entre sabores (selector con "Completo" cuando termina de repartir, atajo "Todas del mismo sabor"). Si el producto se vende por unidad (sin tamano o tamano de 1 unidad), el cliente no elige una cantidad antes: usa los botones - y + de cada sabor, ve "Llevas N" y pulsa "Agregar N al pedido" (por ejemplo 3 Fresa y 2 Oreo en un solo paso). En cocina, mis pedidos y etiquetas se ve el reparto, por ejemplo "2 Fresa · 3 Oreo".
 5. Los sabores sin stock salen bloqueados ("No hay stock" o "Solo quedan N de X"); al llegar a 0 ese sabor se marca Agotado solo.
 6. Galletas sin sabores: la galleta (por ejemplo choco chips) lleva un stock unico por producto, en unidades, sin sabores; la media docena descuenta 6.

@@ -4,6 +4,7 @@ import { ModalConPestanas, PestanaModal } from '../../comun/ModalConPestanas';
 import { Confirmar } from '../../comun/Confirmar';
 import { IndicadorSubida } from '../../comun/IndicadorSubida';
 import { Tip } from './ayudaOpciones';
+import { GaleriaProducto } from './GaleriaProducto';
 import { FotoMini, InterruptorImagenes } from '../../comun/FotoMini';
 import type { CategoriaAdmin, ProductoAdmin, SaborItem } from './catalogoApi';
 import './editor-opciones.css';
@@ -107,6 +108,8 @@ export function EditarProductoModal(p: EditarProductoModalProps) {
           </div>
         </div>
       </section>
+
+      <GaleriaProducto productoId={p.producto.id} principalUrl={p.fotoUrl} inicial={p.producto.imagenes ?? []} puedeEditar={p.puedeEditar} />
 
       <section className="ep-sec" aria-label="Alcance y alérgenos">
         <h3 className="ep-h">Alcance y alérgenos</h3>
@@ -225,13 +228,13 @@ export function EditarProductoModal(p: EditarProductoModalProps) {
         <h3 className="ep-h">
           Sabores o variantes
           <Tip etiqueta="Sabores o variantes"
-            texto="Son las opciones que el cliente elige al pedir este producto (p. ej. el relleno o sabor de una dona). El bot de WhatsApp las ofrece al pedir y los avisos de agotados también las usan. Toca «Disponible» o «Agotado» para cada una." />
+            texto="Son las variantes que el cliente elige al pedir este producto: el sabor de una dona o el COLOR de un termo. El bot de WhatsApp las ofrece al pedir y los avisos de agotados también las usan. Con «Controlar stock» activo, la apertura del día pide la cantidad de cada una y la carta muestra «Quedan N» por cada una. Toca «Disponible» o «Agotado» para cada una." />
         </h3>
         {p.sabores.length > 0 && (
           <InterruptorImagenes marcado={p.mostrarImagenesSabores === true} texto="Mostrar imágenes de los sabores" deshabilitado={bloqueado}
             alCambiar={(v) => p.setMostrarImagenesSabores?.(v)} />
         )}
-        {p.sabores.length === 0 && <div className="eo-micro">Este producto no tiene sabores. Agrega uno abajo si el cliente elige entre varios.</div>}
+        {p.sabores.length === 0 && <div className="eo-micro">Este producto no tiene sabores. Sirven también para COLORES (por ejemplo, en termos): agrega uno abajo por cada color o sabor. Con «Controlar stock» activo, la apertura del día pide la cantidad de cada uno y la carta muestra «Quedan N» por cada uno.</div>}
         <div className="ep-sabores">
           {p.sabores.map((s, i) => {
             const activo = s.activo !== false;

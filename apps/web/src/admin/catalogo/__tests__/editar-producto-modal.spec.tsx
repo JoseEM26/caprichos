@@ -126,4 +126,18 @@ describe('EditarProductoModal', () => {
       expect(set).toHaveBeenCalledWith(['cacao', 'fresa']);
     });
   });
+
+  it('Sabores: el texto vacío y el «?» explican que sirven también para colores y el «Quedan N»', () => {
+    montar(base());
+    fireEvent.click(screen.getByRole('tab', { name: /Stock y sabores/ }));
+    expect(screen.getByText(/Sirven también para COLORES.*«Quedan N» por cada uno/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Ayuda: Sabores o variantes' }));
+    expect(screen.getByRole('note')).toHaveTextContent(/COLOR de un termo.*apertura del día pide la cantidad de cada una/);
+  });
+
+  it('Datos: incluye la sección «Más imágenes» con las extras del producto', () => {
+    montar(base({ imagenes: [{ id: '1', archivoId: '5', url: '/archivos/x.jpg', orden: 0 }] }));
+    expect(screen.getByRole('region', { name: 'Más imágenes' })).toBeInTheDocument();
+    expect(screen.getByAltText('Imagen extra 1')).toBeInTheDocument();
+  });
 });

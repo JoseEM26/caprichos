@@ -44,6 +44,9 @@ export function EnlacesStockOpciones({ opciones }: { opciones: Array<{ id: strin
   const cambiarFila = (i: number, cambio: Partial<FilaReq>) =>
     setFilas((prev) => prev.map((f, idx) => (idx === i ? { ...f, ...cambio } : f)));
 
+  // Sin filas y sin enlace guardado no hay nada que guardar (con un enlace guardado, guardar vacío lo quita)
+  const nadaQueGuardar = filas.length === 0 && (datos?.requisitos.length ?? 0) === 0;
+
   const guardar = async () => {
     setError('');
     setAviso('');
@@ -62,7 +65,10 @@ export function EnlacesStockOpciones({ opciones }: { opciones: Array<{ id: strin
   return (
     <section className="eo-stock-opciones" aria-label="Enlace de opciones con el stock">
       <div className="eo-micro">
-        Si una opción consume stock (p. ej. «2 Donas»), indica qué producto y cuántas unidades. Sin saldo, la opción queda agotada en la carta y en WhatsApp.
+        Esto sirve solo para opciones que se llevan unidades de OTRO producto: por ejemplo, la opción «2 Donas» descuenta 2 del producto Dona.
+      </div>
+      <div className="eo-micro">
+        Elige el producto y cuántas unidades se lleva. Sin saldo, la opción queda agotada en la carta y en WhatsApp.
       </div>
       <div className="eo-stock-selector">
         <input className="eo-input" type="search" aria-label="Buscar opción" placeholder="Buscar opción…" value={buscar}
@@ -77,7 +83,11 @@ export function EnlacesStockOpciones({ opciones }: { opciones: Array<{ id: strin
         </label>
       </div>
 
-      {filas.length === 0 && <div className="eo-micro">Esta opción no consume stock: solo depende de «agotado».</div>}
+      {filas.length === 0 && (
+        <div className="eo-micro">
+          Esta opción no consume stock: solo depende de «agotado», así que no hay nada que guardar. Para contar cuántos hay de cada color o sabor, agrégalos en «Stock y sabores» del producto.
+        </div>
+      )}
       <div className="eo-opciones">
         {filas.map((f, i) => {
           const prod = productos.find((p) => p.id === f.productoId);
@@ -105,8 +115,9 @@ export function EnlacesStockOpciones({ opciones }: { opciones: Array<{ id: strin
         <button type="button" className="eo-btn" onClick={() => setFilas((prev) => [...prev, { productoId: '', saborId: null, cantidad: 1 }])}>
           Agregar stock
         </button>
-        <button type="button" className="eo-btn principal" disabled={guardando || !datos} onClick={guardar}>Guardar stock de la opción</button>
+        <button type="button" className="eo-btn principal" disabled={guardando || !datos || nadaQueGuardar} aria-describedby={nadaQueGuardar ? 'eo-stock-nada' : undefined} onClick={guardar}>Guardar stock de la opción</button>
       </div>
+      {nadaQueGuardar && !!datos && <div id="eo-stock-nada" className="eo-micro">Guardar está apagado porque esta opción no consume stock. Usa «Agregar stock» si se lleva unidades de otro producto.</div>}
       {error && <div role="alert" className="eo-error">{error}</div>}
       {aviso && <div role="status" className="eo-micro">{aviso}</div>}
     </section>

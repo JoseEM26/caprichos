@@ -73,6 +73,7 @@ export function EditorOpcionesTamanos({
 
   const [listas, setListas] = useState<ListaAdmin[]>([]);
   const [grupos, setGrupos] = useState<GrupoOpcionItem[]>([]);
+  const [verStock, setVerStock] = useState(false);
   const [errorCarga, setErrorCarga] = useState('');
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
@@ -377,6 +378,10 @@ export function EditorOpcionesTamanos({
       </div>
     </aside>
   );
+  // «Stock de opciones» solo aparece si alguna opción de este producto ya se lleva stock de otro producto, si es un combo,
+  // o si se pidió con el botón de «Preguntas al cliente» (primer enlace). Un termo con «Color» no la necesita.
+  const hayConsumo = grupos.filter(esAqui).some((g) => (g.opciones ?? []).some((o) => o.consumeStock));
+  const mostrarPestanaStock = modo === 'guardado' && (hayConsumo || producto?.esAnfitrionCombo === true || verStock);
   const pestanaPreguntas = (
     <div className="eo-preguntas-grid">
     <div className="eo-preguntas-izq">
@@ -408,6 +413,9 @@ export function EditorOpcionesTamanos({
       </div>
       {crearGrupoAbierto && (
         <NuevoGrupo cerrar={() => setCrearGrupoAbierto(false)} alCrear={async (g) => { await recargar(); toggleGrupo(g); }} />
+      )}
+      {modo === 'guardado' && puedeEditar && !mostrarPestanaStock && (
+        <button type="button" className="eo-btn eo-mini" onClick={() => setVerStock(true)}>Enlazar una opción con el stock de otro producto</button>
       )}
       {gruposVisibles.length === 0 && <div className="eo-micro">Ningún grupo coincide.</div>}
       {gruposVisibles.map((g) => (
@@ -450,7 +458,7 @@ export function EditorOpcionesTamanos({
   const pestanas: PestanaModal[] = [
     { id: 'tamanos', etiqueta: 'Tamaños', insignia: estado.tamanos.length, contenido: pestanaTamanos },
     { id: 'preguntas', etiqueta: 'Preguntas al cliente', insignia: estado.grupos.length, contenido: pestanaPreguntas },
-    ...(modo === 'guardado' ? [{ id: 'stock', etiqueta: 'Stock de opciones', contenido: pestanaStock }] : []),
+    ...(mostrarPestanaStock ? [{ id: 'stock', etiqueta: 'Stock de opciones', contenido: pestanaStock }] : []),
     { id: 'vista', etiqueta: 'Vista del cliente', contenido: pestanaVista, persistente: false },
   ];
 
@@ -462,7 +470,7 @@ export function EditorOpcionesTamanos({
   const panelAyuda = ayudaGeneral && (
     <div className="eo-ayuda-general" role="region" aria-label="Para qué sirve">
       <p><b>Tamaños:</b> el cliente elige UN tamaño y cada uno tiene su precio (Regular 12 oz S/ 6, Grande 16 oz S/ 7). Si el producto no tiene tamaños, se vende a un precio único.</p>
-      <p><b>Unidades:</b> cuántas unidades del producto incluye cada tamaño (Unidad 1, 1/2 docena 6, Docena 12). Así se descuenta el stock por sabor.</p>
+      <p><b>Unidades:</b> cuántas unidades del stock gasta cada venta de ese tamaño (Unidad 1, 1/2 docena 6, Docena 12). Un tamaño no lleva conteo propio: el stock se cuenta por producto o por sabor y cada venta descuenta esas unidades.</p>
       <p><b>Opciones que se le preguntan al cliente:</b> preguntas que aparecen al pedir (¿qué leche?, ¿extra shot?). Cada opción puede sumar un precio extra. <b>Obligatoria</b> = el cliente debe responder; <b>Varias</b> = puede marcar más de una; <b>Máximo</b> = cuántas a la vez.</p>
     </div>
   );

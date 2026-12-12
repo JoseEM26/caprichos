@@ -25,6 +25,15 @@ export interface OpcionItem {
   /** Foto propia de la opción (opcional). */
   fotoArchivoId?: string | null;
   fotoUrl?: string | null;
+  /** La opción ya se lleva unidades de otro producto (enlace de stock). */
+  consumeStock?: boolean;
+}
+
+export interface ImagenProductoAdmin {
+  id: string;
+  archivoId: string;
+  url: string | null;
+  orden: number;
 }
 
 export interface RequisitoOpcionAdmin {
@@ -124,6 +133,8 @@ export interface ProductoAdmin {
   /** Promociones activas de toda la carta (no esconden el botón). */
   promocionesGenerales?: PromocionProducto[];
   fotoUrl?: string | null;
+  /** Fotos extra (galería) del producto, en orden. */
+  imagenes?: Array<{ id: string; archivoId: string; url: string | null; orden: number }>;
   tamanos: TamanoItem[];
   grupos: GrupoOpcionItem[];
   sabores: SaborItem[];
@@ -262,6 +273,16 @@ export const catalogoApi = {
     return api.post(`/admin/catalogo/productos/${id}/mostrar`);
   },
 
+  /** Galería: agrega archivos ya subidos, quita una imagen o fija el orden. Devuelven la lista completa. */
+  async agregarImagenes(id: string, archivoIds: string[]): Promise<{ ok: boolean; imagenes: ImagenProductoAdmin[] }> {
+    return api.post(`/admin/catalogo/productos/${id}/imagenes`, { archivoIds });
+  },
+  async quitarImagen(id: string, imagenId: string): Promise<{ ok: boolean; imagenes: ImagenProductoAdmin[] }> {
+    return api.delete(`/admin/catalogo/productos/${id}/imagenes/${imagenId}`);
+  },
+  async ordenarImagenes(id: string, imagenIds: string[]): Promise<{ ok: boolean; imagenes: ImagenProductoAdmin[] }> {
+    return api.put(`/admin/catalogo/productos/${id}/imagenes/orden`, { imagenIds });
+  },
   async asociarFoto(
     id: string,
     fotoArchivoId: string | number | null,

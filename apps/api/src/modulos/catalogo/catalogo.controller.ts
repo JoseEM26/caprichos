@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   Headers,
@@ -190,6 +191,28 @@ export class CatalogoController {
   ) {
     const ip = (req.ip || req.headers?.['x-forwarded-for']) as string | undefined;
     return this.catalogoService.asociarFotoProducto(id, fotoArchivoId, req.usuario, ip);
+  }
+
+  /** Imágenes extra (galería) del producto: agregar (archivos ya subidos), quitar y reordenar. */
+  @Post('productos/:id/imagenes')
+  @Permiso('catalogo', 'editar')
+  async agregarImagenes(@Param('id') id: string, @Body('archivoIds') archivoIds: Array<string | number>, @Req() req: any) {
+    const ip = (req.ip || req.headers?.['x-forwarded-for']) as string | undefined;
+    return this.catalogoService.agregarImagenesProducto(id, archivoIds, req.usuario, ip);
+  }
+
+  @Put('productos/:id/imagenes/orden')
+  @Permiso('catalogo', 'editar')
+  async ordenarImagenes(@Param('id') id: string, @Body('imagenIds') imagenIds: Array<string | number>, @Req() req: any) {
+    const ip = (req.ip || req.headers?.['x-forwarded-for']) as string | undefined;
+    return this.catalogoService.ordenarImagenesProducto(id, imagenIds, req.usuario, ip);
+  }
+
+  @Delete('productos/:id/imagenes/:imagenId')
+  @Permiso('catalogo', 'editar')
+  async quitarImagen(@Param('id') id: string, @Param('imagenId') imagenId: string, @Req() req: any) {
+    const ip = (req.ip || req.headers?.['x-forwarded-for']) as string | undefined;
+    return this.catalogoService.quitarImagenProducto(id, imagenId, req.usuario, ip);
   }
 
   // --- Opciones ---

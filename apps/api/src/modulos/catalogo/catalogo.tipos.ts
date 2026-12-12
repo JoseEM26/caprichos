@@ -49,6 +49,8 @@ export interface ProductoCarta {
   nombre: string;
   descripcion: string | null;
   fotoUrl: string | null;
+  /** Imágenes extra (galería) del producto, en orden; [] si no tiene. */
+  imagenes: Array<{ id: string; archivoId: string; url: string | null; orden: number }>;
   precio: number;
   tamanos: TamanoCarta[];
   grupos: GrupoOpcionesCarta[];

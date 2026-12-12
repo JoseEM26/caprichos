@@ -13,6 +13,7 @@ import { etiquetaQuedan, etiquetaUltimos, infoStockDe, mezclasDisponibles, sabor
 import { maximoMezclas, totalElegido } from '../comun/saboresMezcla';
 import { SelectorSaboresMezcla } from '../comun/SelectorSaboresMezcla';
 import { Miniatura } from '../comun/Miniatura';
+import { CarruselProducto, fotosDelCarrusel } from '../comun/CarruselProducto';
 import { fotoBotonTamano, fotoOpcion, fotoPrincipal, saboresConFoto } from '../comun/fotosOpcionales';
 import { Reparto, aArreglo, faltanUnidades, recortarAlTope, repartoValido } from '../comun/saboresMezcla';
 import type { OfertaItem } from '../admin/ofertas/ofertasApi';
@@ -126,6 +127,10 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
   // Un combo trae por tamaño su foto, descripción y cantidad de cada parte (opcionales)
   const precioCombo = precioComboDeTamano(oferta, tamano?.tamanoValorId);
   const fotoMostrada = precioCombo?.fotoUrl || fotoPrincipal(producto, tamano);
+  // Sabor tocado por último: el carrusel salta a su foto (si el interruptor «Mostrar imágenes» está activo)
+  const [saborFoco, setSaborFoco] = useState<string | null>(null);
+  useEffect(() => setSaborFoco(null), [tamanoId]);
+  const fotosCarrusel = fotosDelCarrusel(fotoMostrada, producto.imagenes, producto.mostrarImagenesSabores ? saborFoco : null);
   const descripcionMostrada = precioCombo?.descripcion || producto.descripcion;
   const [sel, setSel] = useState<Record<string, string[]>>(() => {
     const inicial: Record<string, string[]> = {};
@@ -165,7 +170,7 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
   const [avisoNombres, setAvisoNombres] = useState(false);
   const [nota, setNota] = useState('');
   const [busquedas, setBusquedas] = useState<Record<string, string>>({});
-  const [zoom, setZoom] = useState(false);
+  const [zoom, setZoom] = useState<string | null>(null);
   const [notaAbierta, setNotaAbierta] = useState(false);
   const [valorSabores, setValorSabores] = useState<Reparto>({});
   // Asistente por pasos del armado (combos con 3 o más decisiones): paso actual y confirmación al salir
@@ -773,10 +778,12 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
               ×
             </button>
             )}
-            {!vis('tamano') ? null : fotoMostrada ? (
+            {!vis('tamano') ? null : fotosCarrusel.length > 1 ? (
+              <CarruselProducto fotos={fotosCarrusel} nombre={producto.nombre} foco={saborFoco && producto.mostrarImagenesSabores ? saborFoco : fotoMostrada} alto={movil ? 220 : 320} alAmpliar={setZoom} />
+            ) : fotoMostrada ? (
               <button
                 type="button"
-                onClick={() => setZoom(true)}
+                onClick={() => setZoom(fotoMostrada)}
                 aria-label={`Ampliar la foto de ${producto.nombre}`}
                 style={{ position: 'relative', width: '100%', height: movil ? 180 : 280, border: 0, padding: 0, background: 'var(--cp-sand)', cursor: 'zoom-in', display: 'block', overflow: 'hidden' }}
               >
@@ -894,7 +901,12 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
                 total={total}
                 libre={libre}
                 valor={valorSaboresOk}
-                onCambio={setValorSabores}
+                onCambio={(nuevo) => {
+                  const subio = Object.keys(nuevo).find((id) => (nuevo[id] ?? 0) > (valorSabores[id] ?? 0));
+                  const url = subio ? producto.sabores.find((x) => x.id === subio)?.fotoUrl : null;
+                  if (url) setSaborFoco(url);
+                  setValorSabores(nuevo);
+                }}
                 deshabilitar={soloLectura}
               />
             )}
@@ -1311,10 +1323,10 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
         alCancelar={() => setConfirmarSalida(false)}
       />
 
-      {zoom && fotoMostrada && (
-        <div onClick={() => setZoom(false)} style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgba(11,44,62,0.92)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, boxSizing: 'border-box' }}>
-          <img src={fotoMostrada} alt={producto.nombre} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', borderRadius: 12 }} />
-          <button onClick={() => setZoom(false)} aria-label="Cerrar vista ampliada" style={{ position: 'absolute', top: 12, right: 12, width: 48, height: 48, borderRadius: 24, border: '1.5px solid var(--cp-cream)', background: 'transparent', color: 'var(--cp-cream)', fontSize: 22, fontWeight: 800 }}>
+      {zoom && (
+        <div onClick={() => setZoom(null)} style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgba(11,44,62,0.92)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, boxSizing: 'border-box' }}>
+          <img src={zoom} alt={producto.nombre} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', borderRadius: 12 }} />
+          <button onClick={() => setZoom(null)} aria-label="Cerrar vista ampliada" style={{ position: 'absolute', top: 12, right: 12, width: 48, height: 48, borderRadius: 24, border: '1.5px solid var(--cp-cream)', background: 'transparent', color: 'var(--cp-cream)', fontSize: 22, fontWeight: 800 }}>
             ×
           </button>
         </div>

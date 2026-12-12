@@ -74,6 +74,14 @@ export function regresoAgotado(agotadoHasta: Date | string | null | undefined): 
   return f.toISOString();
 }
 
+/** Imágenes extra del producto (galería), en su orden. La foto principal sigue en `fotoUrl`. */
+export function imagenesVista(imgs?: Array<{ id: bigint; archivo_id: bigint; orden: number; archivo?: { ruta: string } | null }> | null) {
+  return (imgs ?? []).map((i) => ({ id: i.id.toString(), archivoId: i.archivo_id.toString(), url: obtenerFotoUrl(i.archivo), orden: i.orden }));
+}
+
+/** Tope de imágenes extra por producto. */
+export const MAX_IMAGENES_PRODUCTO = 10;
+
 // La función vive en comun/ (la usan varios módulos); se vuelve a exportar aquí por compatibilidad
 export { obtenerFotoUrl };
 
@@ -264,6 +272,7 @@ export class CatalogoService implements OnApplicationBootstrap {
           orderBy: { orden: 'asc' },
           include: {
             foto_archivo: true,
+            imagenes: { orderBy: [{ orden: 'asc' }, { id: 'asc' }], include: { archivo: true } },
             tamanos: {
               where: { activo: true },
               include: { tamano_valor: true, foto_archivo: true },
@@ -422,6 +431,7 @@ export class CatalogoService implements OnApplicationBootstrap {
           nombre: p.nombre,
           descripcion: p.descripcion,
           fotoUrl: obtenerFotoUrl(p.foto_archivo),
+          imagenes: imagenesVista(p.imagenes),
           precio: Number(Number(p.precio).toFixed(2)),
           tamanos,
           grupos,
@@ -502,6 +512,7 @@ export class CatalogoService implements OnApplicationBootstrap {
       include: {
         categoria: true,
         foto_archivo: true,
+        imagenes: { orderBy: [{ orden: 'asc' }, { id: 'asc' }], include: { archivo: true } },
         tamanos: {
           include: { tamano_valor: true, foto_archivo: true },
           orderBy: { tamano_valor: { orden: 'asc' } },
@@ -596,6 +607,7 @@ export class CatalogoService implements OnApplicationBootstrap {
         .map(aItem),
       promocionesGenerales: generales,
       fotoUrl: obtenerFotoUrl(p.foto_archivo),
+      imagenes: imagenesVista(p.imagenes),
       tamanos: (p.tamanos || []).map((t) => ({
         id: t.id.toString(),
         tamanoValorId: t.tamano_valor_id.toString(),
@@ -642,6 +654,7 @@ export class CatalogoService implements OnApplicationBootstrap {
       include: {
         categoria: true,
         foto_archivo: true,
+        imagenes: { orderBy: [{ orden: 'asc' }, { id: 'asc' }], include: { archivo: true } },
         tamanos: {
           include: { tamano_valor: true, foto_archivo: true },
         },
@@ -700,6 +713,7 @@ export class CatalogoService implements OnApplicationBootstrap {
       quedan: p.controla_stock ? stockAdmin.quedan.get(p.id.toString()) ?? 0 : null,
       aperturaHoy: p.controla_stock ? stockAdmin.apertura.has(p.id.toString()) : null,
       fotoUrl: obtenerFotoUrl(p.foto_archivo),
+      imagenes: imagenesVista(p.imagenes),
       tamanos: (p.tamanos || []).map((t) => ({
         id: t.id.toString(),
         tamanoValorId: t.tamano_valor_id.toString(),
@@ -1533,6 +1547,101 @@ export class CatalogoService implements OnApplicationBootstrap {
     return { ok: true, id: pId.toString(), fotoArchivoId: archivoId?.toString() || null };
   }
 
+  private async productoParaImagenes(id: bigint | string | number) {
+    const pId = this.parsearId(id);
+    const p = await this.prisma.producto.findUnique({ where: { id: pId }, select: { id: true } });
+    if (!p) {
+      throw new NotFoundException({ codigo: 'PRODUCTO_NO_ENCONTRADO', mensaje: 'El producto no existe' });
+    }
+    return pId;
+  }
+
+  private async listarImagenesProducto(pId: bigint) {
+    const imgs = await this.prisma.productoImagen.findMany({
+      where: { producto_id: pId },
+      orderBy: [{ orden: 'asc' }, { id: 'asc' }],
+      include: { archivo: true },
+    });
+    return imagenesVista(imgs);
+  }
+
+  /** Agrega imágenes extra (archivos ya subidos) al final de la galería del producto. Máximo 10. */
+  async agregarImagenesProducto(
+    id: bigint | string | number,
+    archivoIds: Array<string | number>,
+    usuario?: UsuarioAutenticado,
+    ip?: string,
+  ) {
+    const pId = await this.productoParaImagenes(id);
+    const ids = [...new Set((archivoIds ?? []).map((a) => this.parsearId(a).toString()))].map((a) => BigInt(a));
+    if (ids.length === 0) {
+      throw new BadRequestException({ codigo: 'IMAGENES_VACIAS', mensaje: 'Elige al menos una imagen' });
+    }
+    const existentes = await this.prisma.productoImagen.findMany({ where: { producto_id: pId }, select: { orden: true } });
+    if (existentes.length + ids.length > MAX_IMAGENES_PRODUCTO) {
+      throw new BadRequestException({
+        codigo: 'LIMITE_IMAGENES',
+        mensaje: `Un producto admite hasta ${MAX_IMAGENES_PRODUCTO} imágenes extra`,
+      });
+    }
+    const archivos = await this.prisma.archivo.findMany({ where: { id: { in: ids } }, select: { id: true } });
+    if (archivos.length !== ids.length) {
+      throw new NotFoundException({ codigo: 'ARCHIVO_NO_ENCONTRADO', mensaje: 'El archivo especificado no existe' });
+    }
+    const base = existentes.reduce((m, e) => Math.max(m, e.orden), -1) + 1;
+    await this.prisma.productoImagen.createMany({
+      data: ids.map((archivo_id, i) => ({ producto_id: pId, archivo_id, orden: base + i })),
+    });
+    await this.auditoria.registrar({
+      categoria: 'CAMBIO', modulo: 'catalogo', accion: 'AGREGAR_IMAGENES_PRODUCTO', resultado: 'OK',
+      entidad: 'producto', entidadId: pId, despues: { archivo_ids: ids.map(String) }, partyId: usuario?.partyId, ip,
+    });
+    return { ok: true, id: pId.toString(), imagenes: await this.listarImagenesProducto(pId) };
+  }
+
+  async quitarImagenProducto(
+    id: bigint | string | number,
+    imagenId: bigint | string | number,
+    usuario?: UsuarioAutenticado,
+    ip?: string,
+  ) {
+    const pId = await this.productoParaImagenes(id);
+    const iId = this.parsearId(imagenId);
+    const { count } = await this.prisma.productoImagen.deleteMany({ where: { id: iId, producto_id: pId } });
+    if (count === 0) {
+      throw new NotFoundException({ codigo: 'IMAGEN_NO_ENCONTRADA', mensaje: 'La imagen no existe en este producto' });
+    }
+    await this.auditoria.registrar({
+      categoria: 'CAMBIO', modulo: 'catalogo', accion: 'QUITAR_IMAGEN_PRODUCTO', resultado: 'OK',
+      entidad: 'producto', entidadId: pId, antes: { imagen_id: iId.toString() }, partyId: usuario?.partyId, ip,
+    });
+    return { ok: true, id: pId.toString(), imagenes: await this.listarImagenesProducto(pId) };
+  }
+
+  /** Reordena la galería: `imagenIds` debe traer exactamente las imágenes del producto, en el orden nuevo. */
+  async ordenarImagenesProducto(
+    id: bigint | string | number,
+    imagenIds: Array<string | number>,
+    usuario?: UsuarioAutenticado,
+    ip?: string,
+  ) {
+    const pId = await this.productoParaImagenes(id);
+    const nuevos = (imagenIds ?? []).map((i) => this.parsearId(i));
+    const actuales = await this.prisma.productoImagen.findMany({ where: { producto_id: pId }, select: { id: true } });
+    const set = new Set(actuales.map((a) => a.id.toString()));
+    if (nuevos.length !== set.size || new Set(nuevos.map(String)).size !== nuevos.length || nuevos.some((n) => !set.has(n.toString()))) {
+      throw new BadRequestException({ codigo: 'ORDEN_IMAGENES_INVALIDO', mensaje: 'El orden debe incluir todas las imágenes del producto' });
+    }
+    await this.prisma.$transaction(
+      nuevos.map((n, orden) => this.prisma.productoImagen.update({ where: { id: n }, data: { orden } })),
+    );
+    await this.auditoria.registrar({
+      categoria: 'CAMBIO', modulo: 'catalogo', accion: 'ORDENAR_IMAGENES_PRODUCTO', resultado: 'OK',
+      entidad: 'producto', entidadId: pId, despues: { imagen_ids: nuevos.map(String) }, partyId: usuario?.partyId, ip,
+    });
+    return { ok: true, id: pId.toString(), imagenes: await this.listarImagenesProducto(pId) };
+  }
+
   // =========================================================================
   // 3. OPCIONES (ADMIN)
   // =========================================================================
@@ -2314,7 +2423,7 @@ export class CatalogoService implements OnApplicationBootstrap {
       include: {
         lista: true,
         opciones: {
-          include: { valor: true, foto_archivo: true },
+          include: { valor: true, foto_archivo: true, requisitos: { select: { id: true }, take: 1 } },
           orderBy: { valor: { orden: 'asc' } },
         },
         productos: {
@@ -2351,6 +2460,8 @@ export class CatalogoService implements OnApplicationBootstrap {
           disponible: estaDisponible(o.agotado_hasta),
           fotoArchivoId: o.foto_archivo_id ? o.foto_archivo_id.toString() : null,
           fotoUrl: obtenerFotoUrl(o.foto_archivo),
+          /** Ya se lleva unidades de otro producto (opcion_requiere): para mostrar la pestaña «Stock de opciones». */
+          consumeStock: (o.requisitos ?? []).length > 0,
         })),
       };
     });

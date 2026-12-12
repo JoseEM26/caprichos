@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import '../salon.css';
+import { CarruselProducto, fotosDelCarrusel } from '../../../comun/CarruselProducto';
 import {
   ProductoCarta,
   TamanoCarta as TamanoProducto,
@@ -10,7 +11,7 @@ import type { OfertaItem } from '../../ofertas/ofertasApi';
 import { alternarEleccion } from '../../../carta/eleccionGrupo';
 import { SelectorSaboresMezcla } from '../../../comun/SelectorSaboresMezcla';
 import { Miniatura } from '../../../comun/Miniatura';
-import { fotoBotonTamano, fotoOpcion, saboresConFoto } from '../../../comun/fotosOpcionales';
+import { fotoBotonTamano, fotoOpcion, fotoPrincipal, saboresConFoto } from '../../../comun/fotosOpcionales';
 import { Reparto, aArreglo, faltanUnidades, recortarAlTope, repartoValido } from '../../../comun/saboresMezcla';
 import {
   AvisoAlternativasCombo,
@@ -596,6 +597,11 @@ export function VentanaOpcionesProducto({
             ×
           </button>
         </div>
+
+        {(producto.imagenes ?? []).length > 0 && (() => {
+          const fotos = fotosDelCarrusel(fotoPrincipal(producto, tamanoSeleccionado), producto.imagenes);
+          return fotos.length > 1 ? <CarruselProducto fotos={fotos} nombre={producto.nombre} foco={fotos[0]} alto={180} /> : null;
+        })()}
 
         <AsistenteCombo
           activo={asistente}

@@ -37,3 +37,17 @@ describe('EnlacesStockOpciones (admin)', () => {
     expect(container.innerHTML).toBe('');
   });
 });
+
+describe('EnlacesStockOpciones: opción sin consumo', () => {
+  it('explica para qué sirve, orienta a «Stock y sabores» y apaga Guardar con su razón', async () => {
+    vi.spyOn(catalogoApi, 'requisitosOpcion').mockResolvedValue({ opcionId: '12', nombre: 'Rojo', requisitos: [], productos: [] } as any);
+    render(<EnlacesStockOpciones opciones={[{ id: '12', nombre: 'Color · Rojo' }]} />);
+    expect(screen.getByText(/«2 Donas» descuenta 2 del producto Dona/)).toBeTruthy();
+    expect(await screen.findByText(/no hay nada que guardar.*«Stock y sabores» del producto/)).toBeTruthy();
+    const guardar = screen.getByRole('button', { name: 'Guardar stock de la opción' }) as HTMLButtonElement;
+    await waitFor(() => expect(guardar.disabled).toBe(true));
+    expect(screen.getByText(/Guardar está apagado porque esta opción no consume stock/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar stock' }));
+    expect(guardar.disabled).toBe(false);
+  });
+});

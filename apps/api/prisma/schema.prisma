@@ -451,6 +451,7 @@ model Archivo {
   opcionesFoto       Opcion[]
   saboresFoto        Sabor[]
   tamanosFoto        ProductoTamano[]
+  productoImagenes   ProductoImagen[]
 
   @@map("archivo")
 }
@@ -539,6 +540,7 @@ model Producto {
   mostrar_imagenes_tamanos Boolean    @default(false)
   categoria          Categoria        @relation(fields: [categoria_id], references: [id])
   foto_archivo       Archivo?         @relation(fields: [foto_archivo_id], references: [id])
+  imagenes           ProductoImagen[]
   tamanos            ProductoTamano[]
   grupos             ProductoGrupo[]
   sabores            Sabor[]
@@ -3993,4 +3995,18 @@ model PlanillaBonoDia {
   @@unique([party_id, fecha, planilla_periodo_id])
   @@index([party_id, fecha])
   @@map("planilla_bono_dia")
+}
+
+/// Imágenes extra (galería) de un producto, p. ej. los colores de un termo. La principal sigue en producto.foto_archivo_id.
+model ProductoImagen {
+  id          BigInt   @id @default(autoincrement())
+  producto_id BigInt
+  archivo_id  BigInt
+  orden       Int      @default(0)
+  creado_en   DateTime @default(now()) @db.Timestamptz
+  producto    Producto @relation(fields: [producto_id], references: [id], onDelete: Cascade)
+  archivo     Archivo  @relation(fields: [archivo_id], references: [id])
+
+  @@index([producto_id, orden])
+  @@map("producto_imagen")
 }
