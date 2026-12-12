@@ -885,6 +885,26 @@ describe('CatalogoService', () => {
       expect(prisma.sabor.update).not.toHaveBeenCalled();
       expect(prisma.sabor.upsert.mock.calls[0][0].where).toEqual({ producto_id_nombre: { producto_id: BigInt(1), nombre: 'Oreo' } });
     });
+
+    describe('renombrar un sabor', () => {
+      const conSabores = { ...actual, sabores: [{ id: BigInt(7), nombre: 'v' }, { id: BigInt(8), nombre: 'Fresa' }] };
+      beforeEach(() => prisma.producto.findUnique.mockResolvedValue(conSabores));
+
+      it('cambia solo el nombre por id (conserva id, stock y foto)', async () => {
+        await service.editarProducto(1, { sabores: [{ id: '7', nombre: ' Vainilla ', activo: true }] } as any);
+        expect(prisma.sabor.updateMany).toHaveBeenCalledWith({
+          where: { id: BigInt(7), producto_id: BigInt(1) },
+          data: { nombre: 'Vainilla', activo: true },
+        });
+        expect(prisma.sabor.upsert).not.toHaveBeenCalled();
+      });
+
+      it('rechaza un nombre repetido (sin mayúsculas) con 409 y un nombre vacío con 400', async () => {
+        await expect(service.editarProducto(1, { sabores: [{ id: '7', nombre: 'FRESA' }] } as any)).rejects.toMatchObject({ status: 409 });
+        await expect(service.editarProducto(1, { sabores: [{ id: '7', nombre: '   ' }] } as any)).rejects.toMatchObject({ status: 400 });
+        expect(prisma.sabor.updateMany).not.toHaveBeenCalled();
+      });
+    });
   });
 
   describe('Anfitrión de combo (Dúo): sin mezcla de sabores propia', () => {

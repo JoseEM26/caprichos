@@ -1,4 +1,4 @@
-import { leerPuntosPromoSuman, montoElegiblePuntos } from './puntos-elegibles.util';
+import { leerPuntosPromoSuman, montoCanjeable as montoCanjeableDe, montoElegiblePuntos } from './puntos-elegibles.util';
 import { usosDeCupon } from './cupon-usos';
 import { cuponesParaDar, darCupon, quitarCuponDado } from './cupon-asignado';
 import { canalDeCanje, lineasParaCupon, sumarUsoCompartido, motivoCuponNoAplica, motivoPedidoNoAdmiteCupon, PEDIDO_PARA_CUPON, revisarCupon } from './cupon-canje';
@@ -2035,7 +2035,8 @@ export class OfertasService {
       medios,
     ).catch(() => [] as AhorroPorMedio[]);
     const conCupon = !!(desglose.cuponId || desglose.cuponEmitidoId);
-    const montoCanjeable = montoElegiblePuntos(lineasCalc, conCupon ? [] : desglose.detalles);
+    // Canje libre: tope = productos menos descuentos (sin importar promos, ofertas ni cupón)
+    const montoCanjeable = montoCanjeableDe(lineasCalc, desglose.descuentoTotal);
     // Pedido del personal: mismo cálculo y criterios que PedidosService.crear (porcentaje sobre lo elegible)
     let descuentoPersonal: { pct: number; monto: number } | undefined;
     if (colaboradorPartyId) {

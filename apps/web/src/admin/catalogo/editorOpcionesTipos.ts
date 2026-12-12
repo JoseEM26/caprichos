@@ -74,8 +74,6 @@ export function validarTamanos(tamanos: TamanoEstado[]): string | null {
     if (vistos.has(clave)) return `El tamaño «${t.nombre}» está repetido en este producto.`;
     vistos.add(clave);
   }
-  if (tamanos.length > 0 && !tamanos.some((t) => t.activo)) {
-    return 'Deja al menos un tamaño activo, o quita todos para vender a precio único.';
-  }
+  // Sin ningún tamaño activo (todos quitados u ocultos) el producto se vende a precio único: es válido.
   return null;
 }

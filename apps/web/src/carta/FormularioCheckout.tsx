@@ -513,6 +513,11 @@ export function FormularioCheckout({
     };
   }, [checkoutAbierto, clientePartyId]);
 
+  const topePuntos = promos.canjeable === null ? null : Math.max(0, Math.floor(promos.canjeable + 1e-9));
+  useEffect(() => {
+    // al aplicar un cupón o promoción baja lo que se puede pagar con puntos: se recorta, nunca pasa del total
+    if (topePuntos !== null && puntosAplicados > topePuntos) setPuntosAplicados(topePuntos);
+  }, [topePuntos, puntosAplicados]);
   if (!checkoutAbierto) return null;
 
   // Con cuenta y direcciones guardadas (o cargando) hay que elegir a dónde se envía antes de ver el formulario
@@ -541,7 +546,7 @@ export function FormularioCheckout({
   // Descuentos del servidor (promociones + cupón). El cupón se muestra aparte; lo demás son promociones.
   const descuentosServidor = promos.total > 0 ? promos.total : descuentoCupon;
   const promoMonto = Math.max(0, Math.round((descuentosServidor - descuentoCupon) * 100) / 100);
-  const puntosMonto = cuponAplicado ? 0 : puntosAplicados;
+  const puntosMonto = puntosAplicados;
   const totalCalculado = Math.max(
     0,
     Number((calcularTotalPedido({ subtotal, envio: costoEnvioEfectivo }) - promoMonto - descuentoCupon - puntosMonto).toFixed(2)),
@@ -1089,7 +1094,7 @@ export function FormularioCheckout({
         ...(tipoComprobante === 'FACTURA' && consultaRuc.estado === 'ok' && consultaRuc.datos.direccion ? { direccion: consultaRuc.datos.direccion } : {}),
       },
       cuponCodigo: cuponAplicado ? cuponAplicado.codigo : undefined,
-      puntosCanje: !cuponAplicado && puntosAplicados > 0 ? puntosAplicados : undefined,
+      puntosCanje: puntosAplicados > 0 ? puntosAplicados : undefined,
       propina: !conCredito && propinaCobrable > 0 ? propinaCobrable : undefined,
       regaloElegido: regaloElegidoPedido,
       ...(regalosPaquetes.length > 1 ? { regalosElegidos: regalosPaquetes } : {}),
@@ -1185,7 +1190,7 @@ export function FormularioCheckout({
   const pctPuntos = promos.porcentaje ?? datosLocal?.puntosPorcentaje ?? 5;
   // misma base que el servidor: productos sin promoción, menos lo pagado con puntos; con cupón no suma
   const puntosEstimados = estimarPuntos({ canjeable: promos.canjeable, porcentaje: pctPuntos, puntosAplicados, conCupon: !!cuponAplicado, delServidor: promos.puntosEstimados });
-  const textoPuntos = `Con tu cuenta ganas el ${pctPuntos} % de lo que pagas en puntos, y no vencen. Los usas como descuento en tus próximos pedidos, solo en productos sin promoción ni descuento.`;
+  const textoPuntos = `Con tu cuenta ganas el ${pctPuntos} % de lo que pagas en puntos, y no vencen. Los usas como descuento en tus próximos pedidos, incluso con promociones o cupón (hasta el total de los productos).`;
 
 
   return (
@@ -2385,10 +2390,7 @@ export function FormularioCheckout({
                       para usar y sumar puntos.
                     </div>
                   )}
-                  {cuponAplicado && clienteCuenta && !conCredito && (
-                    <div style={{ fontSize: '12px', color: 'var(--cp-soft)' }}>Con cupón no se usan puntos.</div>
-                  )}
-                  {!tarjetasPago && !cuponAplicado && clienteCuenta && !conCredito && (
+                  {!tarjetasPago && clienteCuenta && !conCredito && (
                     <PuntosCanje
                       totalPedido={Math.max(0, promos.canjeable ?? 0)}
                       puntosAplicados={puntosAplicados}
@@ -2398,7 +2400,7 @@ export function FormularioCheckout({
                     />
                   )}
 
-                  {!tarjetasPago && puntosAplicados === 0 && (
+                  {!tarjetasPago && (
                     <div
                       style={{
                         borderTop: '1px solid var(--cp-line)',

@@ -11,7 +11,7 @@ import type { OfertaItem } from '../../ofertas/ofertasApi';
 import { alternarEleccion } from '../../../carta/eleccionGrupo';
 import { SelectorSaboresMezcla } from '../../../comun/SelectorSaboresMezcla';
 import { Miniatura } from '../../../comun/Miniatura';
-import { fotoBotonTamano, fotoOpcion, fotoPrincipal, saboresConFoto } from '../../../comun/fotosOpcionales';
+import { fotoBotonTamano, fotoOpcion, saboresConFoto, todasFotosFilas } from '../../../comun/fotosOpcionales';
 import { Reparto, aArreglo, faltanUnidades, recortarAlTope, repartoValido } from '../../../comun/saboresMezcla';
 import {
   AvisoAlternativasCombo,
@@ -238,6 +238,9 @@ export function VentanaOpcionesProducto({
   const opcionesActuales = opcionesPorUnidad[personalizarPorUnidad ? unidadActualIdx : 0] || [];
 
   // Alternar opción
+  // Fila tocada por último (tamaño, sabor u opción): el carrusel salta a su foto
+  const [foco, setFoco] = useState<{ url: string; n: number } | null>(null);
+  const enfocar = (url?: string | null) => { const u = url || producto.fotoUrl; if (u) setFoco((f) => ({ url: u, n: (f?.n ?? 0) + 1 })); };
   const alternarOpcion = (grupo: GrupoOpciones, opcion: OpcionProducto) => {
     const idx = personalizarPorUnidad ? unidadActualIdx : 0;
     const lista = opcionesPorUnidad[idx] || [];
@@ -598,9 +601,9 @@ export function VentanaOpcionesProducto({
           </button>
         </div>
 
-        {(producto.imagenes ?? []).length > 0 && (() => {
-          const fotos = fotosDelCarrusel(fotoPrincipal(producto, tamanoSeleccionado), producto.imagenes);
-          return fotos.length > 1 ? <CarruselProducto fotos={fotos} nombre={producto.nombre} foco={fotos[0]} alto={180} /> : null;
+        {(() => {
+          const fotos = fotosDelCarrusel(producto.fotoUrl, producto.imagenes, ...todasFotosFilas(producto), ...(oferta?.combosPrecio ?? []).map((c) => c.fotoUrl));
+          return fotos.length > 1 ? <CarruselProducto fotos={fotos} nombre={producto.nombre} foco={foco?.url} focoN={foco?.n} alto={180} /> : null;
         })()}
 
         <AsistenteCombo
@@ -659,7 +662,7 @@ export function VentanaOpcionesProducto({
                   <button
                     key={v.id}
                     type="button"
-                    onClick={() => setTamanoSeleccionado(v)}
+                    onClick={() => { setTamanoSeleccionado(v); enfocar(precioComboDeTamano(oferta, v.tamanoValorId)?.fotoUrl || v.fotoUrl); }}
                     disabled={noCabe}
                     style={{
                       minHeight: '44px',
@@ -689,7 +692,11 @@ export function VentanaOpcionesProducto({
         )}
 
         {saborMode && (
-          <SelectorSaboresMezcla sabores={saboresConFoto(saboresDisp, producto)} total={total} libre={libre} valor={valorSaboresOk} onCambio={setValorSabores} />
+          <SelectorSaboresMezcla sabores={saboresConFoto(saboresDisp, producto)} total={total} libre={libre} valor={valorSaboresOk} onCambio={(nuevo) => {
+            const subio = Object.keys(nuevo).find((id) => (nuevo[id] ?? 0) > (valorSabores[id] ?? 0));
+            if (subio) enfocar((producto.sabores ?? []).find((x) => x.id === subio)?.fotoUrl);
+            setValorSabores(nuevo);
+          }} />
         )}
 
         {/* Grupos de opciones */}
@@ -798,7 +805,7 @@ export function VentanaOpcionesProducto({
                     <button
                       key={o.id}
                       type="button"
-                      onClick={() => alternarOpcion(g, o)}
+                      onClick={() => { alternarOpcion(g, o); enfocar(o.fotoUrl); }}
                       aria-pressed={elegida}
                       style={{
                         minHeight: '44px',

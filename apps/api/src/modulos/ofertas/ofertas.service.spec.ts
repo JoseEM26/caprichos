@@ -1610,7 +1610,7 @@ describe('OfertasService', () => {
   });
 
   describe('vistaPreviaDescuentos (montoCanjeable)', () => {
-    it('devuelve como canjeable solo lo que no tiene descuento ni está marcado sin beneficios', async () => {
+    it('devuelve como canjeable lo que queda por pagar tras los descuentos, sin los productos marcados sin beneficios', async () => {
       prismaMock.reglaAcumulacion.upsert.mockResolvedValueOnce({
         id: 1,
         cupon_con_descuento: false,
@@ -1650,8 +1650,9 @@ describe('OfertasService', () => {
       ]);
 
       expect(res.descuentoTotal).toBe(2.0);
-      expect(res.montoCanjeable).toBe(25.0);
-      // 5 % por defecto de lo elegible
+      // 20 + 25 (el de 30 no suma beneficios) - 2 de descuento: con promo también se canjea
+      expect(res.montoCanjeable).toBe(43.0);
+      // 5 % por defecto de lo elegible (los puntos que se GANAN siguen siendo solo sobre lo sin descuento)
       expect(res.puntosEstimados).toBe(1.25);
       expect(res.puntosPorcentaje).toBe(5);
     });

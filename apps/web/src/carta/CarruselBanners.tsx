@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 export interface EnlaceBanner {
-  tipo: 'CARTA' | 'CATEGORIA' | 'PRODUCTO' | 'URL';
+  tipo: 'CARTA' | 'CATEGORIA' | 'PRODUCTO' | 'OFERTA' | 'URL';
   valor?: string;
 }
 export interface BannerImagen {

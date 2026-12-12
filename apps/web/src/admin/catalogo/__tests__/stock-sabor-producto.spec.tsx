@@ -131,4 +131,36 @@ describe('Productos: stock por sabor (tarjeta y modal de sabores)', () => {
       })),
     );
   });
+  it('cambiar el nombre de un sabor (validando vacío y repetido) llega al guardado con su id', async () => {
+    vi.spyOn(catalogoApi, 'listarProductos').mockResolvedValue([
+      producto({ tamanos: TAMANOS_DONA, sabores: SABORES_DONA }),
+    ] as any);
+    const editar = vi.spyOn(catalogoApi, 'editarProducto').mockResolvedValue({} as any);
+    render(<MemoryRouter><ProductosView /></MemoryRouter>);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Editar' }))[0]);
+    const d = await screen.findByRole('dialog', { name: /Editar: DONA DE CHOCOLATE/ });
+    fireEvent.click(within(d).getByRole('tab', { name: /Stock y sabores/ }));
+
+    fireEvent.click(within(d).getByRole('button', { name: /Cambiar nombre del sabor Vainilla/ }));
+    const campo = within(d).getByLabelText(/Nuevo nombre del sabor Vainilla/);
+    fireEvent.change(campo, { target: { value: '  ' } });
+    fireEvent.click(within(d).getByRole('button', { name: 'Listo' }));
+    expect(within(d).getByRole('alert')).toHaveTextContent('no puede estar vacío');
+    fireEvent.change(campo, { target: { value: 'chocolate' } });
+    fireEvent.click(within(d).getByRole('button', { name: 'Listo' }));
+    expect(within(d).getByRole('alert')).toHaveTextContent('Ya hay otro sabor');
+    fireEvent.change(campo, { target: { value: 'Fresa' } });
+    fireEvent.click(within(d).getByRole('button', { name: 'Listo' }));
+
+    fireEvent.click(within(d).getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sí, continuar' }));
+    await waitFor(() =>
+      expect(editar).toHaveBeenCalledWith('p1', expect.objectContaining({
+        sabores: [
+          { id: 's1', nombre: 'Chocolate', activo: true },
+          { id: 's2', nombre: 'Fresa', activo: false },
+        ],
+      })),
+    );
+  });
 });

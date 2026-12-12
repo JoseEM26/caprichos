@@ -43,6 +43,7 @@ function SeccionAvatar() {
   const [inicial, setInicial] = useState<unknown | null>(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
+  const botonAbrir = useRef<HTMLButtonElement>(null);
   if (!cliente || !guardarAvatar) return null;
   const abrir = async () => {
     setCargando(true);
@@ -65,12 +66,12 @@ function SeccionAvatar() {
           {cliente.avatarUrl ? 'Sale en tus pedidos y en la pantalla del local.' : 'Crea tu avatar 3D: sale en tus pedidos y celebra cuando están listos.'}
         </div>
       </div>
-      <button type="button" onClick={() => void abrir()} disabled={cargando} style={{ ...botonSecundario, width: 'auto', minHeight: 44 }}>
+      <button ref={botonAbrir} type="button" onClick={() => void abrir()} disabled={cargando} style={{ ...botonSecundario, width: 'auto', minHeight: 44 }}>
         {cargando ? 'Abriendo…' : cliente.avatarUrl ? 'Editar mi avatar' : 'Crear mi avatar'}
       </button>
       {error && <div role="alert" style={{ flexBasis: '100%', fontSize: 13, fontWeight: 700, color: 'var(--cp-rust)' }}>{error}</div>}
       {abierto && (
-        <AvatarEditorPerezoso inicial={inicial} nombreCuenta={cliente.nombre} guardar={guardarAvatar} cerrar={() => setAbierto(false)} />
+        <AvatarEditorPerezoso inicial={inicial} nombreCuenta={cliente.nombre} guardar={guardarAvatar} cerrar={() => { setAbierto(false); setTimeout(() => botonAbrir.current?.focus(), 0); }} />
       )}
     </section>
   );

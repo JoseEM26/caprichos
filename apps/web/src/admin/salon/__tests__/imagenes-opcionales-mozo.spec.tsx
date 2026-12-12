@@ -53,3 +53,22 @@ describe('Mozo y caja: combo por tamaño', () => {
     expect(screen.queryAllByTestId('miniatura')).toHaveLength(0);
   });
 });
+
+describe('Mozo y caja: carrusel con todas las fotos', () => {
+  const grande = {
+    ...producto, imagenes: [{ id: '1', url: '/archivos/extra.jpg', orden: 0 }],
+    sabores: [{ id: 's1', nombre: 'Fresa', disponible: true, quedan: 9, fotoUrl: '/archivos/fresa.jpg' }, { id: 's2', nombre: 'Oreo', disponible: true, quedan: 9, fotoUrl: '/archivos/oreo.jpg' }],
+    controlaStock: true, saboresConStock: true,
+    grupos: [], mostrarImagenesTamanos: false, mostrarImagenesSabores: false,
+  } as unknown as ProductoCarta;
+
+  it('suma principal, extra, tamaño y sabores y salta al tocar un tamaño o un sabor (sin interruptores)', () => {
+    render(<VentanaOpcionesProducto producto={grande} oferta={null} alCerrar={() => {}} alAgregar={() => {}} />);
+    // principal + extra + Personal + fresa + oreo
+    expect(screen.getByAltText('CAJITA, foto 1 de 5')).toHaveAttribute('src', '/archivos/cajita.jpg');
+    fireEvent.click(screen.getByRole('button', { name: /Personal/ }));
+    expect(screen.getByRole('button', { name: 'Ir a la foto 3' })).toHaveAttribute('aria-current', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar una de Oreo' }));
+    expect(screen.getByRole('button', { name: 'Ir a la foto 5' })).toHaveAttribute('aria-current', 'true');
+  });
+});

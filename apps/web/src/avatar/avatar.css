@@ -108,14 +108,48 @@
   #av-panel > .av-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-bottom: 8px !important; }
   #av-panel > .av-chips .av-chip { flex: none; }
 }
+/* Celular y tablet vertical: todo el vestidor (apodo, pestañas, piezas, colores) hace UN solo scroll; pestañas y barra Guardar quedan pegadas */
+@media (max-width: 920px) {
+  .av-cab { padding-top: 4px; padding-bottom: 4px; }
+  .av-cerrar { min-width: 44px; padding: 8px 14px; }
+  .av-vestidor { overflow-y: auto; overscroll-behavior: contain; }
+  .av-vestidor > .av-cats { position: sticky; top: -10px; z-index: 5; background: var(--av-blanco); margin: 0 -10px 6px; padding: 6px 10px; border-bottom: 1px solid var(--av-linea); }
+  #av-panel { flex: none; overflow: visible; margin-right: 0; }
+  .av-vestidor > .av-error { order: 98; }
+  .av-vestidor > .av-pie { order: 99; position: sticky; bottom: 0; z-index: 6; box-shadow: 0 -4px 12px rgba(11, 44, 62, .08); }
+  .av-pie .av-estado { display: block; flex: 1 1 100%; order: -1; text-align: center; font-size: 12px; }
+  .av-pie .av-estado:empty { display: none; }
+  .av-pie { flex-wrap: wrap; justify-content: space-between; }
+  .av-interruptores { display: flex; flex-wrap: wrap; gap: 0 18px; grid-column: 1 / -1; }
+  .av-nombre label.av-interruptor { min-height: 44px; margin-top: 0; }
+  /* muestras de color grandes, usando todo el ancho */
+  .av-muestras { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 2px; justify-items: center; }
+  .av-muestra { width: 48px; height: 48px; }
+  .av-muestra i { width: 36px; height: 36px; }
+  .av-libre { grid-column: 1 / -1; justify-self: start; }
+  .av-chips { gap: 6px; }
+}
+@media (max-width: 600px) { .av-rejilla { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); } }
+/* Tablet vertical (≥600 px): vista más alta y rejilla más ancha */
+@media (min-width: 600px) and (max-width: 920px) and (orientation: portrait) {
+  .av-lienzo-caja { height: 42dvh; }
+  .av-acciones { display: flex; }
+  .av-vista { display: flex; flex-direction: column; }
+  .av-rejilla { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+  .av-muestras { grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); }
+  .av-muestra { width: 56px; height: 56px; }
+  .av-muestra i { width: 42px; height: 42px; }
+  .av-nombre small { display: block; }
+}
 @media (max-width: 380px) {
   .av-pie > div .av-btn:nth-child(2) { display: none; }
   .av-lienzo-caja { height: 27dvh; }
 }
 /* Celular acostado: vista a la izquierda, vestidor a la derecha */
-@media (max-width: 920px) and (orientation: landscape) and (max-height: 520px) {
+@media (max-width: 920px) and (orientation: landscape) and (max-height: 760px) {
   .av-main { flex-direction: row; padding-bottom: 8px; }
   .av-vista { flex: 0 0 40%; display: flex; }
+  .av-acciones { display: none; }
   .av-lienzo-caja { flex: 1; height: auto; }
   .av-vestidor { border-radius: 18px; }
   .av-nombre small { display: none; }

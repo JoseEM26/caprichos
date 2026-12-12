@@ -44,7 +44,14 @@ const oferta = (mostrarImagenes: boolean): OfertaItem =>
   }) as unknown as OfertaItem;
 
 const abrir = (o: OfertaItem | null, p: ProductoCarta = producto) => render(<VentanaProductoCarta producto={p} esBebida={false} onCerrar={() => {}} oferta={o} />);
-const fotoGrande = () => (screen.getByTestId('cuerpo-ventana').querySelector('img[alt="CAJITA"]') as HTMLImageElement | null)?.getAttribute('src');
+/** Foto grande a la vista: la de la diapositiva activa del carrusel, o la única foto si no hay carrusel. */
+const fotoVista = (nombre: string) => {
+  const cuerpo = screen.getByTestId('cuerpo-ventana');
+  const activo = cuerpo.querySelector('button[aria-current="true"]')?.getAttribute('aria-label')?.match(/(\d+)$/)?.[1];
+  const img = activo ? cuerpo.querySelector(`img[alt^="${nombre}, foto ${activo} de"]`) : cuerpo.querySelector(`img[alt="${nombre}"]`);
+  return (img as HTMLImageElement | null)?.getAttribute('src');
+};
+const fotoGrande = () => fotoVista('CAJITA');
 
 describe('Carta: combo por tamaño', () => {
   it('Personal pide 2 y Familiar pide 4: cambian el contador y la validación', () => {
@@ -96,21 +103,23 @@ describe('Carta: imágenes opcionales de producto', () => {
       ],
       ...extra,
     }) as ProductoCarta;
-  const foto = () => (screen.getByTestId('cuerpo-ventana').querySelector('img[alt="FRAPPE"]') as HTMLImageElement).getAttribute('src');
+  const foto = () => fotoVista('FRAPPE');
 
-  it('con el interruptor, la foto principal es la del tamaño (respaldo: la del producto) y los botones traen miniatura', () => {
+  it('con el interruptor, tocar un tamaño lleva a su foto (respaldo: la del producto) y los botones traen miniatura', () => {
     abrir(null, bebida({ mostrarImagenesTamanos: true }));
+    expect(foto()).toBe('/archivos/frappe.jpg');
+    fireEvent.click(screen.getByRole('button', { name: /Regular/ }));
     expect(foto()).toBe('/archivos/regular.jpg');
     fireEvent.click(screen.getByRole('button', { name: /Grande/ }));
     expect(foto()).toBe('/archivos/frappe.jpg');
     expect(screen.getAllByTestId('miniatura')).toHaveLength(2);
   });
 
-  it('sin el interruptor todo queda como hoy: foto del producto y sin miniaturas', () => {
+  it('sin el interruptor no hay miniaturas, pero la foto grande sigue al tamaño elegido (galería libre)', () => {
     abrir(null, bebida({}));
     expect(foto()).toBe('/archivos/frappe.jpg');
     fireEvent.click(screen.getByRole('button', { name: /Regular/ }));
-    expect(foto()).toBe('/archivos/frappe.jpg');
+    expect(foto()).toBe('/archivos/regular.jpg');
     expect(screen.queryAllByTestId('miniatura')).toHaveLength(0);
   });
 

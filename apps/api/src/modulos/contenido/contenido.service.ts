@@ -427,11 +427,30 @@ export class ContenidoService {
     const ids = (tipo: string) => lista.filter((b) => b.enlace?.tipo === tipo).map((b) => BigInt(b.enlace.valor));
     const cats = ids('CATEGORIA');
     const prods = ids('PRODUCTO');
+    const ofs = ids('OFERTA');
     const okCat = new Set(cats.length ? (await this.prisma.categoria.findMany({ where: { id: { in: cats }, oculta: false }, select: { id: true } })).map((c: any) => c.id.toString()) : []);
     const okProd = new Set(prods.length ? (await this.prisma.producto.findMany({ where: { id: { in: prods }, oculto: false }, select: { id: true } })).map((p: any) => p.id.toString()) : []);
+    // Promoción vigente: activa, no archivada, visible en la carta y dentro de sus fechas (hoy en Lima)
+    const hoyFecha = new Date(`${hoy}T00:00:00Z`);
+    const okOf = new Set(
+      ofs.length
+        ? (
+            await this.prisma.oferta.findMany({
+              where: {
+                id: { in: ofs },
+                activo: true,
+                archivada: false,
+                visible_carta: true,
+                AND: [{ OR: [{ fecha_desde: null }, { fecha_desde: { lte: hoyFecha } }] }, { OR: [{ fecha_hasta: null }, { fecha_hasta: { gte: hoyFecha } }] }],
+              },
+              select: { id: true },
+            })
+          ).map((o: any) => o.id.toString())
+        : [],
+    );
     const imagenes = lista.map((b) => {
       const t = b.enlace?.tipo;
-      if ((t === 'CATEGORIA' && !okCat.has(b.enlace.valor)) || (t === 'PRODUCTO' && !okProd.has(b.enlace.valor))) {
+      if ((t === 'CATEGORIA' && !okCat.has(b.enlace.valor)) || (t === 'PRODUCTO' && !okProd.has(b.enlace.valor)) || (t === 'OFERTA' && !okOf.has(b.enlace.valor))) {
         const { enlace: _x, ...sin } = b;
         return sin;
       }
@@ -583,7 +602,16 @@ export class ContenidoService {
       const entrante = dto.contenido.disposicion !== undefined ? dto.contenido.disposicion : resolverDisposicionCarta(previa);
       contenido = { ...dto.contenido, disposicion: resolverDisposicionCarta(entrante, true) };
       const bn = contenido.banner;
-      if (bn && typeof bn === 'object' && !Array.isArray(bn)) contenido.banner = normalizarBotonesBanner(bn, true);
+      if (bn && typeof bn === 'object' && !Array.isArray(bn)) {
+        contenido.banner = normalizarBotonesBanner(bn, true);
+        // Un banner que lleva a una promoción: la promoción debe existir (activa o no; si se apaga después, la carta cae a la carta)
+        const ofertaIds = [...new Set<string>(contenido.banner.imagenes.filter((x: any) => x.enlace?.tipo === 'OFERTA').map((x: any) => x.enlace.valor))];
+        if (ofertaIds.length) {
+          const hay = await this.prisma.oferta.findMany({ where: { id: { in: ofertaIds.map((i) => BigInt(i)) } }, select: { id: true } });
+          const faltan = ofertaIds.filter((i) => !hay.some((o: any) => o.id.toString() === i));
+          if (faltan.length) throw new BadRequestException('El banner enlaza a una promoción que no existe. Elige otra de la lista.');
+        }
+      }
     }
 
     const data = {

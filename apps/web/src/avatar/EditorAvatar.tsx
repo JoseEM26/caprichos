@@ -9,6 +9,8 @@ import type { Miniaturas } from './miniaturas';
 import { aplicarDisfraz, CATS, GRUPO_DESTACADOS, MASCOTA_NOMBRE_MAX, NOMBRE_COLOR, norm, normalizar, OJOS, PALETA, PELOS, PIELES, porDefecto, ZOOM } from './config';
 import type { CategoriaEditor } from './config';
 import type { CategoriaPieza, ConfigAvatar } from './tipos';
+import { Confirmar } from '../comun/Confirmar';
+import { useDialogoAccesible } from '../comun/useDialogoAccesible';
 import './avatar.css';
 
 export interface EditorAvatarProps {
@@ -63,7 +65,8 @@ export default function EditorAvatar({ inicial, nombreCuenta, guardar, cerrar }:
   const pasado = useRef<string[]>([]);
   const futuro = useRef<string[]>([]);
   const ultimo = useRef({ clave: '', en: 0 });
-  const titulo = useRef<HTMLHeadingElement>(null);
+  const raiz = useRef<HTMLDivElement>(null);
+  const [confirmarSalir, setConfirmarSalir] = useState(false);
 
   // Escena y miniaturas: una vez por editor
   useEffect(() => {
@@ -85,8 +88,6 @@ export default function EditorAvatar({ inicial, nombreCuenta, guardar, cerrar }:
       mini.current = null;
     };
   }, [A, hay3d]);
-
-  useEffect(() => { titulo.current?.focus(); }, []);
 
   const aplicar = useCallback((nueva: ConfigAvatar, opc: { sinPop?: boolean; anim?: AccionAvatar | null } = {}) => {
     cfgRef.current = nueva;
@@ -241,9 +242,11 @@ export default function EditorAvatar({ inicial, nombreCuenta, guardar, cerrar }:
   };
 
   const salir = () => {
-    if (sucio && !window.confirm('Tienes cambios sin guardar. ¿Salir de todos modos?')) return;
+    if (sucio) { setConfirmarSalir(true); return; }
     cerrar();
   };
+  // Foco atrapado, Esc cierra (con aviso si hay cambios) y el foco vuelve al botón que abrió el editor
+  const alTeclear = useDialogoAccesible(raiz, salir, confirmarSalir);
 
   const teclasPestanas = (e: KeyboardEvent<HTMLDivElement>) => {
     const i = CATS.findIndex((c) => c.id === cat);
@@ -263,10 +266,10 @@ export default function EditorAvatar({ inicial, nombreCuenta, guardar, cerrar }:
   const nombreCat = CATS.find((c) => c.id === cat)?.nombre ?? '';
 
   return (
-    <div className="av-raiz" role="dialog" aria-modal="true" aria-label="Mi avatar" onKeyDown={(e) => { if (e.key === 'Escape') salir(); }}>
+    <div ref={raiz} className="av-raiz" role="dialog" aria-modal="true" aria-labelledby="av-titulo" onKeyDown={alTeclear}>
       <header className="av-cab">
-        <h2 ref={titulo} tabIndex={-1}>Mi avatar</h2>
-        <button type="button" className="av-btn" onClick={salir}>Cerrar</button>
+        <h2 id="av-titulo" tabIndex={-1} data-foco-inicial>Mi avatar</h2>
+        <button type="button" className="av-btn av-cerrar" onClick={salir}><span aria-hidden="true">✕ </span>Cerrar</button>
       </header>
       <div className="av-main">
         <section className="av-tarjeta av-vista" aria-label="Vista de tu avatar">
@@ -295,7 +298,7 @@ export default function EditorAvatar({ inicial, nombreCuenta, guardar, cerrar }:
             <label htmlFor="av-apodo">¿Cómo te llamamos?</label>
             <input id="av-apodo" maxLength={18} value={cfg.nombre} autoComplete="nickname" onChange={(e) => { const v = e.target.value; cambiar((c) => { c.nombre = v; }, { sinPop: true, fusionar: 'apodo' }); }} />
             <small>Así sale tu pedido en la pantalla del local: solo tu nombre o apodo, nunca tu celular.</small>
-            {/* Saludo al entrar a la carta */}
+            <div className="av-interruptores">
             <label className="av-interruptor">
               <input type="checkbox" role="switch" checked={cfg.mostrarAlEntrar !== false} onChange={(e) => { const v = e.target.checked; cambiar((c) => { c.mostrarAlEntrar = v; }, { sinPop: true }); }} />
               Mostrar mi avatar al entrar
@@ -304,6 +307,7 @@ export default function EditorAvatar({ inicial, nombreCuenta, guardar, cerrar }:
               <input type="checkbox" role="switch" checked={cfg.usarComoFoto === true} onChange={(e) => { const v = e.target.checked; cambiar((c) => { c.usarComoFoto = v; }, { sinPop: true }); }} />
               Usar mi avatar como foto de perfil
             </label>
+            </div>
           </div>
           <div className="av-cats" role="tablist" aria-label="Partes del avatar" onKeyDown={teclasPestanas}>
             {CATS.map((c) => (
@@ -380,6 +384,16 @@ export default function EditorAvatar({ inicial, nombreCuenta, guardar, cerrar }:
           {error && <p className="av-error" role="alert">{error}</p>}
         </section>
       </div>
+      <Confirmar
+        abierto={confirmarSalir}
+        titulo="Cambios sin guardar"
+        mensaje="Tienes cambios sin guardar. ¿Salir de todos modos?"
+        textoSi="Sí, salir"
+        textoNo="No, seguir editando"
+        focoInicialNo
+        alConfirmar={() => { setConfirmarSalir(false); cerrar(); }}
+        alCancelar={() => setConfirmarSalir(false)}
+      />
     </div>
   );
 }

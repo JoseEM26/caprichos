@@ -2294,9 +2294,25 @@ describe('PedidosService', () => {
           expect(prismaMock.pedido.create).not.toHaveBeenCalled();
         });
 
-        it('con cupón: PUNTOS_CON_CUPON', async () => {
+        it('con cupón o promoción SÍ se canjea: el total es subtotal - descuento - puntos', async () => {
+          prismaMock.cupon = { findUnique: jest.fn().mockResolvedValue({ tope_usos: null }), update: jest.fn().mockResolvedValue({}) };
+          prismaMock.cuponCanjeCompartido = { create: jest.fn().mockResolvedValue({}) };
           ofertasServiceMock.calcularDescuentosParaPedido.mockResolvedValueOnce({ descuentoTotal: 2, ofertaId: null, cuponId: '5', cuponEmitidoId: null, detalles: [] });
-          await expect(service.crear(dtoLocal({ cuponCodigo: 'ABC' }), 'idemp-local-cupon', { canal: 'CAJA', usuarioPartyId: 5n, omitirChequeoCarta: true })).rejects.toMatchObject({ response: { codigo: 'PUNTOS_CON_CUPON' } });
+          await service.crear(dtoLocal({ cuponCodigo: 'ABC' }), 'idemp-local-cupon', { canal: 'CAJA', usuarioPartyId: 5n, omitirChequeoCarta: true });
+          expect(puntosServiceMock.canjear).toHaveBeenCalledWith(200n, 10, 301n, expect.anything());
+          expect(prismaMock.pedido.create.mock.calls.at(-1)[0].data.total.toNumber()).toBe(16);
+          // promoción sobre una línea (detalle con líneas afectadas): tampoco bloquea
+          ofertasServiceMock.calcularDescuentosParaPedido.mockResolvedValueOnce({ descuentoTotal: 4, ofertaId: '9', cuponId: null, cuponEmitidoId: null, detalles: [{ tipo: 'OFERTA', lineasAfectadas: [{ productoId: '1' }] }] });
+          await service.crear(dtoLocal(), 'idemp-local-promo', { canal: 'MOZO', usuarioPartyId: 5n, omitirChequeoCarta: true });
+          expect(prismaMock.pedido.create.mock.calls.at(-1)[0].data.total.toNumber()).toBe(14);
+        });
+
+        it('el canje se topa en lo que queda tras los descuentos: nunca deja el total en negativo', async () => {
+          ofertasServiceMock.calcularDescuentosParaPedido.mockResolvedValueOnce({ descuentoTotal: 20, ofertaId: null, cuponId: '5', cuponEmitidoId: null, detalles: [] });
+          // subtotal 28 - descuento 20 = 8 por pagar: 10 puntos exceden
+          await expect(service.crear(dtoLocal({ cuponCodigo: 'ABC' }), 'idemp-local-tope-desc', { canal: 'CAJA', usuarioPartyId: 5n, omitirChequeoCarta: true })).rejects.toMatchObject({ response: { codigo: 'TOPE_CANJE_EXCEDIDO' } });
+          expect(prismaMock.pedido.create).not.toHaveBeenCalled();
+          expect(puntosServiceMock.canjear).not.toHaveBeenCalled();
         });
 
         it('pedido del personal: PUNTOS_NO_APLICAN_PERSONAL', async () => {
@@ -3438,6 +3454,13 @@ describe('PedidosService', () => {
       expect(prismaMock.movimientoStock.create).toHaveBeenCalledWith({
         data: expect.objectContaining({ tipo: 'VENTA', producto_id: 1n, pedido_id: 100n, cantidad: expect.anything() }),
       });
+    });
+    it('con todos sus tamaños ocultos carga solo los tamaños activos y se vende a precio único sin pedir tamaño', async () => {
+      const termo = { ...mockProductoCafe, nombre: 'TERMO', precio: 10, sabores: [], grupos: [], tamanos: [] };
+      prismaMock.producto.findMany.mockResolvedValue([termo]);
+      await service.crear({ ...pedidoBaseDto, lineas: [{ productoId: 1, cantidad: 1 }] } as any, 'key-termo-sin-tamano', { canal: 'CARTA' });
+      const consulta = prismaMock.producto.findMany.mock.calls.find((c: any[]) => c[0]?.include?.tamanos)?.[0];
+      expect(consulta.include.tamanos.where).toEqual({ activo: true });
     });
   });
   describe('productos por sabor al crear el pedido (stock por sabor)', () => {

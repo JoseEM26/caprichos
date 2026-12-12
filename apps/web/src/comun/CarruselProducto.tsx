@@ -6,6 +6,8 @@ export interface CarruselProductoProps {
   nombre: string;
   /** Si cambia, el carrusel salta a esa foto (p. ej. la del sabor o tamaño elegido). */
   foco?: string | null;
+  /** Contador de toques: permite volver a saltar a la misma foto tras deslizar. */
+  focoN?: number;
   alto?: number;
   /** Tocar la foto la amplía (lo resuelve quien lo usa). */
   alAmpliar?: (url: string) => void;
@@ -20,7 +22,7 @@ const flecha = (lado: 'left' | 'right'): React.CSSProperties => ({
  * Carrusel grande de las fotos de un producto: flechas, puntos, teclado ← → y deslizar con el dedo.
  * Sin scroll horizontal de la página (el contenido va recortado dentro de su caja).
  */
-export function CarruselProducto({ fotos, nombre, foco, alto = 240, alAmpliar }: CarruselProductoProps) {
+export function CarruselProducto({ fotos, nombre, foco, focoN, alto = 240, alAmpliar }: CarruselProductoProps) {
   const [idx, setIdx] = useState(0);
   const inicioX = useRef<number | null>(null);
   const n = fotos.length;
@@ -31,7 +33,7 @@ export function CarruselProducto({ fotos, nombre, foco, alto = 240, alAmpliar }:
     const i = fotos.indexOf(foco);
     if (i >= 0) setIdx(i);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [foco]);
+  }, [foco, focoN]);
 
   const ir = (i: number) => setIdx(((i % n) + n) % n);
 
@@ -93,11 +95,11 @@ export function CarruselProducto({ fotos, nombre, foco, alto = 240, alAmpliar }:
 }
 
 /**
- * Fotos del carrusel: la principal, las extras y, si hay una foto de sabor elegido que no está, esa al final.
+ * Fotos del carrusel: la principal, las extras y luego las demás (tamaños, sabores, opciones).
  * Sin repetidas. Devuelve solo la principal (o nada) cuando no hay extras, para que la carta quede como siempre.
  */
-export function fotosDelCarrusel(principal: string | null | undefined, extras: Array<{ url: string | null }> | undefined, saborUrl?: string | null): string[] {
+export function fotosDelCarrusel(principal: string | null | undefined, extras: Array<{ url: string | null }> | undefined, ...mas: (string | null | undefined)[]): string[] {
   const out: string[] = [];
-  for (const u of [principal, ...(extras ?? []).map((e) => e.url), saborUrl]) if (u && !out.includes(u)) out.push(u);
+  for (const u of [principal, ...(extras ?? []).map((e) => e.url), ...mas]) if (u && !out.includes(u)) out.push(u);
   return out;
 }

@@ -1,5 +1,5 @@
 import type { PuntosPromoSuman } from '../ofertas/puntos-elegibles.util';
-import { esMadreCombo, leerPuntosPromoSuman, montoElegiblePuntos, tipoPromoLinea } from '../ofertas/puntos-elegibles.util';
+import { esMadreCombo, leerPuntosPromoSuman, montoCanjeable, montoElegiblePuntos, tipoPromoLinea } from '../ofertas/puntos-elegibles.util';
 import {
   BadRequestException,
   Injectable,
@@ -74,13 +74,12 @@ export class PuntosService {
   }
 
   /** Productos sin descuento ni promoción de un pedido: la base que suma y que se puede canjear. */
-  private async montoElegiblePedido(pId: bigint, descuentoDetalle: unknown, db: Pick<Prisma.TransactionClient, 'pedidoLinea'> = this.prisma, suman?: PuntosPromoSuman): Promise<number> {
+  private async montoElegiblePedido(pId: bigint, descuentoDetalle: unknown, db: Pick<Prisma.TransactionClient, 'pedidoLinea'> = this.prisma, suman?: PuntosPromoSuman, soloCanje = false, descuento: unknown = 0): Promise<number> {
     const lineas = await db.pedidoLinea.findMany({
       where: { pedido_id: pId },
       include: { producto: { select: { no_suma_beneficios: true } } },
     });
-    return montoElegiblePuntos(
-      lineas.map((l) => ({
+    const elegibles = lineas.map((l) => ({
         productoId: l.producto_id ?? `linea-${l.id}`,
         subtotal: Number(l.subtotal ?? Number(l.precio_unit) * l.cantidad),
         // Una cortesía no suma puntos ni se canjea
@@ -89,10 +88,10 @@ export class PuntosService {
         noSumaBeneficios: l.cargo_libre ? false : (l.producto?.no_suma_beneficios ?? !esMadreCombo(l)) || l.es_cortesia,
         enPromocion: l.oferta_id !== null || l.linea_combo_id !== null,
         tipoPromo: tipoPromoLinea(l),
-      })),
-      (descuentoDetalle as any) ?? [],
-      suman,
-    );
+      }));
+    // Canje: lo que queda por pagar tras los descuentos (con promo o cupón también); ganar puntos sigue siendo solo sin descuento
+    if (soloCanje) return montoCanjeable(elegibles, descuento);
+    return montoElegiblePuntos(elegibles, (descuentoDetalle as any) ?? [], suman);
   }
 
   /**
@@ -400,11 +399,12 @@ export class PuntosService {
         where: { id: pId },
       });
       if (pedido) {
-        const maxCanjeable = await this.montoElegiblePedido(pId, pedido.descuento_detalle, db);
-        if (puntos > maxCanjeable) {
+        // Tope: lo que queda por pagar de los productos tras los descuentos (cualquier promo, oferta o cupón), sin envío
+        const maxCanjeable = await this.montoElegiblePedido(pId, pedido.descuento_detalle, db, undefined, true, pedido.descuento);
+        if (puntos > maxCanjeable + 0.001) {
           throw new BadRequestException({
             codigo: 'TOPE_CANJE_EXCEDIDO',
-            mensaje: `Los puntos solo se usan en productos sin descuento ni promoción (S/ ${maxCanjeable.toFixed(2)})`,
+            mensaje: `Los puntos no pueden pasar del total de los productos con sus descuentos (S/ ${maxCanjeable.toFixed(2)})`,
           });
         }
       }

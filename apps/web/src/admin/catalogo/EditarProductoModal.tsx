@@ -61,6 +61,18 @@ export function EditarProductoModal(p: EditarProductoModalProps) {
     if (v && !p.alergenos.includes(v)) p.setAlergenos([...p.alergenos, v]);
     if (v) setOtroAlergeno('');
   };
+  // Renombrar un sabor: índice en edición, texto y aviso. Se aplica con «Listo» o Enter (valida vacío y repetido).
+  const [renombrando, setRenombrando] = useState<number | null>(null);
+  const [textoSabor, setTextoSabor] = useState('');
+  const [errorSabor, setErrorSabor] = useState('');
+  const aplicarNombreSabor = (i: number) => {
+    const n = textoSabor.trim();
+    if (!n) return setErrorSabor('El nombre no puede estar vacío');
+    if (p.sabores.some((x, k) => k !== i && x.nombre.trim().toLowerCase() === n.toLowerCase())) return setErrorSabor('Ya hay otro sabor con ese nombre');
+    p.setSabores(p.sabores.map((x, k) => (k === i ? { ...x, nombre: n } : x)));
+    setRenombrando(null);
+    setErrorSabor('');
+  };
   const inicial = useRef(JSON.stringify([p.nombre, p.categoriaId, p.precio, p.oculto, p.controlaStock, p.stockCompartido, p.fotoUrl, p.sabores, p.porciones, p.alergenos, p.alergenosConfirmados, p.mostrarImagenesSabores]));
   const sucio = JSON.stringify([p.nombre, p.categoriaId, p.precio, p.oculto, p.controlaStock, p.stockCompartido, p.fotoUrl, p.sabores, p.porciones, p.alergenos, p.alergenosConfirmados, p.mostrarImagenesSabores]) !== inicial.current;
   // Tamaños y opciones reemplaza a este modal (nunca dos a la vez): con cambios sin guardar, se avisa antes.
@@ -242,7 +254,23 @@ export function EditarProductoModal(p: EditarProductoModalProps) {
             return (
               <div className="ep-sabor" key={s.id ?? `nuevo-${i}`}>
                 <div className="ep-sabor-nombre">
-                  <div className="ep-sabor-titulo">{s.nombre}</div>
+                  {renombrando === i ? (
+                    <div className="ep-sabor-editar">
+                      <input className="eo-input" type="text" aria-label={`Nuevo nombre del sabor ${s.nombre}`} value={textoSabor} maxLength={80} autoFocus
+                        onChange={(e) => { setTextoSabor(e.target.value); setErrorSabor(''); }}
+                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); aplicarNombreSabor(i); } }} />
+                      <button type="button" className="eo-btn eo-mini lleno" onClick={() => aplicarNombreSabor(i)}>Listo</button>
+                      <button type="button" className="eo-btn eo-mini" onClick={() => { setRenombrando(null); setErrorSabor(''); }}>Cancelar</button>
+                      {errorSabor && <div className="ep-sabor-estado ep-sin" role="alert">{errorSabor}</div>}
+                    </div>
+                  ) : (
+                    <div className="ep-sabor-titulo">{s.nombre}{' '}
+                      <button type="button" className="eo-btn eo-mini ep-sabor-renombrar" disabled={bloqueado} aria-label={`Cambiar nombre del sabor ${s.nombre}`}
+                        onClick={() => { setRenombrando(i); setTextoSabor(s.nombre); setErrorSabor(''); }}>
+                        <span aria-hidden="true">✎</span> Cambiar nombre
+                      </button>
+                    </div>
+                  )}
                   {p.controlaStock && !compartido && (
                     <div className={sin ? 'ep-sabor-estado ep-sin' : 'ep-sabor-estado'}>
                       {sin ? 'Sin apertura hoy' : `Quedan ${s.quedan}${s.aperturaHoy === false ? ' · sin apertura hoy' : ''}`}

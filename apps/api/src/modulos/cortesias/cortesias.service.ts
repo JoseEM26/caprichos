@@ -49,7 +49,7 @@ export class CortesiasService {
 
     const producto = await this.prisma.producto.findUnique({
       where: { id: this.id(dto.productoId, 'PRODUCTO_INVALIDO') },
-      include: { categoria: true, tamanos: { include: { tamano_valor: true } }, sabores: true },
+      include: { categoria: true, tamanos: { where: { activo: true }, include: { tamano_valor: true } }, sabores: true },
     });
     if (!producto) {
       throw new NotFoundException({ codigo: 'PRODUCTO_NO_ENCONTRADO', mensaje: 'Producto no encontrado' });

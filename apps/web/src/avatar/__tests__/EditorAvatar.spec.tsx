@@ -55,6 +55,24 @@ describe('EditorAvatar', () => {
     expect(screen.getByRole('tabpanel')).toBeInTheDocument();
   });
 
+  it('es un diálogo accesible: Esc sin cambios cierra; con cambios pregunta Sí/No', () => {
+    const { cerrar } = montar();
+    expect(screen.getByRole('dialog', { name: 'Mi avatar' })).toHaveAttribute('aria-modal', 'true');
+    expect(screen.getByRole('button', { name: /Guardar avatar/ })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('heading', { name: 'Mi avatar' }), { key: 'Escape' });
+    expect(cerrar).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('tab', { name: /Arriba/ }));
+    fireEvent.click(screen.getAllByRole('button', { pressed: false }).find((b) => b.classList.contains('av-item'))!);
+    fireEvent.click(screen.getByRole('button', { name: /Cerrar/ }));
+    expect(cerrar).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'No, seguir editando' }));
+    expect(cerrar).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /Cerrar/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, salir' }));
+    expect(cerrar).toHaveBeenCalledTimes(2);
+  });
+
   it('cambiar una pieza reconstruye el avatar y marca cambios sin guardar', () => {
     montar();
     fireEvent.click(screen.getByRole('tab', { name: /Arriba/ }));

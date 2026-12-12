@@ -76,7 +76,7 @@ function evaluarPuntos(texto: string, saldo: number, maximo: number): { puntos: 
   if (n > maximo) {
     return {
       puntos: 0,
-      error: `Solo puedes usar hasta ${maximo} ${maximo === 1 ? 'punto' : 'puntos'} en este pedido: se aplican a productos sin promoción ni descuento.`,
+      error: `Solo puedes usar hasta ${maximo} ${maximo === 1 ? 'punto' : 'puntos'} en este pedido: es lo que queda por pagar de tus productos tras los descuentos.`,
     };
   }
   return { puntos: n, error: null };
@@ -164,7 +164,7 @@ export function PuntosCanje({ totalPedido, puntosAplicados, alAplicar, porcentaj
           {motivoNoAplica ??
             (saldoDisponible < 1
               ? `Te faltan ${(1 - saldoDisponible).toFixed(2)} puntos para usarlos (mínimo 1).`
-              : 'Los puntos no aplican a productos con descuento del equipo o en promoción.')}
+              : 'Los puntos no aplican a productos con descuento del equipo o no queda monto por pagar de los productos.')}
         </div>
       </div>
     );

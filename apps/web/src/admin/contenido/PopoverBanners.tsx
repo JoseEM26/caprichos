@@ -25,6 +25,8 @@ interface Props {
   intervaloSeg: number;
   categorias: Opcion[];
   productos: Opcion[];
+  /** Promociones (ofertas) no archivadas a las que puede llevar el banner. */
+  ofertas?: Opcion[];
   movil?: boolean;
   onImagenes: (l: BannerImagen[]) => void;
   onIntervalo: (n: number) => void;
@@ -62,7 +64,7 @@ function Interruptor({ activo, onCambio, etiqueta }: { activo: boolean; onCambio
 }
 
 /** Editor amigable de «Mis banners»: se hace en cuatro pasos y todo queda en el borrador hasta publicar. */
-export function PopoverBanners({ imagenes, intervaloSeg, categorias, productos, movil = false, onImagenes, onIntervalo }: Props) {
+export function PopoverBanners({ imagenes, intervaloSeg, categorias, productos, ofertas = [], movil = false, onImagenes, onIntervalo }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [subiendo, setSubiendo] = useState(false);
   const [borrando, setBorrando] = useState<string | null>(null);
@@ -191,8 +193,8 @@ export function PopoverBanners({ imagenes, intervaloSeg, categorias, productos, 
             const est = estadoBanner(b);
             const v = vista[b.id] ?? 'pc';
             const alMostrar = v === 'celular' && b.urlCelular ? b.urlCelular : b.url;
-            const rota = (b.enlace?.tipo === 'CATEGORIA' && !categorias.some((c) => c.id === b.enlace!.valor)) || (b.enlace?.tipo === 'PRODUCTO' && !productos.some((p) => p.id === b.enlace!.valor));
-            const lista = b.enlace?.tipo === 'CATEGORIA' ? categorias : productos.filter((p) => !buscar[b.id] || p.nombre.toLowerCase().includes(buscar[b.id].toLowerCase()));
+            const rota = (b.enlace?.tipo === 'CATEGORIA' && !categorias.some((c) => c.id === b.enlace!.valor)) || (b.enlace?.tipo === 'PRODUCTO' && !productos.some((p) => p.id === b.enlace!.valor)) || (b.enlace?.tipo === 'OFERTA' && !ofertas.some((o) => o.id === b.enlace!.valor));
+            const lista = b.enlace?.tipo === 'CATEGORIA' ? categorias : b.enlace?.tipo === 'OFERTA' ? ofertas : productos.filter((p) => !buscar[b.id] || p.nombre.toLowerCase().includes(buscar[b.id].toLowerCase()));
             return (
               <div key={b.id} data-banner-fila data-destino={arrastre && arrastre.destino === i && arrastre.origen !== i ? '' : undefined} style={{ border: '1.5px solid var(--cp-line)', borderRadius: 14, padding: 10, display: 'flex', flexDirection: 'column', gap: 8, opacity: arrastre?.id === b.id ? 0.5 : b.activo ? 1 : 0.6, ...(arrastre && arrastre.destino === i && arrastre.origen !== i ? (arrastre.origen > i ? { borderTop: '4px solid var(--cp-orange)' } : { borderBottom: '4px solid var(--cp-orange)' }) : {}), ...(tomado === b.id ? { outline: '3px solid var(--cp-orange)' } : {}) }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -238,6 +240,7 @@ export function PopoverBanners({ imagenes, intervaloSeg, categorias, productos, 
                       if (t === 'CARTA') setEnlace(b.id, { tipo: 'CARTA' });
                       else if (t === 'CATEGORIA') setEnlace(b.id, categorias[0] ? { tipo: 'CATEGORIA', valor: categorias[0].id } : undefined);
                       else if (t === 'PRODUCTO') setEnlace(b.id, productos[0] ? { tipo: 'PRODUCTO', valor: productos[0].id } : undefined);
+                      else if (t === 'OFERTA') setEnlace(b.id, ofertas[0] ? { tipo: 'OFERTA', valor: ofertas[0].id } : undefined);
                       else setEnlace(b.id, undefined);
                     }}
                   >
@@ -245,16 +248,17 @@ export function PopoverBanners({ imagenes, intervaloSeg, categorias, productos, 
                     <option value="CARTA">La carta</option>
                     <option value="CATEGORIA">Una categoría</option>
                     <option value="PRODUCTO">Un producto</option>
+                    {ofertas.length > 0 && <option value="OFERTA">Una promoción</option>}
                     <option value="URL">Enlace externo</option>
                   </select>
                 </label>
-                {rota && <small role="alert" style={{ color: 'var(--cp-rust)', fontWeight: 700 }}>Este banner ya no lleva a ningún lado: esa {b.enlace?.tipo === 'CATEGORIA' ? 'categoría' : 'producto'} ya no existe o está oculta. Elige otra.</small>}
+                {rota && <small role="alert" style={{ color: 'var(--cp-rust)', fontWeight: 700 }}>Este banner ya no lleva a ningún lado: esa {b.enlace?.tipo === 'CATEGORIA' ? 'categoría' : b.enlace?.tipo === 'OFERTA' ? 'promoción' : 'producto'} ya no existe o está oculta. Elige otra.</small>}
                 {b.enlace?.tipo === 'PRODUCTO' && (
                   <input type="search" placeholder="Buscar producto…" aria-label={`Buscar producto del banner ${i + 1}`} value={buscar[b.id] ?? ''} onChange={(ev) => setBuscar((x) => ({ ...x, [b.id]: ev.target.value }))} />
                 )}
-                {(b.enlace?.tipo === 'CATEGORIA' || b.enlace?.tipo === 'PRODUCTO') && (
+                {(b.enlace?.tipo === 'CATEGORIA' || b.enlace?.tipo === 'PRODUCTO' || b.enlace?.tipo === 'OFERTA') && (
                   <select aria-label={`Destino del banner ${i + 1}`} value={b.enlace.valor ?? ''} onChange={(ev) => setEnlace(b.id, { tipo: b.enlace!.tipo, valor: ev.target.value })}>
-                    {rota && <option value={b.enlace.valor}>(ya no disponible)</option>}
+                    {rota && <option value={b.enlace.valor}>{b.enlace.tipo === 'OFERTA' ? 'Promoción no disponible' : '(ya no disponible)'}</option>}
                     {lista.map((o) => <option key={o.id} value={o.id}>{o.nombre}</option>)}
                   </select>
                 )}

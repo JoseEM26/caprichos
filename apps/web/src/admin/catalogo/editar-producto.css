@@ -21,6 +21,9 @@
 .ep-sabor:last-child { border-bottom: 0; }
 .ep-sabor-nombre { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .ep-sabor-titulo { font-weight: 800; font-size: 13px; }
+.ep-sabor-editar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ep-sabor-editar .eo-input { flex: 1 1 160px; min-height: 44px; }
+.ep-sabor-editar .eo-mini, .ep-sabor-renombrar { min-height: 44px; min-width: 44px; }
 .ep-sabor-estado { font-size: 12px; font-weight: 700; }
 .ep-sin { color: var(--cp-rust); }
 .ep-nuevo { display: flex; gap: 8px; }

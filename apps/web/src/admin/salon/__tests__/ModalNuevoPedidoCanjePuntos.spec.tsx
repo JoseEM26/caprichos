@@ -31,14 +31,14 @@ describe('puntosLocal (reglas del canje en Caja y mozo)', () => {
     expect(topeCanjeLocal(50, 8.5)).toBe(8);
     expect(topeCanjeLocal(50, null)).toBe(0);
   });
-  it('motivos: personal, cupón, invitado, sin saldo, sin elegible; null si se puede', () => {
-    const base = { personal: false, cupon: false, tieneCuenta: true, saldo: 10, canjeable: 20 };
+  it('motivos: personal, invitado, sin saldo, sin elegible; null si se puede', () => {
+    const base = { personal: false, tieneCuenta: true, saldo: 10, canjeable: 20 };
     expect(motivoSinCanje(base)).toBeNull();
     expect(motivoSinCanje({ ...base, personal: true })).toMatch(/personal/);
-    expect(motivoSinCanje({ ...base, cupon: true })).toMatch(/cupón/);
+    // con cupón o promoción SÍ se canjea (solo cuenta el monto que queda por pagar)
     expect(motivoSinCanje({ ...base, tieneCuenta: false })).toMatch(/invitado/);
     expect(motivoSinCanje({ ...base, saldo: 0.5 })).toMatch(/suficientes/);
-    expect(motivoSinCanje({ ...base, canjeable: 0 })).toMatch(/sin descuento ni promoción/);
+    expect(motivoSinCanje({ ...base, canjeable: 0 })).toMatch(/No queda monto por pagar/);
   });
   it('puntosDeTexto recorta al tope y descarta decimales', () => {
     expect(puntosDeTexto('', 10)).toBe(0);
@@ -48,7 +48,7 @@ describe('puntosLocal (reglas del canje en Caja y mozo)', () => {
 });
 
 describe('CanjePuntosLocal', () => {
-  const props = { tieneCuenta: true, saldo: 12.5, canjeable: 20, personal: false, cupon: false, valor: '', alCambiar: vi.fn() };
+  const props = { tieneCuenta: true, saldo: 12.5, canjeable: 20, personal: false, valor: '', alCambiar: vi.fn() };
   it('muestra el saldo y «Usar máximo» pone min(saldo, elegible)', () => {
     const alCambiar = vi.fn();
     render(<CanjePuntosLocal {...props} alCambiar={alCambiar} />);
@@ -57,7 +57,6 @@ describe('CanjePuntosLocal', () => {
     expect(alCambiar).toHaveBeenCalledWith('12');
   });
   it.each([
-    ['cupón', { cupon: true }, /cupón/],
     ['personal', { personal: true }, /personal/],
     ['invitado', { tieneCuenta: false, saldo: 0 }, /invitado/],
   ])('deshabilitado y explicado con %s', (_n, extra, texto) => {
@@ -109,6 +108,26 @@ describe('ModalNuevoPedidoMesa: canje de puntos al llevar', () => {
     irAlPago();
     expect((await screen.findByTestId('puntos-resumen')).textContent).toMatch(/Puntos canjeados \(12\).*S\/ 12\.00/);
     expect(screen.getByLabelText('Resumen de pago').textContent).toMatch(/Total del pedido\s*S\/ 8\.00/);
+  });
+
+  it('al escribir el celular muestra los puntos de la cuenta (solo visual) y «Sin puntos» si no tiene', async () => {
+    render(<ModalNuevoPedidoMesa abierto={true} alCerrar={vi.fn()} pisos={[]} pasoInicial="modal" />);
+    fireEvent.click(screen.getByRole('button', { name: /Para llevar/ }));
+    fireEvent.change(screen.getByLabelText(/Celular del cliente/), { target: { value: '987654321' } });
+    expect((await screen.findByTestId('puntos-cliente')).textContent).toMatch(/12\.50 puntos/);
+    respuestaCuenta = { ...cuentaAna, puntos: 0 };
+    fireEvent.change(screen.getByLabelText(/Celular del cliente/), { target: { value: '987654322' } });
+    await waitFor(() => expect(screen.getByTestId('puntos-cliente').textContent).toMatch(/Sin puntos/));
+  });
+
+  it('con cupón o promoción aplicada se puede canjear: el tope es lo que devuelve la vista previa (ya descontado)', async () => {
+    vi.mocked(api.post).mockImplementation(async (ruta: string) =>
+      ruta === '/admin/ofertas/vista-previa' ? ({ descuentoTotal: 14, montoCanjeable: 6, puntosEstimados: 0 } as any) : ({} as any),
+    );
+    await hastaProductos(true);
+    await waitFor(() => expect(screen.getByRole('button', { name: /Usar máximo \(6\)/ })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /Usar máximo/ }));
+    expect(screen.getByTestId('fila-puntos-canjeados').textContent).toMatch(/6.*6\.00/);
   });
 
   it('sin cuenta (invitado): el canje queda deshabilitado y explicado', async () => {

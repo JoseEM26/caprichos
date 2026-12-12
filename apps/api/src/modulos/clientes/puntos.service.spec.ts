@@ -498,6 +498,19 @@ describe('PuntosService', () => {
         }),
       );
     });
+    it('idempotente: anular dos veces no devuelve dos veces los puntos canjeados', async () => {
+      prismaMock.pedido.findUnique.mockResolvedValue({ id: 101n, codigo: 'CP-0101', canal: 'CARTA', party_id: 200n });
+      prismaMock.partyRole.findFirst.mockResolvedValue({ id: 50n, party_id: 200n, customer_detail: { party_role_id: 50n, puntos: '3.00' } });
+      prismaMock.movimientoPuntos.findFirst
+        .mockResolvedValueOnce(null) // movSuma
+        .mockResolvedValueOnce(null) // movReversa
+        .mockResolvedValueOnce({ id: 2n, tipo: 'CANJE', puntos: '2.00' }) // movCanje
+        .mockResolvedValueOnce({ id: 3n, tipo: 'DEVOLUCION_CANJE', puntos: '2.00' }); // ya devuelto
+      prismaMock.movimientoPuntos.create.mockClear();
+      const res = await service.reversarPorPedido(101n);
+      expect(res.puntosDevueltos).toBe(0);
+      expect(prismaMock.movimientoPuntos.create).not.toHaveBeenCalled();
+    });
   });
 
   describe('canjear (RQ-CLI-02-11, RQ-CLI-02-12)', () => {
@@ -542,7 +555,7 @@ describe('PuntosService', () => {
       expect(tx.pedido.update).toHaveBeenCalledWith({ where: { id: 300n }, data: { puntos_canjeados: 2.5 } });
     });
 
-    it('canje con pedido: el tope es el monto elegible (sin descuento ni promoción), no el total', async () => {
+    it('canje con pedido: el tope es el subtotal menos los descuentos (con promo o cupón también se canjea), sin envío', async () => {
       prismaMock.customerDetail.findFirst.mockResolvedValue({ puntos: '100.00' });
       prismaMock.partyRole.findFirst.mockResolvedValue({
         id: 50n,
@@ -552,8 +565,10 @@ describe('PuntosService', () => {
       prismaMock.customerDetail.update.mockResolvedValue({ puntos: '40.00' });
       prismaMock.pedido.findUnique.mockResolvedValue({
         id: 300n,
-        total: '100.00',
-        envio: '0.00',
+        subtotal: '100.00',
+        descuento: '40.00',
+        total: '60.00',
+        envio: '5.00',
         descuento_detalle: [{ lineasAfectadas: [{ productoId: '8' }] }],
       });
       prismaMock.pedidoLinea.findMany.mockResolvedValue([

@@ -357,6 +357,13 @@ function ContenidoCartaPublica({ vistaPrevia, paginaInicial }: { vistaPrevia?: V
     if (e.tipo === 'PRODUCTO') {
       const prod = categorias.flatMap((c) => c.productos).find((p) => p.id === e.valor);
       if (prod) return abrirModalProducto(prod);
+    } else if (e.tipo === 'OFERTA') {
+      // La promoción vigente se muestra en la sección Promociones; si ya no existe, cae a la carta
+      const ofe = ofertas.find((o) => String(o.id) === e.valor && o.activo !== false);
+      if (ofe && ofertasPromo.includes(ofe)) return irAPromociones();
+      // Combo con producto propio (Dúo, Cajita): se pide desde su ventana de producto
+      const propio = ofe?.alcanceProductoId ? categorias.flatMap((c) => c.productos).find((p) => String(p.id) === String(ofe.alcanceProductoId)) : null;
+      if (propio) return abrirModalProducto(propio);
     } else if (e.tipo === 'CATEGORIA') {
       const cat = categorias.find((c) => c.id === e.valor);
       if (cat) {

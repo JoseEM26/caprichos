@@ -57,6 +57,7 @@ describe('fotosDelCarrusel', () => {
   it('principal, extras y foto de sabor sin repetir; sin extras queda solo la principal', () => {
     expect(fotosDelCarrusel('/p.jpg', [{ url: '/e1.jpg' }, { url: '/p.jpg' }, { url: null }], '/s.jpg')).toEqual(['/p.jpg', '/e1.jpg', '/s.jpg']);
     expect(fotosDelCarrusel('/p.jpg', undefined, null)).toEqual(['/p.jpg']);
+    expect(fotosDelCarrusel('/p.jpg', [{ url: '/e.jpg' }], '/t.jpg', '/s.jpg', undefined, '/t.jpg')).toEqual(['/p.jpg', '/e.jpg', '/t.jpg', '/s.jpg']);
     expect(fotosDelCarrusel(null, [], null)).toEqual([]);
   });
 });

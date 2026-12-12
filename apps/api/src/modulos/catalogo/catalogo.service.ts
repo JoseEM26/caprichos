@@ -1023,6 +1023,29 @@ export class CatalogoService implements OnApplicationBootstrap {
       }
     }
 
+    if (dto.sabores) {
+      // Renombrar un sabor (por id) solo cambia su nombre; no puede quedar vacío ni repetir el de otro sabor del producto.
+      const finales = new Map<string, string>(actual.sabores.map((s) => [s.id.toString(), s.nombre]));
+      for (const s of dto.sabores) {
+        const nombre = (s.nombre ?? '').trim();
+        if (!nombre) {
+          throw new BadRequestException({ codigo: 'SABOR_NOMBRE_VACIO', mensaje: 'El nombre del sabor no puede estar vacío' });
+        }
+        if (nombre.length > 80) {
+          throw new BadRequestException({ codigo: 'SABOR_NOMBRE_LARGO', mensaje: 'El nombre del sabor admite hasta 80 caracteres' });
+        }
+        if (s.id && finales.has(this.parsearId(s.id).toString())) finales.set(this.parsearId(s.id).toString(), nombre);
+      }
+      const vistos = new Set<string>();
+      for (const n of finales.values()) {
+        const k = n.trim().toLowerCase();
+        if (vistos.has(k)) {
+          throw new ConflictException({ codigo: 'SABOR_NOMBRE_DUPLICADO', mensaje: `Ya existe otro sabor llamado «${n.trim()}» en este producto` });
+        }
+        vistos.add(k);
+      }
+    }
+
     let categoriaId = actual.categoria_id;
     if (dto.categoriaId !== undefined) {
       categoriaId = this.parsearId(dto.categoriaId);

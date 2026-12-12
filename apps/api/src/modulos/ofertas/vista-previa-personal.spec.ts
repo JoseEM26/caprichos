@@ -106,7 +106,7 @@ describe('vistaPreviaDescuentos con colaboradorPartyId', () => {
   });
 });
 
-/** Puntos estimados de la carta: puntos_combos_suman / puntos_ofertas_suman cambian lo que SUMA, nunca lo que se CANJEA. */
+/** Puntos estimados de la carta: puntos_combos_suman / puntos_ofertas_suman cambian lo que SUMA, no lo que se CANJEA (el canje es libre: todo lo que queda por pagar). */
 describe('vistaPreviaDescuentos: puntos estimados con combos y ofertas', () => {
   let s: any;
   const productos = [
@@ -133,15 +133,15 @@ describe('vistaPreviaDescuentos: puntos estimados con combos y ofertas', () => {
     return s.vistaPreviaDescuentos(lineas, undefined, null, 'CARTA', 'COMER_LOCAL');
   };
 
-  it('apagados: solo lo normal suma y se canjea (20 → 1 punto)', async () => {
+  it('apagados: solo lo normal suma (20 → 1 punto); el canje se topa en todo lo que queda por pagar (100)', async () => {
     const r = await armar({});
     expect(r.puntosEstimados).toBe(1);
-    expect(r.montoCanjeable).toBe(20);
+    expect(r.montoCanjeable).toBe(100);
   });
-  it('combos encendido: suma el combo (80 → 4) y el canje no cambia', async () => {
+  it('combos encendido: suma el combo (80 → 4) y el canje no cambia (100)', async () => {
     const r = await armar({ puntos_combos_suman: 'si' });
     expect(r.puntosEstimados).toBe(4);
-    expect(r.montoCanjeable).toBe(20);
+    expect(r.montoCanjeable).toBe(100);
   });
   it('ofertas encendido: suma la oferta (40 → 2)', async () => {
     expect((await armar({ puntos_ofertas_suman: 'si' })).puntosEstimados).toBe(2);

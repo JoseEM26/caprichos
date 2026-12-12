@@ -4,18 +4,17 @@ interface Props {
   tieneCuenta: boolean;
   /** Saldo de la cuenta elegida */
   saldo: number;
-  /** Monto elegible del pedido (viene de la vista previa del servidor); null = aún sin calcular */
+  /** Lo que queda por pagar de los productos tras descuentos (vista previa del servidor); null = aún sin calcular */
   canjeable: number | null;
   personal: boolean;
-  cupon: boolean;
   /** Texto del campo (los puntos a canjear; vacío = 0) */
   valor: string;
   alCambiar: (texto: string) => void;
 }
 
 /** «Canjear puntos» del Nuevo pedido de Caja y mozo: saldo, monto (0 por defecto) y «Usar máximo». */
-export function CanjePuntosLocal({ tieneCuenta, saldo, canjeable, personal, cupon, valor, alCambiar }: Props) {
-  const motivo = motivoSinCanje({ personal, cupon, tieneCuenta, saldo, canjeable });
+export function CanjePuntosLocal({ tieneCuenta, saldo, canjeable, personal, valor, alCambiar }: Props) {
+  const motivo = motivoSinCanje({ personal, tieneCuenta, saldo, canjeable });
   const tope = topeCanjeLocal(saldo, canjeable);
   const n = parseInt(valor, 10) || 0;
   const error = !motivo && n > tope ? `Solo puedes canjear hasta ${tope} ${tope === 1 ? 'punto' : 'puntos'} en este pedido.` : null;

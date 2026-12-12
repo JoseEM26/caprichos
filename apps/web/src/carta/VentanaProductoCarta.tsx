@@ -14,7 +14,7 @@ import { maximoMezclas, totalElegido } from '../comun/saboresMezcla';
 import { SelectorSaboresMezcla } from '../comun/SelectorSaboresMezcla';
 import { Miniatura } from '../comun/Miniatura';
 import { CarruselProducto, fotosDelCarrusel } from '../comun/CarruselProducto';
-import { fotoBotonTamano, fotoOpcion, fotoPrincipal, saboresConFoto } from '../comun/fotosOpcionales';
+import { fotoBotonTamano, fotoOpcion, fotoPrincipal, saboresConFoto, todasFotosFilas } from '../comun/fotosOpcionales';
 import { Reparto, aArreglo, faltanUnidades, recortarAlTope, repartoValido } from '../comun/saboresMezcla';
 import type { OfertaItem } from '../admin/ofertas/ofertasApi';
 import {
@@ -127,10 +127,11 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
   // Un combo trae por tamaño su foto, descripción y cantidad de cada parte (opcionales)
   const precioCombo = precioComboDeTamano(oferta, tamano?.tamanoValorId);
   const fotoMostrada = precioCombo?.fotoUrl || fotoPrincipal(producto, tamano);
-  // Sabor tocado por último: el carrusel salta a su foto (si el interruptor «Mostrar imágenes» está activo)
-  const [saborFoco, setSaborFoco] = useState<string | null>(null);
-  useEffect(() => setSaborFoco(null), [tamanoId]);
-  const fotosCarrusel = fotosDelCarrusel(fotoMostrada, producto.imagenes, producto.mostrarImagenesSabores ? saborFoco : null);
+  // Fila tocada por último (tamaño, sabor u opción): el carrusel salta a su foto, sin depender de los interruptores «Mostrar imágenes»
+  const [foco, setFoco] = useState<{ url: string; n: number } | null>(null);
+  // Sin foto propia vuelve a la principal (como el respaldo de las miniaturas)
+  const enfocar = (url?: string | null) => { const u = url || producto.fotoUrl; if (u) setFoco((f) => ({ url: u, n: (f?.n ?? 0) + 1 })); };
+  const fotosCarrusel = fotosDelCarrusel(producto.fotoUrl, producto.imagenes, ...todasFotosFilas(producto), ...(oferta?.combosPrecio ?? []).map((c) => c.fotoUrl), precioCombo?.fotoUrl);
   const descripcionMostrada = precioCombo?.descripcion || producto.descripcion;
   const [sel, setSel] = useState<Record<string, string[]>>(() => {
     const inicial: Record<string, string[]> = {};
@@ -616,7 +617,7 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
             return (
               <button
                 key={o.id}
-                onClick={() => onAlt(o.id)}
+                onClick={() => { onAlt(o.id); enfocar(o.fotoUrl); }}
                 aria-pressed={on}
                 aria-label={bebida === undefined ? undefined : `Bebida ${bebida + 1}, ${g.nombre}: ${o.nombre}`}
                 disabled={agotada && !on}
@@ -779,7 +780,7 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
             </button>
             )}
             {!vis('tamano') ? null : fotosCarrusel.length > 1 ? (
-              <CarruselProducto fotos={fotosCarrusel} nombre={producto.nombre} foco={saborFoco && producto.mostrarImagenesSabores ? saborFoco : fotoMostrada} alto={movil ? 220 : 320} alAmpliar={setZoom} />
+              <CarruselProducto fotos={fotosCarrusel} nombre={producto.nombre} foco={foco?.url ?? precioCombo?.fotoUrl} focoN={foco?.n} alto={movil ? 220 : 320} alAmpliar={setZoom} />
             ) : fotoMostrada ? (
               <button
                 type="button"
@@ -871,7 +872,7 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
                     return (
                       <button
                         key={t.id}
-                        onClick={() => setTamanoId(t.id)}
+                        onClick={() => { setTamanoId(t.id); enfocar(precioComboDeTamano(oferta, t.tamanoValorId)?.fotoUrl || t.fotoUrl); }}
                         aria-pressed={on}
                         data-testid={tamanoFijo ? 'tamano-fijo-promo' : undefined}
                         disabled={noCabe}
@@ -903,8 +904,7 @@ export function VentanaProductoCarta({ producto, esBebida, onCerrar, soloLectura
                 valor={valorSaboresOk}
                 onCambio={(nuevo) => {
                   const subio = Object.keys(nuevo).find((id) => (nuevo[id] ?? 0) > (valorSabores[id] ?? 0));
-                  const url = subio ? producto.sabores.find((x) => x.id === subio)?.fotoUrl : null;
-                  if (url) setSaborFoco(url);
+                  if (subio) enfocar(producto.sabores.find((x) => x.id === subio)?.fotoUrl);
                   setValorSabores(nuevo);
                 }}
                 deshabilitar={soloLectura}

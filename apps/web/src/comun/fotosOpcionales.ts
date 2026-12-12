@@ -22,3 +22,8 @@ export function fotoBotonTamano(p: Prod, t: TamanoCarta): string | null {
 export function fotoOpcion(p: Pick<ProductoCarta, 'fotoUrl'>, g: Pick<GrupoOpcionesCarta, 'mostrarImagenes'>, o: Pick<OpcionCarta, 'fotoUrl'>): string | null {
   return g.mostrarImagenes ? o.fotoUrl || p.fotoUrl : null;
 }
+
+/** Fotos propias de cada tamaño, sabor y opción de grupo (sin depender de los interruptores «Mostrar imágenes»): van al carrusel del detalle. */
+export function todasFotosFilas(p: Pick<ProductoCarta, 'tamanos' | 'sabores' | 'grupos'>): (string | null | undefined)[] {
+  return [...p.tamanos.map((t) => t.fotoUrl), ...(p.sabores ?? []).map((s) => s.fotoUrl), ...p.grupos.flatMap((g) => g.opciones.map((o) => o.fotoUrl))];
+}

@@ -144,7 +144,7 @@ describe('Pago con puntos y resumen de precios', () => {
   const vistaSinPromo = { descuentoTotal: 0, montoCanjeable: 14.5, puntosEstimados: 0.73, puntosPorcentaje: 5, detalles: [] };
   const vistaConPromo = {
     descuentoTotal: 2.9,
-    montoCanjeable: 0,
+    montoCanjeable: 11.6,
     puntosEstimados: 0,
     puntosPorcentaje: 5,
     detalles: [{ tipo: 'DESCUENTO', nombre: 'Frappé 20 % esta semana', monto: 2.9 }],
@@ -193,7 +193,7 @@ describe('Pago con puntos y resumen de precios', () => {
     expect(screen.getAllByText('S/ 14.50').length).toBeGreaterThan(0);
   });
 
-  it('el resumen muestra la línea de promociones con su desglose y nunca descuenta puntos de lo que ya está en promoción', async () => {
+  it('el resumen muestra la línea de promociones con su desglose y los puntos SÍ se usan, topados en lo que queda por pagar', async () => {
     await irAPagar(vistaConPromo, 30);
 
     expect(screen.getByText('Promociones y descuentos')).toBeInTheDocument();
@@ -201,13 +201,14 @@ describe('Pago con puntos y resumen de precios', () => {
     expect(screen.getAllByText('−S/ 2.90').length).toBeGreaterThan(0);
     expect(screen.getAllByText('S/ 11.60').length).toBeGreaterThan(0);
 
-    // todo el pedido está en promoción: no hay campo de puntos, solo la explicación
-    expect(screen.queryByLabelText(/¿Cuántos puntos deseas usar\?/i)).toBeNull();
-    expect(screen.getByText(/Los puntos no aplican a productos con descuento del equipo o en promoción/)).toBeInTheDocument();
-    expect(screen.queryByText('Puntos usados')).toBeNull();
+    // con promoción también se canjea: el máximo es lo que queda tras la promo (11.60 → 11 puntos enteros)
+    fireEvent.click(screen.getByRole('button', { name: 'Usar mis puntos' }));
+    expect(screen.getByLabelText(/¿Cuántos puntos deseas usar\?/i)).toHaveValue('11');
+    fireEvent.change(screen.getByLabelText(/¿Cuántos puntos deseas usar\?/i), { target: { value: '12' } });
+    expect(screen.getByText(/Solo puedes usar hasta 11 puntos/)).toBeInTheDocument();
   });
 
-  it('con cupón aplicado los puntos no se usan: desaparece el canje y el resumen muestra el cupón', async () => {
+  it('con cupón aplicado los puntos también se pueden usar: el canje sigue y el resumen muestra el cupón', async () => {
     const cupon = { cupon: { codigoBase: 'DOS', descripcion: 'S/ 2 de descuento', descuentoCalculado: 2, tipo: 'MONTO', valor: 2 } };
     vi.spyOn(api, 'post').mockImplementation((async (url: string) =>
       url.includes('cupon') ? cupon : vistaSinPromo) as any);
@@ -226,8 +227,8 @@ describe('Pago con puntos y resumen de precios', () => {
     fireEvent.click(campoCupon.closest('div')!.querySelector('button')!);
 
     await screen.findByText('Cupón DOS');
-    expect(screen.queryByLabelText(/¿Cuántos puntos deseas usar\?/i)).toBeNull();
-    expect(screen.queryByText('Puntos usados')).toBeNull();
+    expect(screen.getByLabelText(/¿Cuántos puntos deseas usar\?/i)).toBeInTheDocument();
+    expect(screen.queryByText('Con cupón no se usan puntos.')).toBeNull();
     expect(screen.getAllByText('−S/ 2.00').length).toBeGreaterThan(0);
     expect(screen.getAllByText('S/ 12.50').length).toBeGreaterThan(0);
   });

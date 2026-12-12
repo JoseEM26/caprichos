@@ -533,7 +533,7 @@ describe('Carta ▸ puntos (reglas vigentes)', () => {
     expect(alAplicar).toHaveBeenLastCalledWith(0);
     expect(
       screen.getByText(
-        'Solo puedes usar hasta 12 puntos en este pedido: se aplican a productos sin promoción ni descuento.',
+        'Solo puedes usar hasta 12 puntos en este pedido: es lo que queda por pagar de tus productos tras los descuentos.',
       ),
     ).toBeInTheDocument();
   });

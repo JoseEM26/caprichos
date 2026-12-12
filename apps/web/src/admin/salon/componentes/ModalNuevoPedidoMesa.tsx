@@ -517,6 +517,9 @@ export function ModalNuevoPedidoMesa({
       {cuenta && (
         <div role="status" style={{ fontSize: '13px', fontWeight: 700, color: 'var(--cp-ok)' }}>
           Cliente registrado: {cuenta.nombre}
+          <span data-testid="puntos-cliente" style={{ marginLeft: 8, fontWeight: 800, color: cuenta.puntos > 0 ? 'var(--cp-navy)' : 'var(--cp-soft)' }}>
+            · {cuenta.puntos > 0 ? `${cuenta.puntos.toFixed(2)} puntos` : 'Sin puntos'}
+          </span>
         </div>
       )}
       {sugerenciasRecurrentes.length > 0 && (
@@ -537,7 +540,7 @@ export function ModalNuevoPedidoMesa({
       )}
       {sinCuenta && (
         <div style={{ fontSize: '13px', color: 'var(--cp-soft)' }}>
-          Celular sin cuenta: escribe el nombre del cliente.
+          Celular sin cuenta: escribe el nombre del cliente. Sin puntos.
         </div>
       )}
     </>
@@ -1389,7 +1392,6 @@ export function ModalNuevoPedidoMesa({
           : null;
   const motivoCanje = motivoSinCanje({
     personal: pideMode === 'personal',
-    cupon: !!cuponAplicado,
     tieneCuenta: !!cuentaPuntos,
     saldo: cuentaPuntos?.saldo ?? 0,
     canjeable: montoCanjeable,
@@ -4144,7 +4146,6 @@ export function ModalNuevoPedidoMesa({
                     saldo={cuentaPuntos?.saldo ?? 0}
                     canjeable={montoCanjeable}
                     personal={pideMode === 'personal'}
-                    cupon={!!cuponAplicado}
                     valor={puntosTexto}
                     alCambiar={setPuntosTexto}
                   />

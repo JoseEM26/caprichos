@@ -2,7 +2,7 @@ import { quedanProductos } from '../stock/producto-controlado';
 import { calcularDescuentoPersonal, fechaDiaLima, resolverPctPersonal, trabajadorDeCuentaCliente, validarColaborador } from '../creditos/descuento-personal';
 import { exigirMediosActivos, leerMediosPagoCanal } from '../../comun/medios-pago-canal';
 import { medioActivo } from '@caprichos/compartido';
-import { montoElegiblePuntos } from '../ofertas/puntos-elegibles.util';
+import { montoCanjeable as montoCanjeableDe } from '../ofertas/puntos-elegibles.util';
 import { PuntosService } from '../clientes/puntos.service';
 import { totalPedido } from '../../comun/total-pedido';
 import { DireccionesClienteService } from '../clientes/direcciones-cliente.service';
@@ -525,7 +525,9 @@ export class PedidosService {
         categoria: {
           include: { area: true },
         },
+        // Solo tamaños activos: un producto con todos sus tamaños ocultos se vende a precio único
         tamanos: {
+          where: { activo: true },
           include: { tamano_valor: true },
         },
         grupos: {
@@ -1527,7 +1529,7 @@ export class PedidosService {
     const creditoConEnvio = (creditoEquipo || personalACredito) && dto.modalidad === 'DELIVERY' && envio !== 0;
     const personal = tieneColaborador && !creditoConEnvio;
 
-    // canje de puntos (DT-55): solo con cuenta, sin cupón y hasta el monto de los productos
+    // canje de puntos (DT-55): solo con cuenta y hasta lo que queda por pagar de los productos (con promos, ofertas y cupón)
     const puntosCanje = Number(Number(dto.puntosCanje || 0).toFixed(2));
     let partyCanje: bigint | string | number | null = null;
     if (puntosCanje > 0) {
@@ -1547,12 +1549,6 @@ export class PedidosService {
             : 'Ingresa con tu cuenta para usar tus puntos',
         });
       }
-      if (desgloseDescuento.cuponId || desgloseDescuento.cuponEmitidoId) {
-        throw new BadRequestException({
-          codigo: 'PUNTOS_CON_CUPON',
-          mensaje: 'No se pueden usar puntos y un cupón en el mismo pedido',
-        });
-      }
       partyCanje = partyCliente;
       const saldo = await this.puntosService.obtenerSaldo(partyCliente as any);
       if (puntosCanje > saldo) {
@@ -1561,11 +1557,13 @@ export class PedidosService {
           mensaje: `Solo tienes ${saldo.toFixed(2)} puntos`,
         });
       }
-      const montoCanjeable = montoElegiblePuntos(lineasCalculadas, desgloseDescuento.detalles);
+      // Sin restricción por promo, oferta, combo, cupón o regalo: el tope es lo que queda por pagar de los productos
+      // después de los descuentos (el envío no se paga con puntos; un producto «no suma beneficios» tampoco). Nunca deja el total en negativo.
+      const montoCanjeable = montoCanjeableDe(lineasCalculadas, descuentoAplicado);
       if (puntosCanje > montoCanjeable) {
         throw new BadRequestException({
           codigo: 'TOPE_CANJE_EXCEDIDO',
-          mensaje: 'Los puntos solo se usan en productos sin descuento ni promoción',
+          mensaje: `Los puntos no pueden pasar del total de los productos con sus descuentos (S/ ${montoCanjeable.toFixed(2)})`,
         });
       }
     }

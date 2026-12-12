@@ -43,6 +43,16 @@ export function aclaracionPuntos(suman?: PuntosPromoSuman): string {
   return ' (en productos sin promo)';
 }
 
+/**
+ * Tope de canje (1 punto = S/ 1): lo que queda por pagar de los productos DESPUÉS de todos los descuentos
+ * (promo, oferta, combo, cupón), sin envío. Con promo o cupón también se canjea; solo quedan fuera los productos
+ * marcados «No suma puntos ni aplica cupones». Nunca negativo.
+ */
+export function montoCanjeable(lineas: Pick<LineaElegible, 'subtotal' | 'noSumaBeneficios'>[], descuento: unknown): number {
+  const base = lineas.filter((l) => !l.noSumaBeneficios).reduce((acc, l) => acc + Number(l.subtotal), 0);
+  return Number(Math.max(0, base - (Number(descuento) || 0)).toFixed(2));
+}
+
 /** ¿Esta línea de promoción queda fuera de los puntos con los interruptores dados? */
 export function promoExcluyePuntos(l: { enPromocion?: boolean; tipoPromo?: 'COMBO' | 'OFERTA' }, suman?: PuntosPromoSuman): boolean {
   if (!l.enPromocion) return false;

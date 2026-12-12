@@ -82,6 +82,13 @@ describe('Paso 3 ▸ bloques de pago y puntos', () => {
     expect(screen.getByTestId('puntos-estimados')).toHaveTextContent(/sumas/);
   });
 
+  it('con una promoción aplicada SÍ se pueden usar puntos, topados en lo que queda por pagar', async () => {
+    await irAPagar(ctx(30.5), { descuentoTotal: 8, montoCanjeable: 6.5, puntosEstimados: 0, puntosPorcentaje: 5, detalles: [{ tipo: 'OFERTA', nombre: 'Promo', monto: 8 }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Usar mis puntos' }));
+    // 14.50 - 8 (promo) = 6.50 por pagar: el máximo usable es 6, nunca más que eso
+    expect(screen.getByLabelText(/¿Cuántos puntos deseas usar\?/i)).toHaveValue('6');
+  });
+
   it('con menos del mínimo explica cuántos puntos faltan', async () => {
     await irAPagar(ctx(0.68), vistaOk);
     expect(screen.getByTestId('puntos-motivo')).toHaveTextContent('Te faltan 0.32 puntos para usarlos (mínimo 1).');

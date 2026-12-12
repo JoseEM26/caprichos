@@ -414,6 +414,7 @@ export function DisenadorView() {
               intervaloSeg={e.banner.intervaloSeg}
               categorias={e.categorias.filter((c) => !c.oculto).map((c) => ({ id: c.id, nombre: c.nombre }))}
               productos={e.productos.filter((p) => !p.oculto).map((p) => ({ id: p.id, nombre: p.nombre }))}
+              ofertas={(datosPublicos?.ofertas ?? []).map((o) => ({ id: String(o.id), nombre: o.vigenteAhora === false ? `${o.nombre} (fuera de horario)` : o.nombre }))}
               movil={celular}
               onImagenes={(imagenes) => setBanner({ imagenes })}
               onIntervalo={(intervaloSeg) => setBanner({ intervaloSeg })}
