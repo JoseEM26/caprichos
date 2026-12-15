@@ -8,6 +8,7 @@ import { PlanoMesaResaltada } from '../salon/componentes/PlanoMesaResaltada';
 import { canalLabel } from './PedidosAdminView';
 import { BotonAbrirChatCliente } from '../mensajes/BotonAbrirChatCliente';
 import { SeccionComprobantesPedido } from './SeccionComprobantesPedido';
+import { ModalVincularCliente } from './ModalVincularCliente';
 import type { Pedido } from './pedidosApi';
 
 export interface CapaEntregaProps {
@@ -41,6 +42,8 @@ function pasosRuta(pedido: Pedido): Array<{ n: string; hecho: boolean; hora: str
 /** Capa 3: cliente (con Copiar), entrega (dirección, mapa, ubicación, repartidor y ruta; croquis si es de mesa) e historial plegado. */
 export function CapaEntrega({ pedido, esDelivery, esMesa, puedeCorregirCliente, alCorregirCliente, alUbicar, alActualizar }: CapaEntregaProps) {
   const [copiado, setCopiado] = useState('');
+  const [vinculando, setVinculando] = useState(false);
+  const [resultadoVinculo, setResultadoVinculo] = useState('');
   const lat = pedido.entrega_lat;
   const lng = pedido.entrega_lng;
   const conCoords = lat != null && lng != null && lat !== '' && lng !== '';
@@ -103,6 +106,20 @@ export function CapaEntrega({ pedido, esDelivery, esMesa, puedeCorregirCliente, 
             <button type="button" className="dp-btn" style={{ alignSelf: 'flex-start' }} onClick={alCorregirCliente}>
               Corregir datos del cliente
             </button>
+          )}
+          {puedeCorregirCliente && (pedido.puntos ? pedido.puntos.motivo === 'INVITADO' : true) && (
+            <button type="button" className="dp-btn" style={{ alignSelf: 'flex-start' }} onClick={() => setVinculando(true)}>
+              Vincular al cliente
+            </button>
+          )}
+          {resultadoVinculo && <p role="status" style={{ fontWeight: 700, margin: 0 }}>{resultadoVinculo}</p>}
+          {vinculando && (
+            <ModalVincularCliente
+              pedidoId={String(pedido.id)}
+              codigo={pedido.codigo}
+              alCerrar={() => setVinculando(false)}
+              alVincular={(m) => { setVinculando(false); setResultadoVinculo(m); alActualizar(); }}
+            />
           )}
         </section>
 
