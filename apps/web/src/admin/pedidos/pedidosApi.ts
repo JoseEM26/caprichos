@@ -621,6 +621,11 @@ export const pedidosApi = {
     return api.patch(`/admin/pedidos/${id}/cliente`, dto);
   },
 
+  /** Liga un pedido sin cliente a la cuenta activa de ese celular; suma sus puntos si ya está cobrado. */
+  async vincularCliente(id: string | number, telefono: string): Promise<{ clientePartyId: string; puntos: Pedido['puntos'] }> {
+    return api.post(`/admin/pedidos/${id}/vincular-cliente`, { telefono });
+  },
+
   /** Cambia o agrega medios de pago (siempre disponible, sin código de supervisor ni aprobación). */
   cambiarMedioEnLinea: (id: string, medio: string) =>
     api.post<{ ok: boolean; estado: string; medio: string; mensaje: string }>(`/admin/pagos-online/pedidos/${id}/cambiar-medio`, { medio }),

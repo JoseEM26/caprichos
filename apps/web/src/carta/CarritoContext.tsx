@@ -3,11 +3,12 @@ import { calcularSubtotalPedido } from '@caprichos/compartido';
 import { api } from '../comun/api';
 import { emitirEventoCarta } from './eventosCarta';
 import { CategoriaCarta, LineaCarrito, PedidoConfirmado, ProductoCarta, SaborLinea, UnidadPersonalizada } from './tipos';
-import { repreciarLineas } from './repreciarCarrito';
+import { repreciarLineas, type LineaQuitada } from './repreciarCarrito';
 import type { PedidoGuardado } from './seguimiento';
 import { INTERVALO_REFRESCO_STOCK_MS, InfoStock, InventarioCarta, acotarLlevar, infoStockDe, recortarLineasProducto, recortarSaboresAlTotal } from './stock';
 
 const CLAVE_SESSION_STORAGE = 'caprichos_carrito';
+const TTL_CARRITO_MS = 24 * 60 * 60 * 1000;
 
 export interface NotificacionAgregadoItem {
   nombre: string;
@@ -61,6 +62,9 @@ interface CarritoContextoValor {
   lineaAjustandoId: string | null;
   abrirAjusteLinea: (id: string) => void;
   cerrarAjusteLinea: () => void;
+  /** Líneas que la carta vigente quitó del carrito (aviso fijo en el cajón hasta que el cliente lo descarte). */
+  lineasQuitadas: LineaQuitada[];
+  descartarQuitadas: () => void;
 }
 
 const CarritoContext = createContext<CarritoContextoValor | undefined>(undefined);
@@ -73,17 +77,49 @@ function migrarLinea(guardada: any): LineaCarrito {
   return { ...resto, llevar: acotarLlevar(llevar, cantidad) } as LineaCarrito;
 }
 
-function cargarLineasIniciales(): LineaCarrito[] {
-  if (typeof window === 'undefined' || !window.sessionStorage) {
-    return [];
-  }
+/** Lee un carrito de un storage: acepta el formato viejo (arreglo plano) y el nuevo {v, ts, lineas}. Vencido o corrupto = []. */
+function leerStorage(almacen: 'sessionStorage' | 'localStorage'): LineaCarrito[] {
   try {
-    const raw = window.sessionStorage.getItem(CLAVE_SESSION_STORAGE);
+    const raw = window[almacen]?.getItem(CLAVE_SESSION_STORAGE);
     if (!raw) return [];
-    const parseado = JSON.parse(raw);
-    return Array.isArray(parseado) ? parseado.map(migrarLinea) : [];
+    const p = JSON.parse(raw);
+    if (Array.isArray(p)) return p.map(migrarLinea);
+    if (p && Array.isArray(p.lineas) && Number(p.ts) > Date.now() - TTL_CARRITO_MS) return p.lineas.map(migrarLinea);
   } catch {
-    return [];
+    // JSON corrupto o storage bloqueado: carrito vacío; no se tocan otras claves
+  }
+  return [];
+}
+
+/** sessionStorage primero; si viene vacío, el respaldo de localStorage vigente (24 h). */
+function cargarLineasIniciales(): LineaCarrito[] {
+  if (typeof window === 'undefined') return [];
+  const deSesion = leerStorage('sessionStorage');
+  if (deSesion.length > 0) return deSesion;
+  return leerStorage('localStorage');
+}
+
+/** Guarda en ambos storages: sessionStorage como siempre (arreglo plano) y localStorage con envoltorio {v, ts, lineas} (cada uno con su try/catch). */
+function guardarLineas(lineas: LineaCarrito[]) {
+  if (typeof window === 'undefined') return;
+  const valores = { sessionStorage: JSON.stringify(lineas), localStorage: JSON.stringify({ v: 1, ts: Date.now(), lineas }) };
+  for (const almacen of ['sessionStorage', 'localStorage'] as const) {
+    try {
+      window[almacen]?.setItem(CLAVE_SESSION_STORAGE, valores[almacen]);
+    } catch {
+      // cuota excedida o modo privado estricto
+    }
+  }
+}
+
+function borrarGuardado() {
+  if (typeof window === 'undefined') return;
+  for (const almacen of ['sessionStorage', 'localStorage'] as const) {
+    try {
+      window[almacen]?.removeItem(CLAVE_SESSION_STORAGE);
+    } catch {
+      // storage bloqueado
+    }
   }
 }
 
@@ -112,20 +148,20 @@ export function CarritoProvider({ children }: { children: React.ReactNode }) {
   const [listaPedidosAbierta, setListaPedidosAbierta] = useState(false);
   const [inventario, setInventario] = useState<InventarioCarta>({});
   const [lineaAjustandoId, setLineaAjustandoId] = useState<string | null>(null);
+  const [lineasQuitadas, setLineasQuitadas] = useState<LineaQuitada[]>([]);
   const ultimoRefrescoStock = useRef(0);
   const lineasRef = useRef<LineaCarrito[]>(lineas);
   lineasRef.current = lineas;
 
-  // Guardar en sessionStorage ante cada cambio
+  // Guardar ante cada cambio y al cerrar/ocultar la página (celular: el navegador puede matar la pestaña)
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      try {
-        window.sessionStorage.setItem(CLAVE_SESSION_STORAGE, JSON.stringify(lineas));
-      } catch {
-        // En caso de cuota excedida o modo privado estricto
-      }
-    }
+    guardarLineas(lineas);
   }, [lineas]);
+  useEffect(() => {
+    const alOcultar = () => guardarLineas(lineasRef.current);
+    window.addEventListener('pagehide', alOcultar);
+    return () => window.removeEventListener('pagehide', alOcultar);
+  }, []);
 
   const agregarLinea = (nueva: Omit<LineaCarrito, 'id' | 'llevar'> & { llevar?: number }) => {
     const id = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
@@ -184,10 +220,9 @@ export function CarritoProvider({ children }: { children: React.ReactNode }) {
   };
 
   const limpiarCarrito = () => {
+    lineasRef.current = [];
     setLineas([]);
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      window.sessionStorage.removeItem(CLAVE_SESSION_STORAGE);
-    }
+    borrarGuardado();
   };
 
   const aplicarCarta = (productos: ProductoCarta[]) => {
@@ -200,6 +235,7 @@ export function CarritoProvider({ children }: { children: React.ReactNode }) {
       if (r.repreciadas.length > 0 || r.quitadas.length > 0) {
         lineasRef.current = sinRegalosHuerfanos(r.lineas);
         setLineas(lineasRef.current);
+        if (r.quitadasMotivo.length > 0) setLineasQuitadas((prev) => [...prev, ...r.quitadasMotivo]);
         setNotificacion({
           nombre: 'Actualizamos tu carrito',
           detalle: [r.repreciadas.length ? `Precio al día: ${r.repreciadas.join(', ')}` : '', r.quitadas.length ? `Ya no disponible: ${r.quitadas.join(', ')}` : ''].filter(Boolean).join(' · '),
@@ -323,6 +359,8 @@ export function CarritoProvider({ children }: { children: React.ReactNode }) {
         lineaAjustandoId,
         abrirAjusteLinea,
         cerrarAjusteLinea,
+        lineasQuitadas,
+        descartarQuitadas: () => setLineasQuitadas([]),
       }}
     >
       {children}

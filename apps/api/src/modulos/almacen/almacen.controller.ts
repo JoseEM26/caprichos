@@ -91,8 +91,10 @@ export class AlmacenController {
     @Query('sabor') sabor?: string,
     @Query('tipo') tipo?: string,
     @Query('pagina') pagina?: string,
+    @Query('todo') todo?: string,
+    @Query('orden') orden?: string,
   ) {
-    return this.almacenService.historialProducto(id, { desde, hasta, sabor, tipo, pagina });
+    return this.almacenService.historialProducto(id, { desde, hasta, sabor, tipo, pagina, todo, orden });
   }
 
   @Post('apertura')

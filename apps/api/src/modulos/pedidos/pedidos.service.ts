@@ -463,6 +463,11 @@ export class PedidosService {
         if (!(await this.direcciones.datosCuentaActiva(partyId))) throw noEncontrado();
         return partyId;
       }
+      // Seguro: Caja escribió el celular solo en los datos del cliente. Si tiene cuenta ACTIVA se liga a ella (sin crear parties ni canje).
+      const tel = dto.cliente?.telefono;
+      if (tel && tieneTelefonoReal(tel) && !origen?.esPersonal && !dto.esPersonal) {
+        return (await this.direcciones.resolverPartyPorTelefono(tel)) ?? null;
+      }
       return null;
     }
     if (origen?.sinCuentaCliente) return null;

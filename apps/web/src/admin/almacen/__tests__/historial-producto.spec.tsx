@@ -13,7 +13,7 @@ const falso = {
 vi.mock('socket.io-client', () => ({ io: () => falso }));
 
 import { AperturaDiaView } from '../AperturaDiaView';
-import { HistorialProductoBoton, rangoDe } from '../HistorialProductoBoton';
+import { HistorialProductoBoton, rangoDe, limitesMes } from '../HistorialProductoBoton';
 import { almacenApi, type HistorialProductoRespuesta } from '../almacenApi';
 import { ErrorApi } from '../../../comun/api';
 import * as sesionModulo from '../../../comun/sesion';
@@ -124,6 +124,42 @@ describe('Modal de historial', () => {
       expect(f.desde).toBe(f.hasta);
       expect(f.desde).toBe(rangoDe('ayer', '').desde);
     });
+  });
+
+  it('rangoDe y limitesMes: mes bisiesto, 31 días, diciembre y tope en hoy', () => {
+    expect(limitesMes('2028-02')).toEqual({ desde: '2028-02-01', hasta: '2028-02-29' });
+    expect(limitesMes('2027-02').hasta).toBe('2027-02-28');
+    expect(limitesMes('2026-12')).toEqual({ desde: '2026-12-01', hasta: '2026-12-31' });
+    expect(limitesMes('2026-04').hasta).toBe('2026-04-30');
+    expect(rangoDe('mesActual', '', '2026-11-08')).toEqual({ desde: '2026-11-01', hasta: '2026-11-08' });
+    expect(rangoDe('mes', '', '2026-11-08', { mes: '2026-10' })).toEqual({ desde: '2026-10-01', hasta: '2026-10-31' });
+    expect(rangoDe('mes', '', '2026-11-08', { mes: '2026-11' })).toEqual({ desde: '2026-11-01', hasta: '2026-11-08' });
+    expect(rangoDe('todo', '', '2026-11-08')).toEqual({ todo: true });
+    expect(rangoDe('rango', '', '2026-11-08', { desde: '2026-09-01', hasta: '2026-10-15' })).toEqual({ desde: '2026-09-01', hasta: '2026-10-15' });
+  });
+
+  it('Este mes, Mes…, Todo, Rango y el orden piden al servidor lo esperado', async () => {
+    const h = vi.spyOn(almacenApi, 'historialProducto').mockResolvedValue(base());
+    await abrir();
+    await screen.findAllByTestId('historial-evento');
+    const ultimo = () => h.mock.calls.at(-1)![1]!;
+    expect(ultimo().orden).toBe('desc');
+    fireEvent.click(screen.getByRole('button', { name: 'Este mes' }));
+    await waitFor(() => expect(ultimo()).toMatchObject(rangoDe('mesActual', '')));
+    expect(ultimo().orden).toBe('desc');
+    fireEvent.click(screen.getByRole('button', { name: 'Mes…' }));
+    fireEvent.change(screen.getByLabelText('Mes del historial'), { target: { value: '2026-02' } });
+    await waitFor(() => expect(ultimo()).toMatchObject({ desde: '2026-02-01', hasta: '2026-02-28' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Todo el historial' }));
+    await waitFor(() => expect(ultimo()).toMatchObject({ todo: true, orden: 'asc' }));
+    expect(ultimo().desde).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Más nuevo primero' }));
+    await waitFor(() => expect(ultimo()).toMatchObject({ todo: true, orden: 'desc' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rango' }));
+    fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2026-09-01' } });
+    fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2026-10-15' } });
+    await waitFor(() => expect(ultimo()).toMatchObject({ desde: '2026-09-01', hasta: '2026-10-15', orden: 'desc' }));
+    expect(screen.getByRole('button', { name: 'Más nuevo primero' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('avisa la diferencia sin explicar cuando no cuadra', async () => {

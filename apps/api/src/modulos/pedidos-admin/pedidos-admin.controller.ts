@@ -36,7 +36,7 @@ import { RevertirAnulacionService } from './revertir-anulacion.service';
 import { RevertirAnulacionDto } from './dto/revertir-anulacion.dto';
 import { ReabrirPedidoService } from './reabrir-pedido.service';
 import { ReabrirPedidoDto } from './dto/reabrir-pedido.dto';
-import { CorregirClienteDto } from './dto/corregir-cliente.dto';
+import { CorregirClienteDto, VincularClienteDto } from './dto/corregir-cliente.dto';
 import { PedidosService } from '../pedidos/pedidos.service';
 import { AdelantoPedidoDto, CrearPedidoDto } from '../pedidos/dto/crear-pedido.dto';
 import { ImpresionService } from '../impresion/impresion.service';
@@ -290,6 +290,14 @@ export class PedidosAdminController {
   ) {
     const ip = (req.ip || req.headers?.['x-forwarded-for']) as string | undefined;
     return this.pedidosEstadoService.registrarPago(id, dto, req.usuario, ip);
+  }
+
+  /** Liga un pedido sin cliente a la cuenta activa de ese celular (y suma sus puntos si ya está cobrado). */
+  @Post(':id/vincular-cliente')
+  @Permiso('pedidos', 'corregir_cliente')
+  async vincularCliente(@Param('id') id: string, @Body() dto: VincularClienteDto, @Req() req: any) {
+    const ip = (req.ip || req.headers?.['x-forwarded-for']) as string | undefined;
+    return this.corregirCliente.vincular(id, dto?.telefono, req.usuario, ip);
   }
 
   /** Corrige nombre, celular y (delivery) dirección/referencia. */

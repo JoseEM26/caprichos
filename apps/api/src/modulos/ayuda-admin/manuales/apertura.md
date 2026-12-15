@@ -37,6 +37,12 @@ Despues: [[cocina]]
 3. Pulsa Confirmar merma. Veras "Botado a merma: N. Quedan M.". No pide ningun codigo: Cocina lo registra y queda auditado con quien y cuando.
 4. La merma de productos terminados es distinta de la merma de insumos: ver [[cocina]].
 
+## Como se hace: Auditar el historial de un producto
+1. En la fila del producto o sabor pulsa Historial. Arriba ves Inicio, Subido, Vendido, Mermas, Ajustes y Saldo del periodo, y abajo cada movimiento con su saldo despues de ese movimiento.
+2. Elige el periodo: Hoy, Ayer, 7 dias, Este mes, Mes... (elige el mes), Todo (desde el primer movimiento del producto hasta hoy) o Rango (Desde y Hasta, hasta 366 dias).
+3. Con "Mas antiguo primero" o "Mas nuevo primero" cambias el orden de la lista; los saldos de cada fila no cambian. Al elegir Todo se ordena del mas antiguo al mas nuevo.
+4. Si hay mas de 5000 movimientos veras un aviso: se muestran los mas recientes; acorta el periodo.
+
 ## Como se hace: Activar el control de stock de un producto
 1. En Catalogo, Productos, abre el producto y marca "Controlar stock de este producto". Ver [[productos]].
 2. Al dia siguiente aparecera en Apertura del dia para contarlo. Si el producto tiene sabores, el stock se lleva por sabor; las galletas sin sabores llevan un stock unico en unidades.

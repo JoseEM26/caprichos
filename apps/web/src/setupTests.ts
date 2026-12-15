@@ -10,6 +10,8 @@ import { afterEach } from 'vitest';
 afterEach(() => {
   try {
     window.history.replaceState(null, '', '/');
+    // El carrito también se respalda en localStorage: no se arrastra entre pruebas
+    window.localStorage.clear();
   } catch {
     // entorno sin window
   }

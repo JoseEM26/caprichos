@@ -252,6 +252,8 @@ export interface HistorialProductoRespuesta {
   desde: string;
   hasta: string;
   sabor: string | null;
+  todo?: boolean;
+  orden?: 'asc' | 'desc';
   resumen: { inicio: number; subido: number; vendido: number; mermas: number; ajustes: number; saldo: number; diferencia: number; cuadra: boolean };
   existenciaActual: number;
   truncado: boolean;
@@ -299,7 +301,7 @@ export const almacenApi = {
   /** Historial de movimientos de un producto (y sus sabores) por día de Lima (permiso almacen/apertura). */
   historialProducto: (
     productoId: string,
-    f: { desde?: string; hasta?: string; sabor?: string; tipo?: string; pagina?: number } = {},
+    f: { desde?: string; hasta?: string; todo?: boolean; orden?: 'asc' | 'desc'; sabor?: string; tipo?: string; pagina?: number } = {},
   ) => {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== '') qs.append(k, String(v));

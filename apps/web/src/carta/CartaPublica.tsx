@@ -8,6 +8,7 @@ import type { IdSeccionCarta } from './disposicion';
 import { api } from '../comun/api';
 import { Cargando } from '../comun/Cargando';
 import { EstadoError } from '../comun/EstadoError';
+import { LimiteError } from '../comun/LimiteError';
 import {
   CategoriaCarta,
   DatosLocalCarta,
@@ -1060,9 +1061,11 @@ export function CartaVistaPrevia({ datos, movil, pagina }: { datos: VistaPreviaC
 export function CartaPublica() {
   return (
     <CarritoProvider>
-      <CuentaProvider>
-        <ContenidoCartaPublica />
-      </CuentaProvider>
+      <LimiteError mensaje="Algo falló, tu carrito está guardado. Pulsa «Reintentar».">
+        <CuentaProvider>
+          <ContenidoCartaPublica />
+        </CuentaProvider>
+      </LimiteError>
     </CarritoProvider>
   );
 }

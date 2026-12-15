@@ -111,6 +111,45 @@ describe('historialProducto', () => {
     await expect(historialProducto(fake([]), '1', { sabor: '99' }, AHORA)).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('modo todo: desde el primer movimiento hasta hoy, sin tope de días', async () => {
+    const m = [mov(1, 'ENTRADA', 10, '2025-03-02T15:00:00Z'), mov(2, 'VENTA', 4, '2026-06-01T15:00:00Z'), mov(3, 'MERMA', -1, '2026-11-08T15:00:00Z')];
+    const r = await historialProducto(fake(m, { stock: 5 }), '1', { todo: 'true' }, AHORA);
+    expect(r).toMatchObject({ desde: '2025-03-02', hasta: '2026-11-08', todo: true });
+    expect(r.eventos).toHaveLength(3);
+    expect(r.resumen).toMatchObject({ inicio: 0, subido: 10, vendido: -4, mermas: -1, saldo: 5 });
+    const vacio = await historialProducto(fake([], { stock: 2 }), '1', { todo: true }, AHORA);
+    expect(vacio).toMatchObject({ desde: '2026-11-08', hasta: '2026-11-08' });
+  });
+
+  it('un mes de más de 31 días (hasta 366) es válido; más de 366 da 400', async () => {
+    const ok = await historialProducto(fake([], { stock: 0 }), '1', { desde: '2026-10-01', hasta: '2026-12-31' }, AHORA);
+    expect(ok.desde).toBe('2026-10-01');
+    await expect(historialProducto(fake([]), '1', { desde: '2025-01-01', hasta: '2026-11-08' }, AHORA)).rejects.toMatchObject({ response: { codigo: 'RANGO_INVALIDO' } });
+    await expect(historialProducto(fake([]), '1', { desde: '2026-11-08', hasta: '2026-11-01', todo: false }, AHORA)).rejects.toMatchObject({ response: { codigo: 'RANGO_INVALIDO' } });
+  });
+
+  it('orden asc: mismas filas y mismos saldos por fila, solo cambia el orden', async () => {
+    const desc = await historialProducto(fake(movs, { stock: 28 }), '1', {}, AHORA);
+    const asc = await historialProducto(fake(movs, { stock: 28 }), '1', { orden: 'asc' }, AHORA);
+    expect(asc.orden).toBe('asc');
+    expect(asc.eventos.map((e: any) => e.id)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    expect(asc.eventos.map((e: any) => e.saldoDespues)).toEqual([10, 30, 27, 30, 28, 27, 28]);
+    expect(asc.eventos.slice().reverse()).toEqual(desc.eventos);
+    expect(asc.resumen).toEqual(desc.resumen);
+    await expect(historialProducto(fake([]), '1', { orden: 'x' }, AHORA)).rejects.toMatchObject({ response: { codigo: 'ORDEN_INVALIDO' } });
+  });
+
+  it('el tope se queda con los movimientos más recientes y avisa truncado', async () => {
+    const f: any = fake(movs, { stock: 28 });
+    f.movimientoStock.findMany = (a: any) => {
+      expect(a.orderBy[0]).toEqual({ en: 'desc' });
+      return Promise.resolve(movs.filter((m) => m.en >= a.where.en.gte).slice().reverse());
+    };
+    const r = await historialProducto(f, '1', {}, AHORA);
+    expect(r.eventos.map((e: any) => e.id)).toEqual(['7', '6', '5', '4', '3', '2', '1']);
+    expect(r.resumen.saldo).toBe(28);
+  });
+
   it('signos: ventas restan aunque se guarden en positivo', () => {
     expect(cantidadConSigno('VENTA', 2)).toBe(-2);
     expect(cantidadConSigno('MERMA', -1)).toBe(-1);

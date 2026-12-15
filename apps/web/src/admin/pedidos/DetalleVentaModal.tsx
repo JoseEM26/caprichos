@@ -138,12 +138,12 @@ function PestanaVenta({ p }: { p: PedidoExtra }) {
   );
 }
 
-function PestanaCliente({ p }: { p: PedidoExtra }) {
+function PestanaCliente({ p, alVincular }: { p: PedidoExtra; alVincular: () => void }) {
   return (
     <div className="dv-pila">
       <section className="dv-bloque">
         <h3 className="dv-sec">Datos del cliente</h3>
-        <SeccionClientePedido pedido={p} />
+        <SeccionClientePedido pedido={p} alVincular={alVincular} />
       </section>
       <section className="dv-bloque">
         <h3 className="dv-sec">Comprobantes</h3>
@@ -307,7 +307,7 @@ export function DetalleVentaModal({ pedidoId, alCerrar }: { pedidoId: string; al
       ancho={680}
       pestanas={[
         { id: 'venta', etiqueta: 'Venta', contenido: cuerpo((p) => <PestanaVenta p={p} />) },
-        { id: 'cliente', etiqueta: 'Cliente', contenido: cuerpo((p) => <PestanaCliente p={p} />) },
+        { id: 'cliente', etiqueta: 'Cliente', contenido: cuerpo((p) => <PestanaCliente p={p} alVincular={cargarPedido} />) },
         { id: 'pagos', etiqueta: 'Pagos', contenido: cuerpo((p) => <PestanaPagos p={p} />) },
         { id: 'tiempos', etiqueta: 'Tiempos', contenido: <PestanaTiempos lt={lt} error={errorLt} cargando={cargandoLt} reintentar={cargarLt} /> },
       ]}

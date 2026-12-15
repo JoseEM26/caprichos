@@ -19,6 +19,7 @@ import { AjusteSaboresLinea } from './AjusteSaboresLinea';
 import { AvisoProgramar, type ProgramarCarta } from './ProgramarPedido';
 import { ElegirRegaloPromo } from './ElegirRegaloPromo';
 import { FotoRegalo } from './FotoRegalo';
+import { textoMotivoQuitada } from './repreciarCarrito';
 
 export interface CajonCarritoProps {
   estadoLocal: EstadoLocalCarta | null;
@@ -47,6 +48,8 @@ export function CajonCarrito({
     inventario,
     lineaAjustandoId,
     abrirAjusteLinea,
+    lineasQuitadas,
+    descartarQuitadas,
   } = useCarrito();
   const excesos = excesosDeStock(lineas, inventario);
   const pendientesSabor = lineasSaborIncompletas(lineas);
@@ -294,6 +297,25 @@ export function CajonCarrito({
             ×
           </button>
         </div>
+
+        {lineasQuitadas.length > 0 && (
+          <div
+            role="alert"
+            data-testid="aviso-lineas-quitadas"
+            style={{ margin: '12px 20px 0', padding: '12px', background: '#FBEDE9', border: '1.5px solid var(--cp-rust)', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px', lineHeight: '18px', color: 'var(--cp-navy)' }}
+          >
+            <span>
+              Quitamos de tu carrito: {lineasQuitadas.map((q) => `${q.nombre} (${textoMotivoQuitada(q.motivo)})`).join(', ')}.
+            </span>
+            <button
+              type="button"
+              onClick={descartarQuitadas}
+              style={{ alignSelf: 'flex-start', minHeight: '44px', minWidth: '44px', padding: '0 16px', borderRadius: '9999px', border: '1.5px solid var(--cp-rust)', background: 'transparent', color: 'var(--cp-rust)', fontWeight: 800, cursor: 'pointer' }}
+            >
+              Entendido
+            </button>
+          </div>
+        )}
 
         {/* Lista de productos en el carrito */}
         <div

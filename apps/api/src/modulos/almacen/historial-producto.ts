@@ -7,7 +7,8 @@ export const POR_PAGINA_HISTORIAL = 50;
 // ponytail: se leen en memoria todos los movimientos del producto desde el inicio del rango (tope 5000) para calcular el
 // saldo corrido hacia atrás; si un producto llegara a más, habría que guardar el saldo en cada movimiento.
 const TOPE = 5000;
-const MAX_DIAS = 31;
+const MAX_DIAS = 366; // un mes o un año de auditoría; «todo» no tiene tope de días, solo el de filas
+const DESDE_TODO = '2000-01-01';
 
 type Categoria = 'APERTURA' | 'SUBIDA' | 'PEDIDO' | 'DEVOLUCION' | 'MERMA' | 'AJUSTE' | 'TRASPASO' | 'CIERRE';
 const GRUPO_DE: Record<Categoria, (typeof GRUPOS_HISTORIAL)[number]> = {
@@ -70,6 +71,10 @@ export interface ConsultaHistorial {
   hasta?: string;
   sabor?: string;
   tipo?: string;
+  /** `true`: desde el primer movimiento del producto hasta hoy (ignora desde/hasta y MAX_DIAS). */
+  todo?: boolean | string;
+  /** Orden de la lista: `desc` (más nuevo primero, por defecto) o `asc`. El saldo de cada fila no cambia. */
+  orden?: string;
   pagina?: number | string;
 }
 
@@ -84,12 +89,17 @@ function parsearId(txt: string, entidad: string): bigint {
 export async function historialProducto(prisma: any, productoIdTxt: string, q: ConsultaHistorial, ahora = new Date()) {
   const productoId = parsearId(productoIdTxt, 'producto');
   const hoy = fechaLimaHoy(ahora);
-  const desde = q.desde || hoy;
-  const hasta = q.hasta || desde;
+  const todo = q.todo === true || q.todo === 'true';
+  if (q.orden && q.orden !== 'asc' && q.orden !== 'desc') {
+    throw new BadRequestException({ codigo: 'ORDEN_INVALIDO', mensaje: 'El orden debe ser asc o desc' });
+  }
+  const ascendente = q.orden === 'asc';
+  let desde = todo ? DESDE_TODO : q.desde || hoy;
+  let hasta = todo ? hoy : q.hasta || desde;
   validarFecha(desde, 'desde');
   validarFecha(hasta, 'hasta');
   if (hasta < desde) throw new BadRequestException({ codigo: 'RANGO_INVALIDO', mensaje: 'La fecha «hasta» es anterior a «desde»' });
-  if ((Date.parse(hasta) - Date.parse(desde)) / 86400000 >= MAX_DIAS) {
+  if (!todo && (Date.parse(hasta) - Date.parse(desde)) / 86400000 >= MAX_DIAS) {
     throw new BadRequestException({ codigo: 'RANGO_INVALIDO', mensaje: `El rango máximo es de ${MAX_DIAS} días` });
   }
   if (q.tipo && !(GRUPOS_HISTORIAL as readonly string[]).includes(q.tipo)) {
@@ -118,7 +128,8 @@ export async function historialProducto(prisma: any, productoIdTxt: string, q: C
         sabor: { select: { nombre: true } },
         pedido: { select: { id: true, codigo: true, estado: true, modalidad: true, cliente_nombre: true } },
       },
-      orderBy: [{ en: 'asc' }, { id: 'asc' }],
+      // Con tope se conservan los MÁS RECIENTES (el saldo corrido parte de la existencia actual); abajo se reordena asc.
+      orderBy: [{ en: 'desc' }, { id: 'desc' }],
       take: TOPE,
     }),
     saborId !== null ? Promise.resolve([]) : prisma.stock.findMany({ where: { producto_id: productoId }, select: { cantidad: true } }),
@@ -132,6 +143,8 @@ export async function historialProducto(prisma: any, productoIdTxt: string, q: C
       select: { fecha: true, cantidad: true, en: true },
     }),
   ]);
+  movs.sort((a: any, b: any) => a.en.getTime() - b.en.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (todo) desde = movs.length ? fechaLimaHoy(movs[0].en) : hoy; // primer movimiento (o hoy si no hay)
   const idsPersonas = [...new Set<bigint>(movs.map((m: any) => m.por as bigint))];
   const idsProduccion = [...new Set<bigint>(movs.filter((m: any) => m.produccion_id).map((m: any) => m.produccion_id as bigint))];
   const [personas, producciones] = await Promise.all([
@@ -231,8 +244,8 @@ export async function historialProducto(prisma: any, productoIdTxt: string, q: C
 
   const filtrados = q.tipo ? eventos.filter((e) => e.grupo === q.tipo) : eventos;
   const pagina = Math.max(1, Math.floor(Number(q.pagina) || 1));
-  // Más reciente primero; el saldo de cada evento sigue siendo el de su hora.
-  const orden = filtrados.slice().reverse();
+  // Por defecto más reciente primero; el saldo de cada evento sigue siendo el de su hora en cualquier orden.
+  const orden = ascendente ? filtrados : filtrados.slice().reverse();
   return {
     producto: {
       id: producto.id.toString(),
@@ -241,6 +254,8 @@ export async function historialProducto(prisma: any, productoIdTxt: string, q: C
     },
     desde,
     hasta,
+    todo,
+    orden: ascendente ? 'asc' : 'desc',
     sabor: saborId?.toString() ?? null,
     resumen,
     existenciaActual: actual,

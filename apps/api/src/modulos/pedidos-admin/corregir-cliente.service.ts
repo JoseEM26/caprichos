@@ -5,6 +5,9 @@ import { AuditoriaService } from '../auditoria/auditoria.service';
 import { UsuarioAutenticado } from '../acceso/acceso.tipos';
 import { DireccionesClienteService } from '../clientes/direcciones-cliente.service';
 import { tieneTelefonoReal } from '../chatbot/utilidades/enmascarar.util';
+import { PuntosService } from '../clientes/puntos.service';
+import { partyClienteDelPedido } from '../clientes/cliente-del-pedido';
+import { explicarPedidosPorId } from '../clientes/explicar-puntos-pedidos';
 import { CorregirClienteDto } from './dto/corregir-cliente.dto';
 
 /** Solo un pedido anulado o rechazado no se corrige; entregado o cobrado sí (el dato sirve para contactar). */
@@ -22,7 +25,67 @@ export class CorregirClienteService {
     private readonly auditoria: AuditoriaService,
     @Optional() private readonly direcciones?: DireccionesClienteService,
     @Optional() private readonly eventos?: EventosGateway,
+    @Optional() private readonly puntos?: PuntosService,
   ) {}
+
+  /**
+   * «Vincular al cliente»: liga un pedido sin cliente a una cuenta de cliente ACTIVA por su celular (no crea cuentas).
+   * Si el pedido ya está cobrado y no sumó, acumula sus puntos (acumularPorPedido es idempotente).
+   */
+  async vincular(idRaw: string, celular: string, usuario: UsuarioAutenticado, ip?: string) {
+    if (!/^\d+$/.test(String(idRaw))) {
+      throw new BadRequestException({ codigo: 'ID_INVALIDO', mensaje: 'El identificador del pedido no es válido' });
+    }
+    const tel = String(celular ?? '').replace(/\s+/g, '');
+    if (!/^9\d{8}$/.test(tel) || !tieneTelefonoReal(tel)) {
+      throw new BadRequestException({ codigo: 'CELULAR_INVALIDO', mensaje: 'El celular debe tener 9 dígitos y empezar con 9' });
+    }
+    const id = BigInt(idRaw);
+    const pedido = await this.prisma.pedido.findUnique({ where: { id } });
+    if (!pedido) throw new NotFoundException({ codigo: 'PEDIDO_NO_ENCONTRADO', mensaje: 'Pedido no encontrado' });
+    if (ESTADOS_SIN_CORREGIR_CLIENTE.includes(pedido.estado)) {
+      throw new BadRequestException({ codigo: 'PEDIDO_CERRADO', mensaje: `No se vincula un pedido ${pedido.estado.toLowerCase()}` });
+    }
+    if (partyClienteDelPedido(pedido)) {
+      throw new ConflictException({ codigo: 'PEDIDO_YA_VINCULADO', mensaje: 'Este pedido ya tiene un cliente' });
+    }
+    const partyId = await this.direcciones?.resolverPartyPorTelefono(tel);
+    if (!partyId) {
+      throw new NotFoundException({ codigo: 'CLIENTE_NO_ENCONTRADO', mensaje: 'No hay una cuenta de cliente con ese celular' });
+    }
+    const quien = await this.nombreUsuario(usuario.partyId);
+    await this.prisma.$transaction(async (tx) => {
+      // Condicional: si otro lo vinculó a la vez, no se pisa
+      const { count } = await tx.pedido.updateMany({ where: { id, cliente_party_id: null }, data: { cliente_party_id: partyId } });
+      if (count !== 1) throw new ConflictException({ codigo: 'PEDIDO_YA_VINCULADO', mensaje: 'Este pedido ya tiene un cliente' });
+      await this.auditoria.registrar(
+        {
+          categoria: 'CAMBIO', modulo: 'pedidos', accion: 'VINCULAR_CLIENTE', resultado: 'OK', entidad: 'pedido', entidadId: id,
+          antes: { cliente_party_id: null }, despues: { cliente_party_id: String(partyId), telefono: tel },
+          partyId: usuario.partyId, ip,
+        },
+        tx,
+      );
+      await tx.pedidoEstadoHistorial.create({
+        data: {
+          pedido_id: id, estado_anterior: pedido.estado, estado_nuevo: pedido.estado,
+          motivo: `Pedido vinculado al cliente del celular ${tel} por ${quien}`.slice(0, 480),
+          por_party_id: BigInt(usuario.partyId),
+        },
+      });
+    });
+
+    if (pedido.pago_estado === 'PAGADO' && !(Number(pedido.puntos_ganados ?? 0) > 0)) {
+      await this.puntos?.acumularPorPedido(id).catch(() => undefined);
+    }
+    try {
+      this.eventos?.emitirAdmin('pedido:editado', { id: String(id), codigo: pedido.codigo, estado: pedido.estado, version: pedido.version, por: String(usuario.partyId) });
+    } catch {
+      // Sin socket (pruebas): no bloquea
+    }
+    const explicacion = (await explicarPedidosPorId(this.prisma, [id])).get(String(id)) ?? null;
+    return { id: String(id), codigo: pedido.codigo, clientePartyId: String(partyId), puntos: explicacion };
+  }
 
   async corregir(idRaw: string, dto: CorregirClienteDto, usuario: UsuarioAutenticado, ip?: string) {
     if (!/^\d+$/.test(String(idRaw))) {

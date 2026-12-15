@@ -2773,6 +2773,35 @@ describe('PedidosService', () => {
       );
     });
 
+    describe('seguro: celular solo en los datos del cliente (Caja/mozo)', () => {
+      const ident = (cliente: any, origen: any = { canal: 'CAJA', usuarioPartyId: 55n }, extra: any = {}) =>
+        (service as any).clienteIdentificado({ ...pedidoBaseDto, cliente, ...extra }, origen);
+
+      it('liga a la cuenta activa del celular', async () => {
+        direccionesMock.resolverPartyPorTelefono.mockResolvedValue(754n);
+        await expect(ident({ nombre: 'Ana', telefono: '975578953' })).resolves.toBe(754n);
+      });
+
+      it('sin cuenta: invitado (null) y no crea party de puntos', async () => {
+        direccionesMock.resolverPartyPorTelefono.mockResolvedValue(null);
+        await expect(ident({ nombre: 'Ana', telefono: '975578953' })).resolves.toBeNull();
+      });
+
+      it('con 999999999 no busca cuenta', async () => {
+        direccionesMock.resolverPartyPorTelefono.mockClear();
+        await expect(ident({ nombre: 'Ana', telefono: '999999999' })).resolves.toBeNull();
+        expect(direccionesMock.resolverPartyPorTelefono).not.toHaveBeenCalled();
+      });
+
+      it('en modo personal no liga', async () => {
+        direccionesMock.resolverPartyPorTelefono.mockClear();
+        direccionesMock.resolverPartyPorTelefono.mockResolvedValue(754n);
+        await expect(ident({ nombre: 'Ana', telefono: '975578953' }, { canal: 'CAJA', usuarioPartyId: 55n, esPersonal: true })).resolves.toBeNull();
+        await expect(ident({ nombre: 'Ana', telefono: '975578953' }, undefined, { esPersonal: true })).resolves.toBeNull();
+        expect(direccionesMock.resolverPartyPorTelefono).not.toHaveBeenCalled();
+      });
+    });
+
     it('MOZO con celular sin cuenta: falla con CLIENTE_NO_ENCONTRADO y no crea el pedido', async () => {
       crearPedidoCapturado();
       direccionesMock.resolverPartyPorTelefono.mockResolvedValue(null);
@@ -2792,7 +2821,8 @@ describe('PedidosService', () => {
       await service.crear(pedidoBaseDto, 'idemp-dni-3', { canal: 'MOZO', usuarioPartyId: 55n });
 
       expect(capturado.data.cliente_party_id).toBeNull();
-      expect(direccionesMock.resolverPartyPorTelefono).not.toHaveBeenCalled();
+      // El celular de los datos del cliente solo busca una cuenta activa (sin cuenta: invitado, no crea party)
+      expect(direccionesMock.resolverPartyPorTelefono).toHaveBeenCalledWith('987654321');
       expect(direccionesMock.registrarUso).not.toHaveBeenCalled();
     });
 

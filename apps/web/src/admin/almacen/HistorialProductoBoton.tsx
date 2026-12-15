@@ -10,7 +10,8 @@ import { useDialogoAccesible } from '../../comun/useDialogoAccesible';
 import { useRecargaEnVivo } from './useRecargaEnVivo';
 import './apertura-dia.css';
 
-type Dia = 'hoy' | 'ayer' | '7' | 'fecha';
+type Dia = 'hoy' | 'ayer' | '7' | 'mesActual' | 'mes' | 'todo' | 'rango' | 'fecha';
+type Orden = 'asc' | 'desc';
 const CHIPS: Array<{ valor: GrupoHistorial | ''; texto: string }> = [
   { valor: '', texto: 'Todo' },
   { valor: 'subidas', texto: 'Subidas' },
@@ -22,6 +23,10 @@ const DIAS: Array<{ valor: Dia; texto: string }> = [
   { valor: 'hoy', texto: 'Hoy' },
   { valor: 'ayer', texto: 'Ayer' },
   { valor: '7', texto: '7 días' },
+  { valor: 'mesActual', texto: 'Este mes' },
+  { valor: 'mes', texto: 'Mes…' },
+  { valor: 'todo', texto: 'Todo' },
+  { valor: 'rango', texto: 'Rango' },
   { valor: 'fecha', texto: 'Otra fecha' },
 ];
 const ICONO_GRUPO: Record<string, string> = { subidas: 'stock', pedidos: 'compras', mermas: 'alerta', ajustes: 'historial' };
@@ -30,10 +35,28 @@ const hoyLima = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima
 const restarDias = (fecha: string, n: number) => new Date(Date.parse(`${fecha}T00:00:00Z`) - n * 86400000).toISOString().slice(0, 10);
 const conSigno = (n: number) => (n > 0 ? `+${n}` : `${n}`);
 
-/** Rango de fechas (Lima) de cada opción del selector de día. */
-export function rangoDe(dia: Dia, fecha: string, hoy = hoyLima()): { desde: string; hasta: string } {
+/** Primer y último día de un mes «AAAA-MM» (sin Date local: UTC puro, con bisiestos y diciembre→enero correctos). */
+export function limitesMes(ym: string): { desde: string; hasta: string } {
+  const [a, m] = ym.split('-').map(Number);
+  const ultimo = new Date(Date.UTC(a, m, 0)).getUTCDate(); // día 0 del mes siguiente = último de este
+  return { desde: `${ym}-01`, hasta: `${ym}-${String(ultimo).padStart(2, '0')}` };
+}
+
+interface Extra {
+  mes?: string;
+  desde?: string;
+  hasta?: string;
+}
+
+/** Rango de fechas (Lima) de cada opción del selector de período. «todo» lo resuelve el servidor (primer movimiento). */
+export function rangoDe(dia: Dia, fecha: string, hoy = hoyLima(), x: Extra = {}): { desde?: string; hasta?: string; todo?: boolean } {
+  const tope = (r: { desde: string; hasta: string }) => ({ desde: r.desde, hasta: r.hasta > hoy ? hoy : r.hasta });
   if (dia === 'ayer') return { desde: restarDias(hoy, 1), hasta: restarDias(hoy, 1) };
   if (dia === '7') return { desde: restarDias(hoy, 6), hasta: hoy };
+  if (dia === 'mesActual') return tope(limitesMes(hoy.slice(0, 7)));
+  if (dia === 'mes' && x.mes) return tope(limitesMes(x.mes));
+  if (dia === 'todo') return { todo: true };
+  if (dia === 'rango' && x.desde && x.hasta) return { desde: x.desde, hasta: x.hasta };
   if (dia === 'fecha' && fecha) return { desde: fecha, hasta: fecha };
   return { desde: hoy, hasta: hoy };
 }
@@ -100,24 +123,28 @@ function ModalHistorial({ productoId, nombre, saborId, alCerrar }: ModalProps) {
   const alTeclado = useDialogoAccesible(ref, alCerrar);
   const [dia, setDia] = useState<Dia>('hoy');
   const [fecha, setFecha] = useState('');
+  const [mes, setMes] = useState('');
+  const [desdeR, setDesdeR] = useState('');
+  const [hastaR, setHastaR] = useState('');
+  const [orden, setOrden] = useState<Orden>('desc');
   const [sabor, setSabor] = useState(saborId ?? '');
   const [tipo, setTipo] = useState<GrupoHistorial | ''>('');
   const [pagina, setPagina] = useState(1);
   const [datos, setDatos] = useState<HistorialProductoRespuesta | null>(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const filtros = useRef({ dia, fecha, sabor, tipo, pagina });
-  filtros.current = { dia, fecha, sabor, tipo, pagina };
+  const filtros = useRef({ dia, fecha, mes, desdeR, hastaR, orden, sabor, tipo, pagina });
+  filtros.current = { dia, fecha, mes, desdeR, hastaR, orden, sabor, tipo, pagina };
 
   const cargar = useCallback(
     async (silencioso = false) => {
       const f = filtros.current;
       if (!silencioso) setCargando(true);
       try {
-        const r = await almacenApi.historialProducto(productoId, { ...rangoDe(f.dia, f.fecha), sabor: f.sabor, tipo: f.tipo, pagina: f.pagina });
+        const r = await almacenApi.historialProducto(productoId, { ...rangoDe(f.dia, f.fecha, undefined, { mes: f.mes, desde: f.desdeR, hasta: f.hastaR }), orden: f.orden, sabor: f.sabor, tipo: f.tipo, pagina: f.pagina });
         // Si cambiaron los filtros mientras llegaba la respuesta, esta ya no vale
         const a = filtros.current;
-        if (a.dia !== f.dia || a.fecha !== f.fecha || a.sabor !== f.sabor || a.tipo !== f.tipo || a.pagina !== f.pagina) return;
+        if (JSON.stringify(a) !== JSON.stringify(f)) return;
         setDatos(r);
         setError(null);
       } catch (err) {
@@ -132,7 +159,7 @@ function ModalHistorial({ productoId, nombre, saborId, alCerrar }: ModalProps) {
 
   useEffect(() => {
     void cargar(false);
-  }, [cargar, dia, fecha, sabor, tipo, pagina]);
+  }, [cargar, dia, fecha, mes, desdeR, hastaR, orden, sabor, tipo, pagina]);
   useRecargaEnVivo(() => void cargar(true));
 
   const cambiar = <T,>(set: (v: T) => void) => (v: T) => {
@@ -182,7 +209,7 @@ function ModalHistorial({ productoId, nombre, saborId, alCerrar }: ModalProps) {
                   Diferencia sin explicar: {r.diferencia > 0 ? '+' : ''}{r.diferencia} (el conteo de apertura no coincide con los movimientos).
                 </div>
               )}
-              {datos?.truncado && <div className="hp-aviso">Hay más movimientos de los que se pueden mostrar: acorta el rango.</div>}
+              {datos?.truncado && <div className="hp-aviso">Hay más movimientos de los que se pueden mostrar (se muestran los más recientes): acorta el rango.</div>}
             </>
           )}
 
@@ -196,13 +223,40 @@ function ModalHistorial({ productoId, nombre, saborId, alCerrar }: ModalProps) {
             </div>
             <div role="group" aria-label="Día" className="hp-chips">
               {DIAS.map((d) => (
-                <button key={d.valor} type="button" className="hp-chip" aria-pressed={dia === d.valor} onClick={() => cambiar(setDia)(d.valor)}>
+                <button
+                  key={d.valor}
+                  type="button"
+                  className="hp-chip"
+                  aria-pressed={dia === d.valor}
+                  aria-label={d.valor === 'todo' ? 'Todo el historial' : undefined}
+                  onClick={() => {
+                    if (d.valor === 'todo') setOrden('asc'); // auditoría: del más antiguo al más nuevo (se puede cambiar)
+                    cambiar(setDia)(d.valor);
+                  }}
+                >
                   {d.texto}
                 </button>
               ))}
+              {dia === 'mes' && (
+                <input type="month" aria-label="Mes del historial" className="hp-campo" max={hoyLima().slice(0, 7)} value={mes} onChange={(e) => cambiar(setMes)(e.target.value)} />
+              )}
+              {dia === 'rango' && (
+                <>
+                  <input type="date" aria-label="Desde" className="hp-campo" max={hoyLima()} value={desdeR} onChange={(e) => cambiar(setDesdeR)(e.target.value)} />
+                  <input type="date" aria-label="Hasta" className="hp-campo" max={hoyLima()} value={hastaR} onChange={(e) => cambiar(setHastaR)(e.target.value)} />
+                </>
+              )}
               {dia === 'fecha' && (
                 <input type="date" aria-label="Fecha del historial" className="hp-campo" max={hoyLima()} value={fecha} onChange={(e) => cambiar(setFecha)(e.target.value)} />
               )}
+            </div>
+            <div role="group" aria-label="Orden" className="hp-chips">
+              <button type="button" className="hp-chip" aria-pressed={orden === 'asc'} onClick={() => cambiar(setOrden)('asc')}>
+                Más antiguo primero
+              </button>
+              <button type="button" className="hp-chip" aria-pressed={orden === 'desc'} onClick={() => cambiar(setOrden)('desc')}>
+                Más nuevo primero
+              </button>
             </div>
             {sabores.length > 0 && (
               <select aria-label="Sabor" className="hp-campo" value={sabor} onChange={(e) => cambiar(setSabor)(e.target.value)}>
@@ -221,7 +275,7 @@ function ModalHistorial({ productoId, nombre, saborId, alCerrar }: ModalProps) {
           ) : error && !datos ? (
             <EstadoError mensaje={error} alReintentar={() => void cargar(false)} />
           ) : datos && datos.eventos.length === 0 ? (
-            <EstadoVacio titulo={dia === 'hoy' ? 'Sin movimientos hoy' : 'Sin movimientos en este día'} mensaje="Cuando haya subidas, pedidos o mermas aparecerán aquí." />
+            <EstadoVacio titulo={dia === 'hoy' ? 'Sin movimientos hoy' : dia === 'fecha' || dia === 'ayer' ? 'Sin movimientos en este día' : 'Sin movimientos en este período'} mensaje="Cuando haya subidas, pedidos o mermas aparecerán aquí." />
           ) : (
             datos && (
               <>

@@ -3,6 +3,7 @@ import { EstadoError } from './EstadoError';
 
 interface LimiteErrorProps {
   children: ReactNode;
+  mensaje?: string;
 }
 
 interface LimiteErrorState {
@@ -28,7 +29,7 @@ export class LimiteError extends Component<LimiteErrorProps, LimiteErrorState> {
     if (this.state.tieneError) {
       return (
         <EstadoError
-          mensaje="No se pudo mostrar esta pantalla. Pulsa «Reintentar» o recarga la página."
+          mensaje={this.props.mensaje ?? 'No se pudo mostrar esta pantalla. Pulsa «Reintentar» o recarga la página.'}
           alReintentar={() => this.setState({ tieneError: false })}
         />
       );
