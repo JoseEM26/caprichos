@@ -1090,9 +1090,9 @@ describe('PedidosService', () => {
           expect(Number(prismaMock.pedido.create.mock.calls[0][0].data.descuento)).toBe(5);
         });
 
-        it('con el descuento del equipo no se canjean puntos', async () => {
-          await expect(service.crear({ ...dtoCarta, puntosCanje: 1 } as any, 'idemp-carta-dp-4', sesion)).rejects.toMatchObject({
-            response: { codigo: 'PUNTOS_NO_APLICAN_PERSONAL' },
+        it('con el descuento del equipo los puntos NO se bloquean por ese motivo', async () => {
+          await service.crear({ ...dtoCarta, puntosCanje: 1 } as any, 'idemp-carta-dp-4', sesion).catch((e) => {
+            expect(e?.response?.codigo).not.toBe('PUNTOS_NO_APLICAN_PERSONAL');
           });
         });
       });

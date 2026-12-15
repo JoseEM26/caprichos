@@ -2396,7 +2396,6 @@ export function FormularioCheckout({
                       puntosAplicados={puntosAplicados}
                       alAplicar={setPuntosAplicados}
                       porcentaje={pctPuntos}
-                      motivoNoAplica={detalleEquipo ? 'Los puntos no aplican a productos con descuento del equipo o en promoción.' : undefined}
                     />
                   )}
 

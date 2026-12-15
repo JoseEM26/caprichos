@@ -95,9 +95,10 @@ describe('Paso 3 ▸ bloques de pago y puntos', () => {
     expect(screen.queryByRole('button', { name: 'Usar mis puntos' })).toBeNull();
   });
 
-  it('con descuento del equipo dice que los puntos no aplican', async () => {
-    await irAPagar(ctx(30), { descuentoTotal: 3.63, puntosEstimados: 0, montoCanjeable: 0, detalles: [{ tipo: 'PERSONAL', nombre: 'Equipo (25 %)', monto: 3.63 }] });
-    expect(screen.getByTestId('puntos-motivo')).toHaveTextContent('Los puntos no aplican a productos con descuento del equipo o en promoción.');
+  it('con descuento del equipo igual se pueden usar los puntos', async () => {
+    await irAPagar(ctx(30), { descuentoTotal: 3.63, puntosEstimados: 0, montoCanjeable: 20, detalles: [{ tipo: 'PERSONAL', nombre: 'Equipo (25 %)', monto: 3.63 }] });
+    expect(screen.queryByTestId('puntos-motivo')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Usar mis puntos' })).toBeInTheDocument();
   });
 
   it('sin cuenta pide iniciar sesión y con el enlace para hacerlo', async () => {

@@ -2065,7 +2065,7 @@ export class OfertasService {
         if (monto > 0) {
           detallesVista = [...detallesVista, { tipo: 'PERSONAL', nombre: `Descuento por ser del equipo (${dp.pct} %)`, monto }];
           descuentoTotalVista = Number((descuentoTotalVista + monto).toFixed(2));
-          montoCanjeableVista = 0; // con el descuento del equipo no se canjean puntos
+          montoCanjeableVista = Number(Math.max(0, montoCanjeableVista - monto).toFixed(2)); // los puntos se canjean siempre: tope = lo que queda tras el descuento del equipo
           puntosEstimadosVista = 0;
         }
       }

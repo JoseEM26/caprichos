@@ -27,7 +27,7 @@ describe('vistaPreviaDescuentos con sesión de cuenta del equipo (carta)', () =>
     const r = await vista();
     expect(r.descuentoTotal).toBe(7);
     expect(r.detalles).toEqual([{ tipo: 'PERSONAL', nombre: 'Descuento por ser del equipo (25 %)', monto: 7 }]);
-    expect(r.montoCanjeable).toBe(0);
+    expect(r.montoCanjeable).toBe(21);
     expect(JSON.stringify(r)).not.toMatch(/party|nombres|apellidos|900000001/);
     expect(prisma.contactMechanism.findFirst.mock.calls[0][0].where.valor.in).toContain('900000001');
   });

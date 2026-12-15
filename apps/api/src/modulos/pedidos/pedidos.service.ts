@@ -1538,8 +1538,8 @@ export class PedidosService {
     const puntosCanje = Number(Number(dto.puntosCanje || 0).toFixed(2));
     let partyCanje: bigint | string | number | null = null;
     if (puntosCanje > 0) {
-      if (tieneColaborador || descuentoPersonal > 0) {
-        throw new BadRequestException({ codigo: 'PUNTOS_NO_APLICAN_PERSONAL', mensaje: 'Con el descuento del equipo no se canjean puntos' });
+      if (tieneColaborador) {
+        throw new BadRequestException({ codigo: 'PUNTOS_NO_APLICAN_PERSONAL', mensaje: 'En un pedido a crédito del personal no se canjean puntos' });
       }
       // Carta/WhatsApp: la cuenta con sesión. Caja/mozo: SOLO la cuenta elegida en este pedido por celular
       // (clienteTelefono o clientePartyId verificado en clienteIdentificado); el colaborador del personal no cuenta.

@@ -164,7 +164,7 @@ export function PuntosCanje({ totalPedido, puntosAplicados, alAplicar, porcentaj
           {motivoNoAplica ??
             (saldoDisponible < 1
               ? `Te faltan ${(1 - saldoDisponible).toFixed(2)} puntos para usarlos (mínimo 1).`
-              : 'Los puntos no aplican a productos con descuento del equipo o no queda monto por pagar de los productos.')}
+              : 'No queda monto por pagar de los productos para usar puntos.')}
         </div>
       </div>
     );
