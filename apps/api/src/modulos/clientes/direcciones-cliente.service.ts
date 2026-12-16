@@ -27,6 +27,13 @@ export interface DireccionClienteDto {
   zona: string | null;
 }
 
+/** Celular de 9 dígitos (sin 51) o null si no es un celular peruano válido. */
+function celularNacional(telefono: string | null | undefined): string | null {
+  const norm = normalizarTelefono(telefono ?? '');
+  const nacional = norm.length === 11 && norm.startsWith('51') ? norm.slice(2) : norm;
+  return /^9\d{8}$/.test(nacional) ? nacional : null;
+}
+
 /** Búsquedas por teléfono permitidas por usuario y minuto (anti-enumeración). */
 const MAX_BUSQUEDAS_TEL_POR_MINUTO = 20;
 
@@ -221,9 +228,8 @@ export class DireccionesClienteService {
 
   /** Party del cliente con cuenta activa cuyo celular es ese teléfono (WhatsApp), o null. */
   async resolverPartyPorTelefono(telefono: string | null | undefined): Promise<bigint | null> {
-    const norm = normalizarTelefono(telefono ?? '');
-    const nacional = norm.length === 11 && norm.startsWith('51') ? norm.slice(2) : norm;
-    if (!/^9\d{8}$/.test(nacional)) return null;
+    const nacional = celularNacional(telefono);
+    if (!nacional) return null;
     const cuenta = await this.prisma.customerAccount.findFirst({ where: { telefono: nacional, activo: true }, select: { party_id: true } });
     if (cuenta) return cuenta.party_id;
     const contacto = await this.prisma.contactMechanism.findFirst({
@@ -232,6 +238,25 @@ export class DireccionesClienteService {
         valor: { in: [nacional, `51${nacional}`] },
         activo: true,
         party: { cuentaCliente: { is: { activo: true } } },
+      },
+      select: { party_id: true },
+    });
+    return contacto?.party_id ?? null;
+  }
+
+  /**
+   * Party invitado (sin cuenta activa) que ya compró con ese celular: el mismo que reutiliza PuntosParty al vincular
+   * el pedido. Solo lectura: no crea nada. Excluye al personal (party con usuario).
+   */
+  async resolverPartyInvitadoPorTelefono(telefono: string | null | undefined): Promise<bigint | null> {
+    const nacional = celularNacional(telefono);
+    if (!nacional) return null;
+    const contacto = await this.prisma.contactMechanism.findFirst({
+      where: {
+        tipo: { in: ['TELEFONO', 'WHATSAPP'] },
+        valor: { in: [nacional, `51${nacional}`] },
+        activo: true,
+        party: { tipo: 'PERSONA', estado: 'ACTIVO', cuentaCliente: { is: null }, usuario: { is: null } },
       },
       select: { party_id: true },
     });
@@ -261,6 +286,8 @@ export class DireccionesClienteService {
     | { encontrado: false }
     | {
         encontrado: true;
+        /** false = cliente invitado (sin cuenta): se muestran nombre y puntos, pero no puede canjear */
+        conCuenta: boolean;
         party: string;
         nombre: string;
         telefono: string | null;
@@ -270,7 +297,7 @@ export class DireccionesClienteService {
   > {
     await this.limitarBusqueda(usuarioPartyId);
     const partyId = await this.resolverPartyPorTelefono(celular);
-    if (!partyId) return { encontrado: false };
+    if (!partyId) return this.invitadoPorTelefono(celular);
 
     const party = await this.prisma.party.findUnique({
       where: { id: partyId },
@@ -286,11 +313,37 @@ export class DireccionesClienteService {
 
     return {
       encontrado: true,
+      conCuenta: true,
       party: partyId.toString(),
       nombre: party?.persona?.nombres || 'Cliente',
       telefono,
       puntos: await this.puntosService.obtenerSaldo(partyId),
       direcciones: await this.listar(partyId),
+    };
+  }
+
+  /** Cliente sin cuenta con ese celular: nombre (del party o del último pedido) y puntos. Sin direcciones. */
+  private async invitadoPorTelefono(celular: string) {
+    const partyId = await this.resolverPartyInvitadoPorTelefono(celular);
+    if (!partyId) return { encontrado: false as const };
+    const party = await this.prisma.party.findUnique({ where: { id: partyId }, select: { persona: { select: { nombres: true } } } });
+    let nombre = party?.persona?.nombres?.trim() || '';
+    if (!nombre) {
+      const ultimo = await this.prisma.pedido.findFirst({
+        where: { cliente_party_id: partyId, cliente_nombre: { not: null } },
+        orderBy: { id: 'desc' },
+        select: { cliente_nombre: true },
+      });
+      nombre = ultimo?.cliente_nombre?.trim() || '';
+    }
+    return {
+      encontrado: true as const,
+      conCuenta: false,
+      party: partyId.toString(),
+      nombre: nombre || 'Cliente',
+      telefono: celularNacional(celular),
+      puntos: await this.puntosService.obtenerSaldo(partyId),
+      direcciones: [] as DireccionClienteDto[],
     };
   }
 

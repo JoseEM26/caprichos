@@ -49,7 +49,7 @@ describe('ClientesAdminController', () => {
       providers: [
         { provide: ClientesService, useValue: clientesServiceMock },
         { provide: PuntosService, useValue: puntosServiceMock },
-        { provide: ComprasRecurrentesService, useValue: { deCliente: jest.fn().mockResolvedValue([]) } },
+        { provide: ComprasRecurrentesService, useValue: { deCliente: jest.fn().mockResolvedValue([]), preferenciasDe: jest.fn().mockResolvedValue({ masPedidos: [], ultimosPedidos: [], ultimaCompra: null }) } },
         { provide: DireccionesClienteService, useValue: { buscarPorTelefono: jest.fn() } },
         { provide: FacturacionClienteService, useValue: { obtener: jest.fn() } },
         { provide: PrismaService, useValue: {} },
@@ -150,7 +150,7 @@ describe('ClientesAdminController', () => {
     });
 
     it('encontrado: devuelve solo los datos del contrato, sin DNI ni correo', async () => {
-      const datos = { encontrado: true, party: '100', nombre: 'Ana', telefono: '987654321', puntos: 12, direcciones: [] };
+      const datos = { encontrado: true, conCuenta: true, party: '100', nombre: 'Ana', telefono: '987654321', puntos: 12, direcciones: [] };
       direccionesDe().buscarPorTelefono.mockResolvedValue(datos);
 
       const r: any = await controller.buscarPorTelefono('987654321', { usuario: { partyId: 55n } } as any);
@@ -162,16 +162,35 @@ describe('ClientesAdminController', () => {
 
     it('encontrado con RUC guardado: lo trae para rellenar la factura (personal con permiso)', async () => {
       const f = { ruc: '20000000015', razonSocial: 'Empresa de Prueba SAC', direccion: null };
-      direccionesDe().buscarPorTelefono.mockResolvedValue({ encontrado: true, party: '100', nombre: 'Ana', telefono: '987654321', puntos: 0, direcciones: [] });
+      direccionesDe().buscarPorTelefono.mockResolvedValue({ encontrado: true, conCuenta: true, party: '100', nombre: 'Ana', telefono: '987654321', puntos: 0, direcciones: [] });
       (controller as any).facturacion.obtener.mockResolvedValue(f);
       const r: any = await controller.buscarPorTelefono('987654321', { usuario: { partyId: 55n } } as any);
       expect((controller as any).facturacion.obtener).toHaveBeenCalledWith('100');
       expect(r.facturacion).toEqual(f);
     });
 
+    it('invitado sin cuenta: nombre y puntos, sin facturación ni recurrentes', async () => {
+      const datos = { encontrado: true, conCuenta: false, party: '88', nombre: 'Luis', telefono: '987654321', puntos: 5, direcciones: [] };
+      direccionesDe().buscarPorTelefono.mockResolvedValue(datos);
+      const r: any = await controller.buscarPorTelefono('987654321', { usuario: { partyId: 55n } } as any);
+      expect(r).toEqual({ ...datos, facturacion: null, recurrentes: [] });
+      expect((controller as any).facturacion.obtener).not.toHaveBeenCalled();
+    });
+
     it('no encontrado: { encontrado: false } sin datos', async () => {
       direccionesDe().buscarPorTelefono.mockResolvedValue({ encontrado: false });
       expect(await controller.buscarPorTelefono('987654321', { usuario: { partyId: 55n } } as any)).toEqual({ encontrado: false });
+    });
+  });
+
+  describe('GET preferencias/:partyId', () => {
+    it('id no numérico: 400 y no consulta', async () => {
+      await expect(controller.preferencias('abc')).rejects.toMatchObject({ response: { codigo: 'CLIENTE_INVALIDO' } });
+      expect((controller as any).recurrentes.preferenciasDe).not.toHaveBeenCalled();
+    });
+    it('delega en preferenciasDe con el party', async () => {
+      expect(await controller.preferencias('88')).toEqual({ masPedidos: [], ultimosPedidos: [], ultimaCompra: null });
+      expect((controller as any).recurrentes.preferenciasDe).toHaveBeenCalledWith(88n);
     });
   });
 

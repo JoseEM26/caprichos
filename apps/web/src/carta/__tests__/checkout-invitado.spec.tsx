@@ -243,6 +243,44 @@ describe('Checkout ▸ dirección del último pedido del celular (sin cuenta)', 
     expect(screen.getByLabelText(/Dirección escrita/i)).toBeInTheDocument();
   });
 
+  it('el celular va antes que el nombre', () => {
+    conPista({ existe: false });
+    abrirPedido(false);
+    const tel = screen.getByLabelText(/Teléfono celular/i);
+    const nom = screen.getByLabelText(/Nombre completo/i);
+    expect(tel.compareDocumentPosition(nom) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('con primerNombre y nombre vacío: lo rellena (editable) y avisa «¿Eres María?»', async () => {
+    conPista({ existe: true, zona: null, direccion: null, primerNombre: 'María' });
+    abrirPedido(false);
+    fireEvent.change(screen.getByLabelText(/Teléfono celular/i), { target: { value: '912345678' } });
+    await waitFor(() => expect(screen.getByLabelText(/Nombre completo/i)).toHaveValue('María'));
+    expect(screen.getByText('¿Eres María? Puedes cambiarlo.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Nombre completo/i), { target: { value: 'María Pérez' } });
+    expect(screen.getByLabelText(/Nombre completo/i)).toHaveValue('María Pérez');
+    expect(screen.queryByText('¿Eres María? Puedes cambiarlo.')).not.toBeInTheDocument();
+  });
+
+  it('si ya escribió el nombre, no lo pisa', async () => {
+    conPista({ existe: true, zona: null, direccion: null, primerNombre: 'María' });
+    abrirPedido(false);
+    fireEvent.change(screen.getByLabelText(/Nombre completo/i), { target: { value: 'Luis' } });
+    fireEvent.change(screen.getByLabelText(/Teléfono celular/i), { target: { value: '912345678' } });
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/pedidos/pista-direccion', { telefono: '912345678' }));
+    expect(screen.getByLabelText(/Nombre completo/i)).toHaveValue('Luis');
+    expect(screen.queryByText(/¿Eres/)).not.toBeInTheDocument();
+  });
+
+  it('sin coincidencia no se rellena ni se muestra nada', async () => {
+    conPista({ existe: false });
+    abrirPedido(false);
+    fireEvent.change(screen.getByLabelText(/Teléfono celular/i), { target: { value: '912345678' } });
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/pedidos/pista-direccion', { telefono: '912345678' }));
+    expect(screen.getByLabelText(/Nombre completo/i)).toHaveValue('');
+    expect(screen.queryByText(/¿Eres/)).not.toBeInTheDocument();
+  });
+
   /** Como llegarAUbicacion, pero espera a que llegue la pista. */
   async function llegarUbicacionConPista() {
     fireEvent.change(screen.getByLabelText(/Nombre completo/i), { target: { value: 'Luis' } });

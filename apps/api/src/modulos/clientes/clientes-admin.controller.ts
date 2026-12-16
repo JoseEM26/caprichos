@@ -52,7 +52,21 @@ export class ClientesAdminController {
     const r = await this.direcciones.buscarPorTelefono(telefono, req.usuario?.partyId);
     // RUC guardado en la cuenta para rellenar la factura (solo personal con permiso; nunca en la carta pública)
     // Compras recurrentes (hasta 3) para sugerirlas con un clic en Caja
+    if (r.encontrado && !r.conCuenta) return { ...r, facturacion: null, recurrentes: [] };
     return r.encontrado ? { ...r, facturacion: await this.facturacion.obtener(r.party), recurrentes: await this.recurrentes.deCliente(BigInt(r.party)) } : r;
+  }
+
+  /** Panel «Preferencias» (solo al pulsarlo): más pedidos, últimos pedidos y última compra. También para invitados. */
+  @Get('preferencias/:partyId')
+  @Permiso([
+    { modulo: 'pedidos', accion: 'crear' },
+    { modulo: 'clientes', accion: 'ver' },
+  ])
+  async preferencias(@Param('partyId') partyId: string) {
+    if (!/^\d{1,18}$/.test(partyId ?? '')) {
+      throw new BadRequestException({ codigo: 'CLIENTE_INVALIDO', mensaje: 'Cliente no válido.' });
+    }
+    return this.recurrentes.preferenciasDe(BigInt(partyId));
   }
 
   /** Retirada: los clientes ya no se buscan por DNI. */

@@ -3129,6 +3129,7 @@ describe('PedidosService', () => {
         entrega_lng: -77.04,
         entrega_origen: 'GPS',
         zona_id: 2n,
+        cliente_nombre: 'María Fernanda Quispe Rojas',
       };
 
       beforeEach(() => {
@@ -3139,8 +3140,8 @@ describe('PedidosService', () => {
       it('la pista sale con zona y dirección enmascarada, sin la dirección completa ni el punto', async () => {
         prismaMock.pedido.findFirst.mockResolvedValue(ultimoPedido);
         const res = await service.pistaUltimaDireccion('987654321', '10.0.0.1');
-        expect(res).toEqual({ existe: true, zona: 'SJL', direccion: 'Av. Los G••••' });
-        expect(JSON.stringify(res)).not.toMatch(/Girasoles|123|Portón|1\.5|77\.04/);
+        expect(res).toEqual({ existe: true, zona: 'SJL', direccion: 'Av. Los G••••', primerNombre: 'María' });
+        expect(JSON.stringify(res)).not.toMatch(/Girasoles|123|Portón|1\.5|77\.04|Quispe|Fernanda/);
         expect(prismaMock.pedido.findFirst).toHaveBeenCalledWith(
           expect.objectContaining({ where: expect.objectContaining({ cliente_telefono: '987654321', modalidad: 'DELIVERY' }) }),
         );
@@ -3150,9 +3151,14 @@ describe('PedidosService', () => {
         expect(await service.pistaUltimaDireccion('987654321')).toEqual({ existe: false });
       });
 
+      it('sin nombre guardado, primerNombre es null', async () => {
+        prismaMock.pedido.findFirst.mockResolvedValue({ ...ultimoPedido, cliente_nombre: null });
+        expect(await service.pistaUltimaDireccion('987654321')).toMatchObject({ existe: true, primerNombre: null });
+      });
+
       it('la pista de un pedido que solo tiene punto en el mapa no muestra texto, pero sí la zona', async () => {
         prismaMock.pedido.findFirst.mockResolvedValue({ ...ultimoPedido, entrega_direccion: '-12.04, -77.04' });
-        expect(await service.pistaUltimaDireccion('987654321')).toEqual({ existe: true, zona: 'SJL', direccion: null });
+        expect(await service.pistaUltimaDireccion('987654321')).toEqual({ existe: true, zona: 'SJL', direccion: null, primerNombre: 'María' });
       });
 
       it('la pista rechaza con 429 al pasar de 10 consultas por celular en una hora', async () => {

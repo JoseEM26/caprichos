@@ -172,6 +172,8 @@ export function FormularioCheckout({
   const [eligiendoDireccion, setEligiendoDireccion] = useState(false);
   const [avisoDireccion, setAvisoDireccion] = useState<string | null>(null);
   // Sin cuenta con celular: pista enmascarada de la dirección del último pedido (la completa la pone el servidor)
+  // Primer nombre sugerido por el celular (sin sesión): solo se rellena si el campo nombre está vacío
+  const [sugerenciaNombre, setSugerenciaNombre] = useState<string | null>(null);
   const [pistaDireccion, setPistaDireccion] = useState<{ zona: string | null; direccion: string | null } | null>(null);
   const [usarUltimaDireccion, setUsarUltimaDireccion] = useState(false);
 
@@ -326,13 +328,20 @@ export function FormularioCheckout({
   useEffect(() => {
     setPistaDireccion(null);
     setUsarUltimaDireccion(false);
+    setSugerenciaNombre(null);
     const tel = telefono.trim();
     if (tieneCuenta || !/^9\d{8}$/.test(tel)) return;
     let vigente = true;
     api
-      .post<{ existe?: boolean; zona?: string | null; direccion?: string | null }>('/pedidos/pista-direccion', { telefono: tel })
+      .post<{ existe?: boolean; zona?: string | null; direccion?: string | null; primerNombre?: string | null }>('/pedidos/pista-direccion', { telefono: tel })
       .then((r) => {
-        if (vigente && r?.existe) setPistaDireccion({ zona: r.zona ?? null, direccion: r.direccion ?? null });
+        if (!vigente || !r?.existe) return;
+        setPistaDireccion({ zona: r.zona ?? null, direccion: r.direccion ?? null });
+        const pn = r.primerNombre?.trim();
+        if (pn) {
+          setSugerenciaNombre(pn);
+          setNombre((actual) => (actual.trim() ? actual : pn));
+        }
       })
       .catch(() => undefined);
     return () => {
@@ -1668,41 +1677,6 @@ export function FormularioCheckout({
                         </div>
                       )}
 
-                      {!clienteCuenta && (
-                      <div>
-                        <label
-                          htmlFor="f-nombre"
-                          style={{
-                            fontSize: '12px',
-                            fontWeight: 700,
-                            color: 'var(--cp-soft)',
-                            display: 'block',
-                            marginBottom: '4px',
-                          }}
-                        >
-                          Nombre completo
-                        </label>
-                        <input
-                          id="f-nombre"
-                          type="text"
-                          value={nombre}
-                          onChange={(e) => setNombre(e.target.value)}
-                          placeholder="Tu nombre y apellido"
-                          required
-                          style={{
-                            width: '100%',
-                            minHeight: '44px',
-                            borderRadius: '10px',
-                            border: '1.5px solid var(--cp-line)',
-                            backgroundColor: 'var(--cp-cream)',
-                            color: 'var(--cp-navy)',
-                            padding: '0 12px',
-                            fontSize: '14px',
-                          }}
-                        />
-                      </div>
-                      )}
-
                       {clienteCuenta && clienteCuenta.telefono && !otroTelefono ? (
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', fontSize: '13px' }}>
                           <span>
@@ -1772,6 +1746,46 @@ export function FormularioCheckout({
                             </button>
                           )}
                         </>
+                      )}
+
+                      {!clienteCuenta && (
+                      <div>
+                        <label
+                          htmlFor="f-nombre"
+                          style={{
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            color: 'var(--cp-soft)',
+                            display: 'block',
+                            marginBottom: '4px',
+                          }}
+                        >
+                          Nombre completo
+                        </label>
+                        <input
+                          id="f-nombre"
+                          type="text"
+                          value={nombre}
+                          onChange={(e) => setNombre(e.target.value)}
+                          placeholder="Tu nombre y apellido"
+                          required
+                          style={{
+                            width: '100%',
+                            minHeight: '44px',
+                            borderRadius: '10px',
+                            border: '1.5px solid var(--cp-line)',
+                            backgroundColor: 'var(--cp-cream)',
+                            color: 'var(--cp-navy)',
+                            padding: '0 12px',
+                            fontSize: '14px',
+                          }}
+                        />
+                        {sugerenciaNombre && nombre.trim() === sugerenciaNombre && (
+                          <div data-testid="nota-nombre-sugerido" style={{ fontSize: '12px', color: 'var(--cp-soft)', marginTop: '4px' }}>
+                            ¿Eres {sugerenciaNombre}? Puedes cambiarlo.
+                          </div>
+                        )}
+                      </div>
                       )}
 
                       {pideCumple && (

@@ -78,7 +78,7 @@ function validarCortesiaLinea(l: { ofertaId?: unknown; cortesia?: { motivo: stri
 }
 
 /** Pista pública de la dirección anterior: nunca la dirección completa (ver enmascararDireccion). */
-export type PistaDireccion = { existe: false } | { existe: true; zona: string | null; direccion: string | null };
+export type PistaDireccion = { existe: false } | { existe: true; zona: string | null; direccion: string | null; primerNombre?: string | null };
 
 /** Bebida (lleva un nombre por unidad para el envase), según su categoría o su área de cocina. */
 function esBebidaPorNombres(categoria?: string | null, area?: string | null): boolean {
@@ -191,7 +191,7 @@ export class PedidosService {
         OR: [{ entrega_direccion: { not: null } }, { entrega_lat: { not: null } }],
       },
       orderBy: { id: 'desc' },
-      select: { entrega_direccion: true, entrega_referencia: true, entrega_lat: true, entrega_lng: true, entrega_origen: true, zona_id: true },
+      select: { cliente_nombre: true, entrega_direccion: true, entrega_referencia: true, entrega_lat: true, entrega_lng: true, entrega_origen: true, zona_id: true },
     });
   }
 
@@ -204,7 +204,9 @@ export class PedidosService {
     const ultimo = await this.ultimoPedidoDeliveryDelCelular(telefono);
     if (!ultimo) return { existe: false };
     const zona = ultimo.zona_id ? await this.prisma.zonaReparto.findUnique({ where: { id: ultimo.zona_id }, select: { codigo: true } }) : null;
-    return { existe: true, zona: zona?.codigo ?? null, direccion: enmascararDireccion(ultimo.entrega_direccion) };
+    // Solo el primer nombre (nunca apellidos), y solo dentro de la misma respuesta que ya confirmaba el celular: no abre otro canal de enumeración
+    const primerNombre = (ultimo.cliente_nombre ?? '').trim().split(/\s+/)[0] || null;
+    return { existe: true, zona: zona?.codigo ?? null, direccion: enmascararDireccion(ultimo.entrega_direccion), primerNombre };
   }
 
   /** Límite por celular (10 por hora) y por IP (30 por hora). Si Redis no responde, no bloquea. */

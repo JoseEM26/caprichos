@@ -17,6 +17,8 @@ export interface DireccionCliente {
 /** Cliente con cuenta encontrado por celular */
 export interface CuentaCliente {
   party: string;
+  /** false = cliente invitado (compró antes con ese celular, pero sin cuenta): sin canje de puntos */
+  conCuenta?: boolean;
     nombre: string;
   telefono: string | null;
   puntos: number;
@@ -33,6 +35,7 @@ export async function buscarCuentaPorTelefono(telefono: string): Promise<CuentaC
   if (!res || !res.encontrado) return null;
   return {
     party: String(res.party ?? ''),
+    conCuenta: res.conCuenta !== false,
     nombre: String(res.nombre ?? ''),
     telefono: res.telefono ? String(res.telefono) : null,
     puntos: Number(res.puntos ?? 0),
@@ -55,6 +58,22 @@ export async function buscarCuentaPorTelefono(telefono: string): Promise<CuentaC
         ultimoUsoEn: d.ultimoUsoEn ?? null,
         origen: String(d.origen ?? ''),
       })),
+  };
+}
+
+/** Panel «Preferencias» (GET /admin/clientes/preferencias/:partyId): se pide solo al abrirlo */
+export interface PreferenciasCliente {
+  masPedidos: Array<{ productoId: string; nombre: string; veces: number }>;
+  ultimosPedidos: Array<{ id: string; fecha: string; total: number; resumen: string }>;
+  ultimaCompra: string | null;
+}
+
+export async function cargarPreferenciasCliente(partyId: string): Promise<PreferenciasCliente> {
+  const r: any = await api.get(`/admin/clientes/preferencias/${partyId}`);
+  return {
+    masPedidos: Array.isArray(r?.masPedidos) ? r.masPedidos.slice(0, 5) : [],
+    ultimosPedidos: Array.isArray(r?.ultimosPedidos) ? r.ultimosPedidos.slice(0, 3) : [],
+    ultimaCompra: r?.ultimaCompra ?? null,
   };
 }
 
@@ -112,7 +131,9 @@ export function useCuentaPorCelular(telefono: string) {
   // Mientras no coincida con el celular escrito, el estado guardado es de otro número: no se muestra
   const actual = valido && estado.tel === telefono;
   return {
-    cuenta: actual ? estado.cuenta : null,
+    // Solo la cuenta activa se expone como «cuenta» (canje, direcciones, vínculo); el invitado va aparte
+    cuenta: actual && estado.cuenta && estado.cuenta.conCuenta !== false ? estado.cuenta : null,
+    invitado: actual && estado.cuenta && estado.cuenta.conCuenta === false ? estado.cuenta : null,
     buscando: valido && (!actual || estado.buscando),
     error: actual ? estado.error : null,
     sinCuenta: actual && !estado.buscando && !estado.error && estado.cuenta === null,

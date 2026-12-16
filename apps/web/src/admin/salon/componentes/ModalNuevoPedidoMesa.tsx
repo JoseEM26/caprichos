@@ -72,6 +72,7 @@ import {
   fechaCortaDireccion,
   type DireccionCliente,
 } from './clienteCuenta';
+import { PreferenciasCliente } from './PreferenciasCliente';
 import { celularAlEscribir } from '../../../comun/celular';
 
 export interface ModalNuevoPedidoMesaProps {
@@ -469,7 +470,9 @@ export function ModalNuevoPedidoMesa({
   // El celular (cliTelefono) va primero: con 9 dígitos se busca la cuenta y, si existe, se autocompleta el nombre
   // (editable) y la libreta de direcciones. Sin cuenta, el nombre se escribe y el cliente se crea como hoy.
   const telCli = cliTelefono.replace(/\D/g, '');
-  const { cuenta, buscando: buscandoCuenta, error: errorCuenta, sinCuenta } = useCuentaPorCelular(telCli);
+  const { cuenta, invitado, buscando: buscandoCuenta, error: errorCuenta, sinCuenta } = useCuentaPorCelular(telCli);
+  // Con cuenta activa: todo (canje, direcciones, vínculo). Invitado: solo nombre y puntos de lectura.
+  const clienteHallado = cuenta ?? invitado;
   // Dirección de la libreta elegida: id de la dirección, 'nueva' o null (todavía no eligió)
   const [direccionElegida, setDireccionElegida] = useState<string | null>(null);
   const nombreAutocompletado = useRef('');
@@ -477,12 +480,12 @@ export function ModalNuevoPedidoMesa({
 
   useEffect(() => {
     const auto = nombreAutocompletado.current;
-    if (cuenta) {
+    if (clienteHallado) {
       // Solo rellena si el nombre está vacío o es el que puso la búsqueda anterior: lo que escribió el usuario se respeta
-      setCliNombre((prev) => (prev.trim() === '' || prev === auto ? cuenta.nombre : prev));
-      nombreAutocompletado.current = cuenta.nombre;
+      setCliNombre((prev) => (prev.trim() === '' || prev === auto ? clienteHallado.nombre : prev));
+      nombreAutocompletado.current = clienteHallado.nombre;
       huboCuenta.current = true;
-      setDireccionElegida(cuenta.direcciones.length === 0 ? 'nueva' : null);
+      setDireccionElegida(clienteHallado.direcciones.length === 0 ? 'nueva' : null);
       return;
     }
     if (!huboCuenta.current) return;
@@ -494,7 +497,7 @@ export function ModalNuevoPedidoMesa({
     setCliDireccion('');
     setCliReferencia('');
     setCliPuntoMapa(null);
-  }, [cuenta]);
+  }, [clienteHallado]);
 
   const [categorias, setCategorias] = useState<CategoriaCarta[]>([]);
   // Compras recurrentes de la cuenta que siguen en la carta (se sugieren con un clic; abre su ventana de opciones)
@@ -522,6 +525,23 @@ export function ModalNuevoPedidoMesa({
           </span>
         </div>
       )}
+      {invitado && (
+        <div role="status" style={{ fontSize: '13px', fontWeight: 700, color: 'var(--cp-ok)' }}>
+          Cliente sin cuenta: {invitado.nombre}
+          <span data-testid="puntos-cliente" style={{ marginLeft: 8, fontWeight: 800, color: invitado.puntos > 0 ? 'var(--cp-navy)' : 'var(--cp-soft)' }}>
+            · {invitado.puntos > 0 ? `${invitado.puntos.toFixed(2)} puntos` : 'Sin puntos'}
+          </span>
+          <div style={{ fontWeight: 500, color: 'var(--cp-soft)' }}>(aún no puede canjearlos: necesita cuenta)</div>
+        </div>
+      )}
+      {clienteHallado && (
+        <PreferenciasCliente
+          key={clienteHallado.party}
+          partyId={clienteHallado.party}
+          productos={categorias.flatMap((c) => c.productos || [])}
+          onElegirProducto={(p) => setProductoSeleccionado(p)}
+        />
+      )}
       {sugerenciasRecurrentes.length > 0 && (
         <div data-testid="compras-recurrentes" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
           <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--cp-soft)' }}>Suele pedir:</span>
@@ -540,7 +560,7 @@ export function ModalNuevoPedidoMesa({
       )}
       {sinCuenta && (
         <div style={{ fontSize: '13px', color: 'var(--cp-soft)' }}>
-          Celular sin cuenta: escribe el nombre del cliente. Sin puntos.
+          Celular sin cuenta ni compras: escribe el nombre del cliente. Sin puntos.
         </div>
       )}
     </>
