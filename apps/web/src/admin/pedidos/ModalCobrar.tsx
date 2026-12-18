@@ -2,7 +2,6 @@ import { useState, useMemo, useEffect, useRef } from 'react';
 import { useConfirmarImpresion } from '../impresion/useConfirmarImpresion';
 import { Boton } from '../../comun/Boton';
 import { IconoMedioPago } from '../../comun/IconoMedioPago';
-import { Confirmar } from '../../comun/Confirmar';
 import { pedidosApi, montoPorCobrar, Pedido, PagoItem, CobrarDto } from './pedidosApi';
 import { api, ErrorApi } from '../../comun/api';
 import { SubirVoucherMozo } from '../vouchers/SubirVoucherMozo';
@@ -124,7 +123,6 @@ export function ModalCobrar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [totalPedido]);
   const [enviando, setEnviando] = useState<boolean>(false);
-  const [mostrarConfirmar, setMostrarConfirmar] = useState<boolean>(false);
 
   // Comprobante del pago digital: la foto subida (id) y su lectura informativa
   const [voucher, setVoucher] = useState<{ id: string | number } | null>(null);
@@ -265,9 +263,17 @@ export function ModalCobrar({
     return true;
   };
 
-  const iniciarCobro = () => {
-    if (validarAntesDeConfirmar()) {
-      setMostrarConfirmar(true);
+  // Un solo paso: «Registrar cobro» valida y cobra (sin diálogo «Registrar el cobro de…» encima).
+  // Si una impresora está desconectada, useConfirmarImpresion sigue avisando antes de cobrar.
+  // Guarda de clic doble durante la consulta de impresoras (ese paso es asíncrono).
+  const pidiendo = useRef(false);
+  const iniciarCobro = async () => {
+    if (pidiendo.current || !validarAntesDeConfirmar()) return;
+    pidiendo.current = true;
+    try {
+      await pedirImpresion(ejecutarCobro);
+    } finally {
+      pidiendo.current = false;
     }
   };
 
@@ -277,7 +283,6 @@ export function ModalCobrar({
   const ejecutarCobro = async () => {
     if (cobrando.current) return;
     cobrando.current = true;
-    setMostrarConfirmar(false);
     setEnviando(true);
     setErrorMensaje('');
 
@@ -843,18 +848,6 @@ export function ModalCobrar({
         </div>
       </div>
 
-      {mostrarConfirmar && (
-        <Confirmar
-          abierto={mostrarConfirmar}
-          titulo={`Registrar el cobro de ${pedido.codigo}`}
-          mensaje={`${quita ? `Sin descuento ${quita.nombre}. ` : ''}Queda cobrado por S/ ${totalPedido.toFixed(2)} con ${pagos
-            .map((p) => `${p.medio} S/ ${parseFloat(p.monto).toFixed(2)}`)
-            .join(' + ')}.`}
-          textoSi="Cobrar"
-          alConfirmar={() => pedirImpresion(ejecutarCobro)}
-          alCancelar={() => setMostrarConfirmar(false)}
-        />
-      )}
       {dialogoImpresion}
     </>
   );

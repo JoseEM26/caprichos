@@ -92,6 +92,7 @@ import { ConsumoRecetaService } from '../almacen';
 import { lineasDeCuenta } from '../pedidos/lineas-combo.util';
 import { ajustesPendientesUbicacion } from './cambio-ubicacion.util';
 import { devolverAdelantosTx } from '../pedidos/adelanto.util';
+import { listoParaPreparar } from '../pedidos/preparar-al-confirmar';
 
 export type ColorEspera = 'verde' | 'naranja' | 'rojo';
 
@@ -1629,7 +1630,7 @@ export class PedidosEstadoService {
       if (pendientes.length > 0) {
         if (!this.comandas) throw new ConflictException({ codigo: 'COCINA_PENDIENTE', mensaje: 'No se pudo despejar Cocina. Pídele a Cocina que pulse “Listo”.' });
         // misma lógica de despejar de Cocina (líneas completas, auditoría y aviso en vivo), área por área
-        for (const a of pendientes) await this.comandas.despejar(pedido.id, a.areaId, usuarioActual, ip);
+        for (const a of pendientes) await this.comandas.despejar(pedido.id, a.areaId, usuarioActual, ip, { sinPasarListo: true });
         forzadoAreas = pendientes.map((a) => a.nombre);
       }
     }
@@ -1948,6 +1949,21 @@ export class PedidosEstadoService {
       codigo: pedido.codigo,
       estado: pedido.estado,
     });
+
+    // Confirmado el pago, el pedido pasa solo a «En preparación» (sin el clic «Pasar a preparar»). Va por cambiarEstado,
+    // así conserva su historial, auditoría, socket e impresión. Si falla, queda en COLA y Caja lo pasa a mano.
+    if (String(pedido.estado).toUpperCase() === 'COLA' && listoParaPreparar(pedidoActualizado)) {
+      try {
+        return await this.cambiarEstado(
+          pedido.id,
+          { estado: 'PREPARANDO', motivo: 'Pago confirmado: pasa a preparar' } as CambiarEstadoDto,
+          usuarioActual,
+          ip,
+        );
+      } catch {
+        // el pago ya quedó registrado; el pedido sigue en COLA con el botón PREPARAR como respaldo
+      }
+    }
 
     return pedidoActualizado;
   }

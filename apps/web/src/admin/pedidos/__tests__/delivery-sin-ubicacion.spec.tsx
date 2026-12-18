@@ -76,7 +76,6 @@ describe('delivery sin ubicación (Caja)', () => {
   it('«Confirmar pedido y pago»: con el delivery sin ubicación NO se bloquea (pasa a cocina igual)', () => {
     render(<ModalConfirmarPago pedido={delivery({ pago_preferido: 'EFECTIVO' })} alCerrar={vi.fn()} alConfirmarExitoso={vi.fn()} />);
     expect(screen.queryByText(MENSAJE_DELIVERY_SIN_UBICACION)).toBeNull();
-    fireEvent.click(screen.getByRole('checkbox', { name: /Ya hablé con el cliente/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
     expect((screen.getByRole('button', { name: 'Confirmar y enviar a cocina' }) as HTMLButtonElement).disabled).toBe(false);
   });
@@ -85,7 +84,6 @@ describe('delivery sin ubicación (Caja)', () => {
     const ubicado = delivery({ pago_preferido: 'EFECTIVO', entrega_lat: -12.05, entrega_lng: -77.04, zona: { id: '1', nombre: 'Z1', precio: 5 } });
     render(<ModalConfirmarPago pedido={ubicado} alCerrar={vi.fn()} alConfirmarExitoso={vi.fn()} />);
     expect(screen.queryByText(MENSAJE_DELIVERY_SIN_UBICACION)).toBeNull();
-    fireEvent.click(screen.getByRole('checkbox', { name: /Ya hablé con el cliente/ }));
     // delivery en efectivo: sin paso de pago, Cliente -> Revisar
     fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
     expect((screen.getByRole('button', { name: 'Confirmar y enviar a cocina' }) as HTMLButtonElement).disabled).toBe(false);

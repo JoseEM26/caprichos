@@ -62,6 +62,8 @@ export function accionDePedido(p: Pedido, tiene: (permiso: string) => boolean): 
     return !pagado && tiene('caja/cobrar') ? { tipo: 'cobrar', texto: `COBRAR S/ ${montoPorCobrar(p).toFixed(2)}`, bg: '#2F7A45', fg: '#FFFFFF' } : null;
   }
   if (!puedeCambiar) return null;
+  // Respaldo: el servidor pasa solo a En preparación al confirmar el pago; un COLA que aún quede (pago en línea
+  // aprobado, pedidos anteriores al cambio) sigue con PREPARAR a mano
   if (est === 'COLA' || est === 'NUEVO') {
     return { tipo: 'estado', texto: 'PREPARAR', nuevoEstado: 'PREPARANDO', bg: v.bg, fg: v.fg };
   }

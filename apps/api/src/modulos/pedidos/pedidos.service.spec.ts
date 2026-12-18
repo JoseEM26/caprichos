@@ -301,6 +301,24 @@ describe('PedidosService', () => {
       );
     });
 
+    describe('nace en preparación cuando no hay pago pendiente (sin clic de Caja)', () => {
+      const dtoMesa = { ...pedidoBaseDto, modalidad: 'MESA', entrega: undefined, mesa: 'M-6', pago: { metodo: 'EFECTIVO', pagaCon: 100 } } as CrearPedidoDto;
+
+      it('mesa: nace PREPARANDO con su historial inicial (COLA no aparece)', async () => {
+        prismaMock.pedido.create.mockResolvedValue({ id: 500n, codigo: 'CP-M500', estado: 'PREPARANDO', subtotal: 28, envio: 0, total: 28, modalidad: 'MESA' });
+        await service.crear(dtoMesa, 'mesa-prep-1', { canal: 'MOZO', usuarioPartyId: 7n, mesaNombre: 'M-6' });
+        const data = prismaMock.pedido.create.mock.calls.at(-1)[0].data;
+        expect(data.estado).toBe('PREPARANDO');
+        expect(prismaMock.pedidoEstadoHistorial.create.mock.calls.at(-1)[0].data.estado_nuevo).toBe('PREPARANDO');
+      });
+
+      it('carta con pago pendiente: sigue en COLA hasta que Caja lo confirme', async () => {
+        prismaMock.pedido.create.mockResolvedValue({ id: 501n, codigo: 'CP-W501', estado: 'COLA', subtotal: 28, envio: 0, total: 28 });
+        await service.crear(pedidoBaseDto, 'carta-cola-1');
+        expect(prismaMock.pedido.create.mock.calls.at(-1)[0].data.estado).toBe('COLA');
+      });
+    });
+
     describe('extra de un pedido programado: hereda la programación del original', () => {
       const dtoExtra = { ...pedidoBaseDto, modalidad: 'RECOGER', entrega: undefined, pago: { metodo: 'EFECTIVO', pagaCon: 100 } } as CrearPedidoDto;
       const manana = () => new Date(Date.now() + 24 * 60 * 60 * 1000);

@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Confirmar } from '../../comun/Confirmar';
 import { pedidosApi, montoPorCobrar, Pedido } from './pedidosApi';
 import { SubirVoucherMozo } from '../vouchers/SubirVoucherMozo';
 import { SeccionVouchersPedido } from './SeccionVouchersPedido';
@@ -22,7 +21,6 @@ const MEDIOS_PC = ['Yape', 'Plin', 'Efectivo', 'Tarjeta', 'Transferencia'] as co
 
 export function ModalConfirmarPago({ pedido, alCerrar, alConfirmarExitoso }: ModalConfirmarPagoProps) {
   const { pedir: pedirImpresion, dialogo: dialogoImpresion } = useConfirmarImpresion();
-  const [contactado, setContactado] = useState(false);
   // Pasos: 1 Cliente · 2 Pago y comprobante · 3 Revisar y confirmar (los tres quedan montados: no se pierde lo subido al volver)
   const [paso, setPaso] = useState<1 | 2 | 3>(1);
   // Delivery en efectivo/tarjeta: se cobra al entregar, no se pide pago ni voucher (sin paso 2)
@@ -36,7 +34,6 @@ export function ModalConfirmarPago({ pedido, alCerrar, alConfirmarExitoso }: Mod
   const [voucherSubido, setVoucherSubido] = useState<string | number | null>(null);
   const [msg, setMsg] = useState('');
   const [enviando, setEnviando] = useState(false);
-  const [confirmandoSiNo, setConfirmandoSiNo] = useState(false);
 
   const esEfectivo = mismoMedio(medio, 'Efectivo');
   const esTarjeta = mismoMedio(medio, 'Tarjeta');
@@ -64,14 +61,11 @@ export function ModalConfirmarPago({ pedido, alCerrar, alConfirmarExitoso }: Mod
   const valorCodigo = (m: string): string => codigos[m] ?? codigoLeido(m);
   const codigoCorregido = (m: string): boolean => codigos[m] !== undefined && codigoLeido(m) !== '' && codigos[m].trim() !== codigoLeido(m);
 
+  // Un solo clic: confirma y envía a cocina (sin segunda pregunta; la ventana de impresora solo sale si hay una desconectada)
   const handleConfirmar = () => {
-    if (!contactado) {
-      setPaso(1);
-      setMsg('Marca la casilla confirmando que hablaste con el cliente.');
-      return;
-    }
+    if (enviando) return;
     setMsg('');
-    setConfirmandoSiNo(true);
+    void pedirImpresion(ejecutarConfirmacion);
   };
 
   // La captura es opcional: sin comprobante útil el pago se confirma igual y queda auditado «sin captura»
@@ -98,10 +92,8 @@ export function ModalConfirmarPago({ pedido, alCerrar, alConfirmarExitoso }: Mod
           contraEntrega ? 'Confirmado con cliente; delivery se cobra al entregar' : 'Confirmado con cliente y pago verificado',
         );
       }
-      setConfirmandoSiNo(false);
       alConfirmarExitoso();
     } catch (err: any) {
-      setConfirmandoSiNo(false);
       setMsg(err?.message || 'Error al confirmar el pedido');
     } finally {
       setEnviando(false);
@@ -109,10 +101,6 @@ export function ModalConfirmarPago({ pedido, alCerrar, alConfirmarExitoso }: Mod
   };
 
   const irASiguiente = () => {
-    if (paso === 1 && !contactado) {
-      setMsg('Marca la casilla confirmando que hablaste con el cliente.');
-      return;
-    }
     setMsg('');
     setPaso((p) => (p < 3 ? ((contraEntrega ? 3 : p + 1) as 1 | 2 | 3) : p));
   };
@@ -193,13 +181,11 @@ export function ModalConfirmarPago({ pedido, alCerrar, alConfirmarExitoso }: Mod
             {PASOS.map((p, i) => {
               const activo = paso === p.n;
               const hecho = paso > p.n;
-              const permitido = p.n === 1 || contactado;
               return (
                 <li key={p.n} style={{ flex: '1 1 160px' }}>
                   <button
                     type="button"
                     aria-current={activo ? 'step' : undefined}
-                    disabled={!permitido}
                     onClick={() => {
                       setMsg('');
                       setPaso(p.n);
@@ -217,8 +203,7 @@ export function ModalConfirmarPago({ pedido, alCerrar, alConfirmarExitoso }: Mod
                       color: activo ? 'var(--cp-cream, #FBF4EC)' : 'var(--cp-navy, #0B2C3E)',
                       fontWeight: 800,
                       fontSize: 13,
-                      cursor: permitido ? 'pointer' : 'not-allowed',
-                      opacity: permitido ? 1 : 0.55,
+                      cursor: 'pointer',
                       textAlign: 'left',
                     }}
                   >
@@ -255,23 +240,6 @@ export function ModalConfirmarPago({ pedido, alCerrar, alConfirmarExitoso }: Mod
                 <div style={{ fontSize: 13, fontWeight: 800 }}>Total: S/ {montoPorCobrar(pedido).toFixed(2)}</div>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setContactado(!contactado);
-                setMsg('');
-              }}
-              role="checkbox"
-              aria-checked={contactado}
-              style={{ display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', minHeight: 48, padding: '6px 12px', border: '1.5px solid var(--cp-navy, #0B2C3E)', borderRadius: 12, background: contactado ? 'var(--cp-white, #FFFFFF)' : 'transparent', color: 'var(--cp-navy, #0B2C3E)', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}
-            >
-              <span
-                style={{ flex: 'none', width: 24, height: 24, borderRadius: 6, border: '2px solid var(--cp-navy, #0B2C3E)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, background: contactado ? 'var(--cp-navy, #0B2C3E)' : 'transparent', color: contactado ? 'var(--cp-cream, #FBF4EC)' : 'transparent' }}
-              >
-                ✓
-              </span>
-              <span>Ya hablé con el cliente y el pedido está bien</span>
-            </button>
           </div>
 
           {/* Paso 2 · Pago y comprobante */}
@@ -483,16 +451,6 @@ export function ModalConfirmarPago({ pedido, alCerrar, alConfirmarExitoso }: Mod
         </div>
       </div>
 
-      <Confirmar
-        abierto={confirmandoSiNo}
-        titulo={`¿Confirmar el pedido ${pedido.codigo} y enviarlo a cocina?`}
-        mensaje={contraEntrega ? 'El pedido pasará a las pantallas de cocina. El pago queda pendiente: se cobra en presencial al entregar.' : `Se registrará el medio de pago (${medio}) y el pedido pasará a las pantallas de cocina.${excepcionSinVoucher ? ' Se registra pagado sin captura.' : ''}`}
-        textoConfirmar="Sí, confirmar"
-        textoNo="No"
-        cargando={enviando}
-        alConfirmar={() => pedirImpresion(ejecutarConfirmacion)}
-        alCancelar={() => setConfirmandoSiNo(false)}
-      />
       {dialogoImpresion}
     </>
   );

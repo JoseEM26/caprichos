@@ -56,4 +56,23 @@ describe('PedidosProgramadosService.pasarACola', () => {
     expect(tx.movimientoStock).toBeUndefined();
     expect(tx.pedido.updateMany).toHaveBeenCalledWith({ where: { id: 7n, estado: 'PROGRAMADO' }, data: { estado: 'COLA', pasa_cocina_en: ahora } });
   });
+
+  it('un programado con el pago ya confirmado (o de mesa) pasa a cocina directo a PREPARANDO, sin el clic de Caja', async () => {
+    const { svc, tx, eventos } = armar([
+      { id: 3n, codigo: 'CP-W003', modalidad: 'RECOGER', pago_estado: 'COORDINADO', pago_coordinado_en: null },
+      { id: 4n, codigo: 'CP-M004', modalidad: 'MESA', pago_estado: 'PENDIENTE', pago_coordinado_en: null },
+    ]);
+    const ahora = new Date('2026-11-14T12:30:00.000Z');
+    expect(await svc.pasarACola(ahora)).toEqual(['CP-W003', 'CP-M004']);
+    expect(tx.pedido.updateMany).toHaveBeenCalledWith({ where: { id: 3n, estado: 'PROGRAMADO' }, data: { estado: 'PREPARANDO', pasa_cocina_en: ahora } });
+    expect(tx.pedido.updateMany).toHaveBeenCalledWith({ where: { id: 4n, estado: 'PROGRAMADO' }, data: { estado: 'PREPARANDO', pasa_cocina_en: ahora } });
+    expect(tx.pedidoEstadoHistorial.create.mock.calls[0][0].data).toMatchObject({ estado_anterior: 'PROGRAMADO', estado_nuevo: 'PREPARANDO' });
+    expect(eventos.emitirAdmin).toHaveBeenCalledWith('pedido:estado', expect.objectContaining({ estado: 'PREPARANDO' }));
+  });
+
+  it('un programado con el pago pendiente (por confirmar) sigue en COLA hasta que Caja lo confirme', async () => {
+    const { svc, tx } = armar([{ id: 5n, codigo: 'CP-W005', modalidad: 'DELIVERY', pago_estado: 'PENDIENTE', pago_coordinado_en: null }]);
+    expect(await svc.pasarACola(new Date('2026-11-14T12:30:00.000Z'))).toEqual(['CP-W005']);
+    expect(tx.pedido.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ estado: 'COLA' }) }));
+  });
 });

@@ -54,9 +54,9 @@ describe('ModalCobrar: comprobante del pago digital', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Yape' }));
   };
 
+  // Un solo paso: Registrar cobro cobra (ya no hay una segunda ventana «Cobrar»)
   const confirmarCobro = async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Registrar cobro' }));
-    fireEvent.click(await screen.findByRole('button', { name: /^Cobrar$/ }));
   };
 
   it('efectivo no pide foto y se puede cobrar', () => {

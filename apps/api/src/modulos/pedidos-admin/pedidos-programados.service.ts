@@ -5,6 +5,7 @@ import { AuditoriaService } from '../auditoria/auditoria.service';
 import { ImpresionService } from '../impresion/impresion.service';
 import { AdelantoEntrada, anularAdelantoTx, registrarAdelantoTx } from '../pedidos/adelanto.util';
 import { leerConfigProgramados, validarProgramadoPara } from '../pedidos/programado.util';
+import { listoParaPreparar } from '../pedidos/preparar-al-confirmar';
 import { OrigenPedido, PedidosService } from '../pedidos/pedidos.service';
 import { CrearPedidoDto } from '../pedidos/dto/crear-pedido.dto';
 import { ReservasService } from '../reservas/reservas.service';
@@ -30,19 +31,21 @@ export class PedidosProgramadosService {
     const limite = new Date(ahora.getTime() + avisoMin * 60_000);
     const debidos = await this.prisma.pedido.findMany({
       where: { estado: 'PROGRAMADO', programado_para: { lte: limite } },
-      select: { id: true, codigo: true },
+      select: { id: true, codigo: true, modalidad: true, pago_estado: true, pago_coordinado_en: true },
       orderBy: { programado_para: 'asc' },
     });
     const pasados: string[] = [];
     for (const p of debidos) {
+      // Con el pago ya confirmado (o mesa) sale directo a «En preparación»; con pago pendiente sigue en COLA hasta que Caja confirme
+      const nuevo = listoParaPreparar(p) ? 'PREPARANDO' : 'COLA';
       const pasoOk = await this.prisma.$transaction(async (tx) => {
         const { count } = await tx.pedido.updateMany({
           where: { id: p.id, estado: 'PROGRAMADO' },
-          data: { estado: 'COLA', pasa_cocina_en: ahora },
+          data: { estado: nuevo, pasa_cocina_en: ahora },
         });
         if (count !== 1) return false;
         await tx.pedidoEstadoHistorial.create({
-          data: { pedido_id: p.id, estado_anterior: 'PROGRAMADO', estado_nuevo: 'COLA', motivo: 'Pedido programado: llegó su hora de aviso' },
+          data: { pedido_id: p.id, estado_anterior: 'PROGRAMADO', estado_nuevo: nuevo, motivo: 'Pedido programado: llegó su hora de aviso' },
         });
         return true;
       });
@@ -54,8 +57,8 @@ export class PedidosProgramadosService {
       } catch {
         // la impresión se puede repetir desde Caja
       }
-      this.eventos?.emitirAdmin('pedido:estado', { id: Number(p.id), codigo: p.codigo, estado: 'COLA' });
-      this.eventos?.emitirAdmin('pedido:nuevo', { id: p.id.toString(), codigo: p.codigo, estado: 'COLA' });
+      this.eventos?.emitirAdmin('pedido:estado', { id: Number(p.id), codigo: p.codigo, estado: nuevo });
+      this.eventos?.emitirAdmin('pedido:nuevo', { id: p.id.toString(), codigo: p.codigo, estado: nuevo });
     }
     return pasados;
   }

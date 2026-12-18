@@ -287,7 +287,7 @@ describe('Ola F4: Pedidos y Caja', () => {
     const spyCobrar = vi.spyOn(pedidosApi, 'cobrar').mockResolvedValue({});
     const spyAnular = vi.spyOn(pedidosApi, 'cambiarEstado').mockResolvedValue(pedidoCobro);
 
-    // A. Cobro: requiere confirmar Sí/No
+    // A. Cobro: un solo paso (Registrar cobro); sin diálogo «Registrar el cobro de…» encima
     const alCobrarExitoso = vi.fn();
     const { unmount: unmountCobro } = render(
       <ModalCobrar
@@ -300,17 +300,8 @@ describe('Ola F4: Pedidos y Caja', () => {
     const btnCobrar = screen.getByRole('button', { name: /Registrar cobro/i });
     fireEvent.click(btnCobrar);
 
-    // Debe abrirse el diálogo modal de confirmación
-    const modalConfirmarCobro = screen.getByRole('dialog', { name: /Registrar el cobro de CP-010/i });
-    expect(modalConfirmarCobro).toBeInTheDocument();
-    expect(screen.getByText(/Registrar el cobro de CP-010/i)).toBeInTheDocument();
-
-    // La API NO se ha llamado aún
-    expect(spyCobrar).not.toHaveBeenCalled();
-
-    // Confirmar con el botón Sí (en ModalCobrar tiene textoSi="Cobrar")
-    const btnSiCobrar = screen.getByRole('button', { name: /^Cobrar$/i });
-    fireEvent.click(btnSiCobrar);
+    // Sin segundo diálogo: el propio «Registrar cobro» cobra
+    expect(screen.queryByRole('dialog', { name: /Registrar el cobro de CP-010/i })).toBeNull();
 
     await waitFor(() => {
       expect(spyCobrar).toHaveBeenCalledTimes(1);

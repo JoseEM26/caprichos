@@ -57,13 +57,9 @@ describe('ModalConfirmarPago', () => {
       <ModalConfirmarPago pedido={pedido} alCerrar={vi.fn()} alConfirmarExitoso={alConfirmarExitoso} />,
     );
 
-  const marcarContacto = () =>
-    fireEvent.click(screen.getByRole('checkbox', { name: /Ya hablé con el cliente/ }));
-
   const siguiente = () => fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
-  /** Paso 1 → 2 (Pago y comprobante) tras marcar que se habló con el cliente. */
+  /** Paso 1 → 2 (Pago y comprobante). Ya no hay casilla de contacto: Siguiente basta. */
   const irAlPaso2 = () => {
-    marcarContacto();
     siguiente();
   };
   /** Paso 1 → 3 (Revisar y confirmar). */
@@ -79,7 +75,6 @@ describe('ModalConfirmarPago', () => {
   const confirmar = async () => {
     irAlPaso3();
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar y enviar a cocina' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Sí, confirmar' }));
   };
 
   it('preselecciona el medio que eligió el cliente aunque llegue en mayúsculas (YAPE)', async () => {
@@ -164,18 +159,20 @@ describe('ModalConfirmarPago', () => {
     expect(screen.queryByTestId('voucher-listo-confirmar')).toBeNull();
   });
 
-  it('tiene tres pasos: Siguiente exige haber hablado con el cliente y Atrás conserva lo hecho', async () => {
+  it('tiene tres pasos: Siguiente avanza sin casilla de contacto y Atrás conserva lo hecho', async () => {
     abrir(pedidoCarta());
     const pasos = screen.getByTestId('pasos-confirmar');
     expect(pasos.textContent).toMatch(/Cliente/);
     expect(pasos.textContent).toMatch(/Pago y comprobante/);
     expect(pasos.textContent).toMatch(/Revisar y confirmar/);
 
+    expect(screen.queryByRole('checkbox', { name: /Ya hablé con el cliente/ })).toBeNull();
     siguiente();
-    expect(screen.getByRole('alert').textContent).toMatch(/hablaste con el cliente/);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('2. Medio de pago')).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Confirmar y enviar a cocina' })).toBeNull();
 
-    irAlPaso3();
+    siguiente();
     expect(screen.getByRole('button', { name: 'Confirmar y enviar a cocina' })).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'Atrás' }));
     expect(screen.getByRole('button', { name: 'Yape' })).toBeDefined();
@@ -228,7 +225,6 @@ describe('ModalConfirmarPago', () => {
       const boton = screen.getByRole('button', { name: 'Confirmar y enviar a cocina' }) as HTMLButtonElement;
       expect(boton.disabled).toBe(false);
       fireEvent.click(boton);
-      fireEvent.click(await screen.findByRole('button', { name: 'Sí, confirmar' }));
       await waitFor(() => expect(alConfirmarExitoso).toHaveBeenCalled());
       expect(pedidosApi.registrarPago).toHaveBeenCalledWith('77', 'YAPE', 'PAGADO', undefined, undefined);
     });
@@ -239,7 +235,6 @@ describe('ModalConfirmarPago', () => {
       irAlPaso3();
       expect((await screen.findByTestId('info-sin-captura')).textContent).toMatch(/Sin captura/);
       fireEvent.click(screen.getByRole('button', { name: 'Confirmar y enviar a cocina' }));
-      fireEvent.click(await screen.findByRole('button', { name: 'Sí, confirmar' }));
       await waitFor(() => expect(alConfirmarExitoso).toHaveBeenCalled());
       expect(screen.queryByRole('alert')).toBeNull();
     });
@@ -253,7 +248,6 @@ describe('ModalConfirmarPago', () => {
       escribirCodigo('YAPE', '98766');
       expect(screen.getByTestId('codigo-corregido-YAPE').textContent).toMatch(/Corregido manualmente/);
       fireEvent.click(screen.getByRole('button', { name: 'Confirmar y enviar a cocina' }));
-      fireEvent.click(await screen.findByRole('button', { name: 'Sí, confirmar' }));
       await waitFor(() => expect(alConfirmarExitoso).toHaveBeenCalled());
       expect(pedidosApi.registrarPago).toHaveBeenCalledWith('77', 'YAPE', 'PAGADO', undefined, [
         { medio: 'YAPE', codigo: '98766' },
@@ -302,10 +296,8 @@ describe('ModalConfirmarPago', () => {
       abrir(deliv());
       expect(screen.getByRole('dialog', { name: 'Confirmar pedido' })).toBeTruthy();
       expect(screen.queryByText('Pago y comprobante')).toBeNull();
-      marcarContacto();
       siguiente();
       fireEvent.click(screen.getByRole('button', { name: 'Confirmar y enviar a cocina' }));
-      fireEvent.click(await screen.findByRole('button', { name: 'Sí, confirmar' }));
       await waitFor(() => expect(alConfirmarExitoso).toHaveBeenCalled());
       expect(pedidosApi.registrarPago).toHaveBeenCalledWith('77', 'EFECTIVO', 'COORDINADO', undefined, undefined);
       expect(pedidosApi.cambiarEstado).toHaveBeenCalledWith('77', 'COLA', expect.any(String));

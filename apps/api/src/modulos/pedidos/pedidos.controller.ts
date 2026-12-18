@@ -50,7 +50,7 @@ export class PedidosController {
     void this.cartaEventos.enlazarPedido(pedido.id, sesionCarta).catch(() => undefined);
     // Decisión del dueño (16/11): el pedido web que ya entra a cocina imprime sus stickers sin esperar a que Caja lo acepte
     // (la bebida no se atrasa si Caja está saturada). Idempotente: al aceptarlo no se repiten. Nunca rompe el pedido.
-    if (pedido.estado === 'COLA') await this.impresion?.encolarEtiquetasPedido(pedido.id).catch(() => undefined);
+    if (pedido.estado === 'COLA' || pedido.estado === 'PREPARANDO') await this.impresion?.encolarEtiquetasPedido(pedido.id).catch(() => undefined);
     return pedido;
   }
 }

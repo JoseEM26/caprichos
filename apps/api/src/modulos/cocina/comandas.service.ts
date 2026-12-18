@@ -8,6 +8,7 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
@@ -108,6 +109,8 @@ export function lineasDeArea(lineas: any[], areaId: bigint, resaltado?: Resaltad
 
 @Injectable()
 export class ComandasService {
+  private readonly logger = new Logger(ComandasService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditoria: AuditoriaService,
@@ -564,6 +567,8 @@ export class ComandasService {
     areaId: bigint | string | number,
     usuarioActual: UsuarioAutenticado,
     ip?: string,
+    // sinPasarListo: quien despeja en bloque (Caja al forzar LISTO) hace el paso a LISTO por su cuenta
+    opciones: { sinPasarListo?: boolean } = {},
   ) {
     const pId = this.parsearId(pedidoId, 'pedido');
     const aId = this.parsearId(areaId, 'area');
@@ -644,9 +649,6 @@ export class ComandasService {
       todasComandas.length > 0 &&
       todasComandas.every((c) => (c.area_id === aId ? true : c.estado === 'DESPEJADA'));
 
-    // Con todas las áreas despejadas el pedido NO pasa solo a LISTO: queda «En despacho» y Despacho
-    // (despacharCompleto) es quien lo confirma y dispara los avisos.
-
     // Auditoría de despeje de comanda
     await this.auditoria.registrar({
       categoria: 'CAMBIO',
@@ -668,12 +670,27 @@ export class ComandasService {
       completo,
     });
 
+    // Cocina terminó todo: el pedido pasa solo a LISTO con el mismo despacho completo del botón de Despacho
+    // (historial, avisos por modalidad, mesa al mozo, líneas despachadas). Con áreas pendientes no pasa.
+    // Si falla, la comanda ya quedó despejada y Caja puede pasar a LISTO a mano.
+    let pasoListo = false;
+    if (completo && !opciones.sinPasarListo) {
+      try {
+        const r = await this.despacharCompleto(pId, false, usuarioActual, ip);
+        pasoListo = r.estado === 'LISTO';
+      } catch (e) {
+        // ver arriba: el despeje no se deshace; el error queda en el log para no esconder un fallo
+        this.logger.warn(`Pedido ${pId}: despeje completo sin paso a LISTO (${(e as Error)?.message ?? e}); Caja puede pasarlo a mano`);
+      }
+    }
+
     return {
       ok: true,
       pedidoId: pId.toString(),
       areaId: aId.toString(),
       estado: 'DESPEJADA',
       completo,
+      pasoListo,
     };
   }
 

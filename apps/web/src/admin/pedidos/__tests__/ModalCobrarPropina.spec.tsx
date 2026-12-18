@@ -26,7 +26,6 @@ describe('ModalCobrar: propina de monto libre al cobrar', () => {
     fireEvent.change(await screen.findByLabelText(/Propina para el equipo/), { target: { value: '5,50' } });
     expect(screen.getByDisplayValue('45.50')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Registrar cobro/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Cobrar' }));
     await waitFor(() => expect(cobrar).toHaveBeenCalled());
     const dto = cobrar.mock.calls[0][0];
     expect(dto.propina).toBe(5.5);

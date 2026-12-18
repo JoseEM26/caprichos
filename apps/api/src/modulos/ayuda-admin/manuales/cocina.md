@@ -99,7 +99,7 @@ Despues: [[apertura]]
 ## Como se hace: Despachar pedidos completos (pestana Despacho)
 1. Abre la pestana Despacho. Muestra los pedidos vigentes de hoy con todas sus areas juntas, del mas antiguo al mas reciente. Los anulados no salen.
 2. Cada tarjeta trae el codigo, la modalidad (mesa, llevar o delivery), el cliente o la mesa, los minutos de espera y los productos agrupados por area. Cada area dice Lista o Pendiente.
-3. Cuando todas las areas estan listas, la tarjeta se marca COMPLETO (borde verde) y suena el aviso. Junta lo de cada area y entrega el pedido entero.
+3. Cuando todas las areas estan listas, la tarjeta se marca COMPLETO (borde verde) y suena el aviso. El pedido pasa solo a Listo y sale de Despacho: no hay que marcar nada mas. Junta lo de cada area y entrega el pedido entero.
 4. Pulsa el check grande de la tarjeta para marcarlo como atendido. Queda guardado con quien lo marco y a que hora, y la tarjeta se oculta.
 5. Para ver los ya atendidos, activa Ver atendidos: salen atenuados. Su check los reabre si se marcaron por error.
 6. Toca una tarjeta para abrir el detalle en grande: productos con tamano, opciones y notas por area; en delivery, cliente, telefono y direccion. Tiene el mismo check.

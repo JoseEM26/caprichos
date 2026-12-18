@@ -118,8 +118,9 @@ describe('Cocina manda: LISTO y ENTREGADO exigen comandas despejadas', () => {
       const r = await service.cambiarEstado(10n, { estado: 'LISTO', forzar: true, motivo: 'Cocina se quedó sin pantalla' }, admin, '1.2.3.4');
       expect(r.estado).toBe('LISTO');
       expect(comandas.despejar).toHaveBeenCalledTimes(2);
-      expect(comandas.despejar).toHaveBeenCalledWith(10n, 1n, admin, '1.2.3.4');
-      expect(comandas.despejar).toHaveBeenCalledWith(10n, 2n, admin, '1.2.3.4');
+      // sinPasarListo: Caja pasa a LISTO con su propio cambio; despejar no lo repite (evita avisos duplicados)
+      expect(comandas.despejar).toHaveBeenCalledWith(10n, 1n, admin, '1.2.3.4', { sinPasarListo: true });
+      expect(comandas.despejar).toHaveBeenCalledWith(10n, 2n, admin, '1.2.3.4', { sinPasarListo: true });
       const forzado = auditoria.registrar.mock.calls.map((c: any[]) => c[0]).find((a: any) => a.accion === 'PEDIDO_FORZAR_SIN_COCINA');
       expect(forzado).toMatchObject({
         entidadId: 10n,

@@ -857,6 +857,35 @@ describe('PedidosEstadoService', () => {
       expect(encolar).not.toHaveBeenCalled();
     });
 
+    it('confirmar el pago de un pedido en COLA lo pasa solo a PREPARANDO, con historial, auditoría e etiquetas (sin clic de Caja)', async () => {
+      const encolar = jest.fn().mockResolvedValue(undefined);
+      (service as any).impresionService = { encolarEtiquetasPedido: encolar, encolarTicketPedido: jest.fn().mockResolvedValue(undefined) };
+      const base = { id: 10n, codigo: 'CP-W020', modalidad: 'LLEVAR', pago_metodo: null, pago_estado: 'PENDIENTE', pago_coordinado_en: null, pasa_cocina_en: new Date('2026-12-18T10:00:00Z') };
+      prismaMock.pedido.findUnique.mockResolvedValue({ ...base, estado: 'COLA' });
+      prismaMock.pedido.update.mockImplementation(async ({ data }: any) => ({ ...base, estado: 'COLA', ...data }));
+
+      const res = await service.registrarPago(10n, { metodo: 'EFECTIVO', estado: 'COORDINADO' }, cajeroAuth);
+
+      expect(res.estado).toBe('PREPARANDO');
+      expect(prismaMock.pedido.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ estado: 'PREPARANDO' }) }));
+      expect(prismaMock.pedidoEstadoHistorial.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ estado_anterior: 'COLA', estado_nuevo: 'PREPARANDO' }) }),
+      );
+      expect(auditoriaMock.registrar).toHaveBeenCalledWith(expect.objectContaining({ accion: 'CAMBIAR_ESTADO', despues: expect.objectContaining({ estado: 'PREPARANDO' }) }));
+      expect(encolar).toHaveBeenCalledWith(10n);
+    });
+
+    it('confirmar el pago de un pedido que ya está en PREPARANDO no vuelve a cambiar su estado', async () => {
+      const base = { id: 10n, codigo: 'CP-W021', modalidad: 'LLEVAR', pago_metodo: null, pago_estado: 'PENDIENTE', pago_coordinado_en: null };
+      prismaMock.pedido.findUnique.mockResolvedValue({ ...base, estado: 'PREPARANDO' });
+      prismaMock.pedido.update.mockImplementation(async ({ data }: any) => ({ ...base, estado: 'PREPARANDO', ...data }));
+
+      await service.registrarPago(10n, { metodo: 'EFECTIVO', estado: 'COORDINADO' }, cajeroAuth);
+
+      const cambios = prismaMock.pedido.update.mock.calls.filter((c: any[]) => c[0].data.estado === 'PREPARANDO');
+      expect(cambios).toHaveLength(0);
+    });
+
     it('debe rechazar método de pago inválido', async () => {
       const pedidoMock = { id: 10n };
       prismaMock.pedido.findUnique.mockResolvedValue(pedidoMock);
@@ -938,7 +967,8 @@ describe('PedidosEstadoService', () => {
         await service.registrarPago(10n, { metodo: 'EFECTIVO', estado: 'COORDINADO' }, cajeroAuth);
         await service.registrarPago(10n, { metodo: 'tarjeta', estado: 'PAGADO' }, cajeroAuth);
 
-        expect(prismaMock.pedido.update).toHaveBeenCalledTimes(2);
+        // 2 cobros + 2 pasos COLA -> PREPARANDO (el pedido ya está confirmado: pasa solo a preparar)
+        expect(prismaMock.pedido.update).toHaveBeenCalledTimes(4);
         // Sin código no se busca el voucher donde guardarlo
         expect(prismaMock.voucherPago.findFirst).not.toHaveBeenCalled();
       });

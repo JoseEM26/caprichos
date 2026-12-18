@@ -108,9 +108,21 @@ describe('ComandasService: listo por producto y despacho', () => {
       await expect(service.marcarListas(10n, 1, usuario)).rejects.toBeInstanceOf(ConflictException);
     });
 
-    it('completar todas las líneas del área la despeja; el pedido sigue en COLA esperando a Despacho', async () => {
+    it('completar todas las líneas del área la despeja; con todas las áreas listas el pedido pasa solo a LISTO', async () => {
       prisma.pedidoLinea.findUnique.mockResolvedValue(lineaBd(1, 0));
-      prisma.pedido.findUnique.mockResolvedValue({ id: 1n, codigo: 'A-1', estado: 'COLA', pasa_cocina_en: null });
+      // El pedido completo (lo lee despejar y luego el despacho completo)
+      prisma.pedido.findUnique.mockResolvedValue({
+        id: 1n,
+        codigo: 'A-1',
+        estado: 'COLA',
+        modalidad: 'RECOGER',
+        pasa_cocina_en: null,
+        comandas: [
+          { area_id: 5n, estado: 'DESPEJADA', area: { nombre: 'Bebidas' } },
+          { area_id: 6n, estado: 'DESPEJADA', area: { nombre: 'Salados' } },
+        ],
+        lineas: [linea(10n, 1, 1, 0, 5n), linea(11n, 1, 1, 0, 6n)],
+      });
       prisma.comandaArea.findUnique.mockResolvedValue({ estado: 'EN_COCINA' });
       // Tras el update, la única línea del área queda completa
       prisma.pedidoLinea.findMany.mockResolvedValue([linea(10n, 1, 1, 0, 5n)]);
@@ -123,7 +135,38 @@ describe('ComandasService: listo por producto y despacho', () => {
       const res = await service.marcarListas(10n, 1, usuario);
 
       expect(res.despejada).toBe(true);
-      expect(prisma.pedido.update).not.toHaveBeenCalled();
+      expect(prisma.pedido.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ estado: 'LISTO' }) }));
+      expect(prisma.pedidoEstadoHistorial.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ estado_anterior: 'COLA', estado_nuevo: 'LISTO' }) }),
+      );
+    });
+
+    it('con un área todavía sin despejar el pedido no pasa a LISTO', async () => {
+      prisma.pedidoLinea.findUnique.mockResolvedValue(lineaBd(1, 0));
+      prisma.pedido.findUnique.mockResolvedValue({
+        id: 1n,
+        codigo: 'A-1',
+        estado: 'PREPARANDO',
+        modalidad: 'RECOGER',
+        pasa_cocina_en: null,
+        comandas: [
+          { area_id: 5n, estado: 'DESPEJADA', area: { nombre: 'Bebidas' } },
+          { area_id: 6n, estado: 'EN_COCINA', area: { nombre: 'Salados' } },
+        ],
+        lineas: [linea(10n, 1, 1, 0, 5n), linea(11n, 1, 0, 0, 6n)],
+      });
+      prisma.comandaArea.findUnique.mockResolvedValue({ estado: 'EN_COCINA' });
+      prisma.pedidoLinea.findMany.mockResolvedValue([linea(10n, 1, 1, 0, 5n)]);
+      prisma.comandaArea.findMany.mockResolvedValue([
+        { pedido_id: 1n, area_id: 5n, estado: 'EN_COCINA' },
+        { pedido_id: 1n, area_id: 6n, estado: 'EN_COCINA' },
+      ]);
+
+      const res = await service.marcarListas(10n, 1, usuario);
+
+      expect(res.despejada).toBe(true);
+      expect(prisma.pedido.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ estado: 'LISTO' }) }));
+      expect(prisma.pedidoEstadoHistorial.create).not.toHaveBeenCalled();
     });
 
     describe('deshacer un despeje (15 s, mismo usuario)', () => {
@@ -199,6 +242,41 @@ describe('ComandasService: listo por producto y despacho', () => {
         where: { id: 10n },
         data: expect.objectContaining({ listas: 3, listo_en: expect.any(Date) }),
       });
+    });
+
+    it('todas las áreas despejadas: el pedido pasa solo a LISTO (despacho completo, mismo historial)', async () => {
+      prisma.pedido.findUnique.mockResolvedValue({
+        id: 1n,
+        codigo: 'A-1',
+        estado: 'PREPARANDO',
+        modalidad: 'LLEVAR',
+        pasa_cocina_en: null,
+        comandas: [{ area_id: 5n, estado: 'DESPEJADA', area: { nombre: 'Bebidas' } }],
+        lineas: [linea(10n, 2, 2, 0, 5n)],
+      });
+      prisma.comandaArea.findUnique.mockResolvedValue({ estado: 'EN_COCINA' });
+      prisma.pedidoLinea.findMany.mockResolvedValue([linea(10n, 2, 2, 0, 5n)]);
+      prisma.comandaArea.findMany.mockResolvedValue([{ area_id: 5n, estado: 'DESPEJADA' }]);
+
+      const res = await service.despejar(1n, 5n, usuario);
+
+      expect(res).toMatchObject({ completo: true, pasoListo: true });
+      expect(prisma.pedido.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ estado: 'LISTO' }) }));
+      expect(prisma.pedidoEstadoHistorial.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ estado_anterior: 'PREPARANDO', estado_nuevo: 'LISTO' }) }),
+      );
+    });
+
+    it('con sinPasarListo (Caja fuerza LISTO) despeja pero no repite el paso a LISTO', async () => {
+      prisma.pedido.findUnique.mockResolvedValue({ id: 1n, codigo: 'A-1', estado: 'PREPARANDO', comandas: [] });
+      prisma.comandaArea.findUnique.mockResolvedValue({ estado: 'EN_COCINA' });
+      prisma.pedidoLinea.findMany.mockResolvedValue([linea(10n, 1, 1, 0, 5n)]);
+      prisma.comandaArea.findMany.mockResolvedValue([{ area_id: 5n, estado: 'DESPEJADA' }]);
+
+      const res = await service.despejar(1n, 5n, usuario, undefined, { sinPasarListo: true });
+
+      expect(res).toMatchObject({ completo: true, pasoListo: false });
+      expect(prisma.pedido.update).not.toHaveBeenCalled();
     });
 
     it('pedido ya ENTREGADO por Caja: despejar no cambia el estado, no repite historial ni avisos', async () => {

@@ -17,13 +17,12 @@ describe('ModalCobrar: doble clic y YA_COBRADO', () => {
     vi.spyOn(api, 'get').mockResolvedValue({ propina: { caja: false, tope: 50 } } as any);
   });
 
-  it('dos clics en Cobrar mandan un solo cobro', async () => {
+  it('dos clics en Registrar cobro mandan un solo cobro', async () => {
     const cobrar = vi.fn().mockResolvedValue({});
     render(<ModalCobrar pedido={base} alCerrar={vi.fn()} alCobrarExitoso={vi.fn()} cobrar={cobrar} />);
-    fireEvent.click(await screen.findByRole('button', { name: /Registrar cobro/ }));
-    const ok = await screen.findByRole('button', { name: 'Cobrar' });
-    fireEvent.click(ok);
-    fireEvent.click(ok);
+    const registrar = await screen.findByRole('button', { name: /Registrar cobro/ });
+    fireEvent.click(registrar);
+    fireEvent.click(registrar);
     await waitFor(() => expect(cobrar).toHaveBeenCalled());
     expect(cobrar).toHaveBeenCalledTimes(1);
   });
@@ -34,7 +33,6 @@ describe('ModalCobrar: doble clic y YA_COBRADO', () => {
     const exito = vi.fn();
     render(<ModalCobrar pedido={base} alCerrar={vi.fn()} alCobrarExitoso={exito} cobrar={cobrar} />);
     fireEvent.click(await screen.findByRole('button', { name: /Registrar cobro/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Cobrar' }));
     await waitFor(() => expect(exito).toHaveBeenCalledTimes(1));
     expect(alerta).toHaveBeenCalled();
     expect(screen.queryByRole('alert')).toBeNull();

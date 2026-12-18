@@ -64,6 +64,7 @@ import { validarMotivoCortesia } from '../cortesias/cortesia.tipos';
 import { exigirCanalPersonal, textoCargoParaNota, validarCargosLibres } from './cargo-libre';
 import { AdelantoEntrada, registrarAdelantoTx } from './adelanto.util';
 import { leerConfigProgramados, validarProgramadoPara } from './programado.util';
+import { listoParaPreparar } from './preparar-al-confirmar';
 import { bloquearCaja } from '../caja/caja.calculo';
 
 /** Cortesía de una línea: solo con permiso cortesias/dar; sin oferta (la promoción ya tiene su precio). */
@@ -1710,12 +1711,14 @@ export class PedidosService {
       const mozoPartyId = origen?.usuarioPartyId ? BigInt(origen.usuarioPartyId) : null;
       const mesaNombreFinal = dto.modalidad === 'COMER_LOCAL' ? null : origen?.mesaNombre || dto.mesa || null;
 
+      // Sin pago pendiente (pagado al crear o mesa) el pedido nace ya en preparación: no hay clic de «Pasar a preparar»
+      const estadoInicial = enLinea ? 'POR_PAGAR' : programadoPara ? 'PROGRAMADO' : listoParaPreparar({ modalidad: dto.modalidad, pago_estado: nacePagado ? 'PAGADO' : 'PENDIENTE' }) ? 'PREPARANDO' : 'COLA';
       const pedido = await tx.pedido.create({
         data: {
           codigo,
           canal: origen?.canal || 'CARTA',
           modalidad: dto.modalidad,
-          estado: enLinea ? 'POR_PAGAR' : programadoPara ? 'PROGRAMADO' : 'COLA',
+          estado: estadoInicial,
           programado_para: programadoPara,
           party_id: mozoPartyId ?? (origen?.clientePartyId ? BigInt(origen.clientePartyId) : null),
           cliente_party_id: clienteFinal,
@@ -1857,7 +1860,7 @@ export class PedidosService {
         data: {
           pedido_id: pedido.id,
           estado_anterior: null,
-          estado_nuevo: programadoPara ? 'PROGRAMADO' : 'COLA',
+          estado_nuevo: programadoPara ? 'PROGRAMADO' : enLinea ? 'COLA' : estadoInicial,
           motivo:
             programadoPara
               ? `Pedido programado para ${programadoPara.toISOString()}`

@@ -60,7 +60,6 @@ describe('ModalCobrar con plan de 2 medios digitales', () => {
     // La captura es opcional: el botón queda habilitado y el cobro sale como «sin captura»
     expect(screen.getByRole('button', { name: 'Registrar cobro' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Registrar cobro' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Cobrar' }, { timeout: 5000 }));
     await waitFor(() => expect(cobrar).toHaveBeenCalled());
     expect(cobrar.mock.calls[0][0].confirmaSinCaptura).toBe(true);
   });
@@ -76,7 +75,6 @@ describe('ModalCobrar con plan de 2 medios digitales', () => {
     await waitFor(() => expect(screen.getByTestId('captura-plin')).toHaveTextContent('captura subida'));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Registrar cobro' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Registrar cobro' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Cobrar' }, { timeout: 5000 }));
 
     await waitFor(() => expect(cobrar).toHaveBeenCalled());
     const dto = cobrar.mock.calls[0][0];
@@ -101,7 +99,6 @@ describe('ModalCobrar sin captura (opcional en todos los canales)', () => {
     expect(screen.getByRole('button', { name: 'Registrar cobro' })).toBeEnabled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Registrar cobro' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Cobrar' }, { timeout: 5000 }));
 
     await waitFor(() => expect(cobrar).toHaveBeenCalled());
     const dto = cobrar.mock.calls[0][0];
