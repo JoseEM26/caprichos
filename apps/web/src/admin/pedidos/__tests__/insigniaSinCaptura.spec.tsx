@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { ChipCobroMozo } from '../PedidosAdminView';
-import { textoConfirmaSinCaptura, esPedidoLocal } from '../mediosPago';
+import { esPedidoLocal } from '../mediosPago';
 
 describe('Pagado sin captura (Caja)', () => {
   it('la tarjeta muestra la insignia ámbar con quién confirmó', () => {
@@ -14,8 +14,7 @@ describe('Pagado sin captura (Caja)', () => {
     expect(screen.queryByTestId('insignia-sin-captura')).toBeNull();
   });
 
-  it('texto de la casilla y qué pedidos son del local', () => {
-    expect(textoConfirmaSinCaptura('PLIN')).toBe('Confirmo que ya hablé con el cliente y pagó con Plin (sin captura)');
+  it('qué pedidos son del local', () => {
     expect(esPedidoLocal({ canal: 'MOZO', modalidad: 'MESA' })).toBe(true);
     expect(esPedidoLocal({ canal: 'CAJA', modalidad: 'RECOGER' })).toBe(true);
     expect(esPedidoLocal({ canal: 'CARTA', modalidad: 'RECOGER' })).toBe(false);

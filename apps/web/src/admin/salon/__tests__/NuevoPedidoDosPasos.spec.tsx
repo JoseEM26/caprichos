@@ -286,7 +286,7 @@ describe('«Pagar ahora» deja el pago registrado según el canal', () => {
     expect(pedidosApi.cobrar).not.toHaveBeenCalled();
   });
 
-  it('con un medio digital pide la captura y, con la casilla «sin captura», registra el pago', async () => {
+  it('con un medio digital sin captura registra el pago sin casilla y viaja confirmaSinCaptura', async () => {
     await mesaConCafe('CAJA');
     continuar();
     fireEvent.click(screen.getByRole('button', { name: /Pagar ahora/ }));
@@ -299,9 +299,8 @@ describe('«Pagar ahora» deja el pago registrado según el canal', () => {
     const dialogo = await screen.findByRole('dialog', { name: 'Capturas del pedido CP-W077' });
     const registrar = within(dialogo).getByRole('button', { name: 'Registrar pago' });
     await waitFor(() => expect(within(dialogo).getByTestId('captura-yape')).toBeInTheDocument());
-    expect(registrar).toBeDisabled();
-    fireEvent.click(within(dialogo).getByRole('checkbox'));
-    expect(registrar).toBeEnabled();
+    expect(within(dialogo).queryAllByRole('checkbox')).toHaveLength(0);
+    await waitFor(() => expect(registrar).toBeEnabled());
     fireEvent.click(registrar);
     await waitFor(() => expect(pedidosApi.cobrar).toHaveBeenCalledTimes(1));
     expect(pedidosApi.cobrar).toHaveBeenCalledWith({ pedidoId: '77', pagos: [{ medio: 'YAPE', monto: 40 }], confirmaSinCaptura: true });

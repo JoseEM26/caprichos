@@ -22,7 +22,6 @@ import {
   type MedioPlan,
 } from '../../pedidos/planPago';
 import { PlanPagoEditor } from './PlanPagoEditor';
-import { textoConfirmaSinCaptura } from '../../pedidos/mediosPago';
 import {
   SelectorComprobante,
   aPayloadComprobante,
@@ -213,8 +212,6 @@ export function ModalPrecuenta({
   const [enviando, setEnviando] = useState<boolean>(false);
   const [enviado, setEnviado] = useState<boolean>(false);
   const [errorEnvio, setErrorEnvio] = useState<string | null>(null);
-  // Casilla única: «ya hablé con el cliente y pagó» sustituye a la foto de Yape/Plin/transferencia
-  const [sinCaptura, setSinCaptura] = useState<boolean>(false);
 
   if (!abierto) return null;
 
@@ -246,10 +243,9 @@ export function ModalPrecuenta({
   const hayDigital = digitalesPlan.length > 0;
   const faltanVouchers = digitalesPlan.filter((f) => legibles[f.medio] !== true).map((f) => nombreMedio(f.medio));
   const voucherOk = hayDigital && faltanVouchers.length === 0;
-  // La foto es opcional en todos los medios: la casilla solo deja el registro de que el personal ya habló con el cliente
+  // La foto es opcional en todos los medios: si falta, el envío viaja con confirmaSinCaptura (queda auditado «sin captura»)
   const faltanMedios = digitalesPlan.filter((f) => legibles[f.medio] !== true);
-  const puedeSinCaptura = faltanMedios.length > 0;
-  const sinCapturaValida = puedeSinCaptura && sinCaptura;
+  const faltaCaptura = faltanMedios.length > 0;
   // Efectivo: con cuánto paga (obligatorio si hay efectivo) y el vuelto que sale de ahí
   const efectivoPlan = montoEfectivoPlan(planEnvio);
   const pagaConNum = Number(pagaCon);
@@ -301,7 +297,7 @@ export function ModalPrecuenta({
     const extra: EnvioCajaExtra = {
       ...(efectivoPlan > 0 ? { recibido: pagaConNum } : {}),
       comprobante: aPayloadComprobante(valorComp),
-      ...(sinCapturaValida ? { confirmaSinCaptura: true } : {}),
+      ...(faltaCaptura ? { confirmaSinCaptura: true } : {}),
       ...(quita ? { confirmaSinDescuento: true } : {}),
     };
     try {
@@ -509,18 +505,6 @@ export function ModalPrecuenta({
                   <div className="pc-nota-envio">
                     Falta la foto de {faltanVouchers.join(', ')} (opcional): puedes enviar a Caja sin ella y subirla después. Pídesela al cliente con amabilidad.
                   </div>
-                )}
-                {puedeSinCaptura && !enviado && (
-                  <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontWeight: 700 }}>
-                    <input
-                      type="checkbox"
-                      data-testid="casilla-sin-captura"
-                      checked={sinCaptura}
-                      onChange={(e) => setSinCaptura(e.target.checked)}
-                      style={{ marginTop: 3 }}
-                    />
-                    {textoConfirmaSinCaptura(faltanMedios.map((f) => f.medio).join(' + '))}
-                  </label>
                 )}
                 {voucherOk && digitalesPlan.every((f) => subidoAntes(f.medio)) && (
                   <div className="pc-nota-envio">Caja revisará los vouchers ya subidos.</div>

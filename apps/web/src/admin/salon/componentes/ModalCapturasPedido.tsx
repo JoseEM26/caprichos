@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { CapturasPlanDigital } from '../../pedidos/CapturasPlanDigital';
-import { textoConfirmaSinCaptura } from '../../pedidos/mediosPago';
 import { nombreMedio, type PlanPagoItem } from '../../pedidos/planPago';
 import { vouchersApi } from '../../vouchers/vouchersApi';
 import '../mis-pedidos-voucher.css';
@@ -23,13 +22,11 @@ export interface ModalCapturasPedidoProps {
 
 /**
  * Capturas por medio digital justo después de crear el pedido (hace falta su número para subirlas).
- * Cada medio digital pide la suya; todas son opcionales: sin ellas se confirma con la casilla «ya hablé con el
- * cliente y pagó» (misma regla que la precuenta).
+ * Cada medio digital pide la suya; todas son opcionales: sin ellas se registra igual, marcado «sin captura».
  */
 export function ModalCapturasPedido({ pedido, plan, registrarPago, errorInicial, alTerminar }: ModalCapturasPedidoProps) {
   const [faltan, setFaltan] = useState<string[]>([]);
   const [planGuardado, setPlanGuardado] = useState(false);
-  const [sinCaptura, setSinCaptura] = useState(false);
   const [registrando, setRegistrando] = useState(false);
   const [error, setError] = useState<string | null>(errorInicial ?? null);
 
@@ -58,7 +55,8 @@ export function ModalCapturasPedido({ pedido, plan, registrarPago, errorInicial,
     setRegistrando(true);
     setError(null);
     try {
-      await registrarPago(faltan.length > 0 && sinCaptura);
+      // Sin captura de algún medio digital se registra igual, marcado «sin captura» (confirmaSinCaptura)
+      await registrarPago(faltan.length > 0);
     } catch (e: any) {
       setError(e?.message || 'No se pudo registrar el pago. Inténtalo de nuevo.');
       setRegistrando(false);
@@ -66,7 +64,7 @@ export function ModalCapturasPedido({ pedido, plan, registrarPago, errorInicial,
   };
 
   const idTitulo = `cap-titulo-${pedido.id}`;
-  const puedeRegistrar = planGuardado && (faltan.length === 0 || sinCaptura);
+  const puedeRegistrar = planGuardado;
 
   return (
     <div className="mpv-overlay" onClick={() => !registrando && alTerminar()}>
@@ -84,17 +82,6 @@ export function ModalCapturasPedido({ pedido, plan, registrarPago, errorInicial,
             . Son opcionales: puedes subirlas después.
           </p>
           {planGuardado && <CapturasPlanDigital pedidoId={pedido.id} planPago={plan} alCambiar={setFaltan} />}
-          {registrarPago && faltan.length > 0 && (
-            <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13, fontWeight: 600 }}>
-              <input
-                type="checkbox"
-                checked={sinCaptura}
-                onChange={(e) => setSinCaptura(e.target.checked)}
-                style={{ width: 22, height: 22, flex: 'none' }}
-              />
-              {textoConfirmaSinCaptura(faltan.join(' + '))}
-            </label>
-          )}
           {error && (
             <p role="alert" className="np2-error">
               {error}

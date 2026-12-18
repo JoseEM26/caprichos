@@ -33,7 +33,7 @@ Ver tambien: [[cocina]]
 El mozo no cierra el cobro: con "Pagar ahora" el pedido sale a cocina y queda "Pagado por mozo, por verificar", a su nombre. El mozo toma la foto del voucher de cada medio digital en la mesa y Caja lo revisa, lo confirma o lo rechaza con motivo; el efectivo se concilia en el cierre.
 1. Abre el plano y toca la mesa ocupada. En la tarjeta de la mesa pulsa "Cobrar mesa (enviar a Caja)": se abre su cuenta (precuenta).
 2. En "Medio de pago en mesa", elige Efectivo, Yape, Plin o Transferencia.
-3. Si es digital, aparece la foto del voucher. Toma la foto o sube el archivo. La imagen se lee al instante.
+3. Si es digital, aparece la foto del voucher. Toma la foto o sube el archivo. La imagen se lee al instante. La foto es opcional: si no la tienes, puedes enviar igual a Caja y el cobro queda marcado «Pagado sin captura», a tu nombre.
 4. Si dice "Este voucher no se lee bien. Vuelve a tomar la foto", toma otra foto. El mozo solo ve si se lee o no: no ve montos ni semáforos.
 5. Efectivo no necesita foto. Pulsa "Enviar a Caja" y confirma con Sí. Aparece "Enviado a Caja, ellos lo revisan."
 6. Caja recibe un aviso en la campana y el pedido aparece en Pedidos y caja con la foto ya enlazada. Si no hay foto legible, Caja pide la foto o resuelve el cobro con su excepción.
@@ -60,7 +60,7 @@ Ver tambien: [[cierre]]
 - "Un pedido puede ocupar hasta 6 mesas juntas" y "Una mesa aparece dos veces": revisa la seleccion.
 - "Esa mesa ya es de este pedido": ya estaba sumada.
 - Para pedidos de salon solo (los de delivery no cambian de mesa) y un pedido anulado no puede cambiar de mesa.
-- Si el voucher no se lee, el mozo toma otra foto. Si no hay foto, el mozo igual envía el cobro a Caja y Caja resuelve (foto o excepción con motivo).
+- Si el voucher no se lee, el mozo toma otra foto. Si no hay foto, el mozo igual envía el cobro a Caja (sin casilla que marcar) y queda «Pagado sin captura»; Caja resuelve (pide la foto o cobra con su excepción con motivo).
 - El mozo no ve el semáforo de confianza: por diseño, la vista del mozo sólo comprueba que la imagen sea legible para no demorar la atención en sala; la auditoría financiera se realiza en el arqueo de Cierre de caja.
 - No me aparecen los botones para agregar o mover mesas: solo los administradores con el permiso plano/editar pueden modificar la estructura física del salón; los mozos solo tienen acceso en modo consulta y toma de pedidos.
 - Una mesa sigue figurando ocupada cuando los clientes ya se fueron: la mesa se libera automáticamente al registrar el cobro final en caja, o manualmente si el cajero o mozo autorizado pulsa "Liberar o marcar mesa".

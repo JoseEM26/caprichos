@@ -108,18 +108,27 @@ describe('ModalPrecuenta - el mozo envía el cobro a Caja (no lo cobra)', () => 
     expect(screen.queryByText(/CONFIABLE|OBSERVADO|RARO|semáforo/i)).toBeNull();
   });
 
-  it('Yape sin foto: el envío está habilitado sin marcar nada; la casilla única es solo un registro opcional (confirmaSinCaptura)', async () => {
+  it('sin captura se puede enviar sin casilla', async () => {
     const enviar = vi.spyOn(vouchersApi, 'enviarACaja').mockResolvedValue({ ok: true });
     render(<ModalPrecuenta {...propsBase} pedidoId="P-20" />);
 
     fireEvent.click(screen.getByText('Yape'));
-    // Sin foto y sin casilla igual se puede enviar; hay una sola casilla, con el texto acordado
+    // Sin foto no hay ninguna casilla: el envío está habilitado y el aviso de foto opcional sigue
     expect(screen.getByTestId('btn-enviar-caja')).not.toBeDisabled();
-    expect(screen.getAllByRole('checkbox')).toHaveLength(1);
-    expect(screen.getByText('Confirmo que ya hablé con el cliente y pagó con Yape (sin captura)')).toBeDefined();
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(screen.queryByTestId('casilla-sin-captura')).toBeNull();
+    expect(screen.getByText(/Falta la foto de Yape \(opcional\)/)).toBeDefined();
 
-    fireEvent.click(screen.getByTestId('casilla-sin-captura'));
-    expect(screen.getByTestId('btn-enviar-caja')).not.toBeDisabled();
+    elegirYPedirConfirmacion();
+    await waitFor(() => expect(enviar).toHaveBeenCalled());
+    expect(enviar).toHaveBeenCalledWith('P-20', 'YAPE', [{ medio: 'YAPE', monto: 32 }], expect.anything());
+  });
+
+  it('viaja confirmaSinCaptura: true automáticamente cuando falta la captura', async () => {
+    const enviar = vi.spyOn(vouchersApi, 'enviarACaja').mockResolvedValue({ ok: true });
+    render(<ModalPrecuenta {...propsBase} pedidoId="P-20" />);
+
+    fireEvent.click(screen.getByText('Yape'));
     elegirYPedirConfirmacion();
 
     await waitFor(() => {
@@ -150,9 +159,14 @@ describe('ModalPrecuenta - el mozo envía el cobro a Caja (no lo cobra)', () => 
     expect(enviar.mock.calls[0][3]).not.toHaveProperty('confirmaSinCaptura');
   });
 
-  it('efectivo: no hay casilla de sin captura', () => {
+  it('efectivo: no hay casilla de sin captura ni se envía confirmaSinCaptura', async () => {
+    const enviar = vi.spyOn(vouchersApi, 'enviarACaja').mockResolvedValue({ ok: true });
     render(<ModalPrecuenta {...propsBase} pedidoId="P-20" />);
     expect(screen.queryByTestId('casilla-sin-captura')).toBeNull();
+
+    elegirYPedirConfirmacion();
+    await waitFor(() => expect(enviar).toHaveBeenCalled());
+    expect(enviar.mock.calls[0][3]).not.toHaveProperty('confirmaSinCaptura');
   });
 
   it('confirmación No no envía nada a Caja', async () => {
