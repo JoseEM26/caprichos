@@ -95,9 +95,11 @@ function armar(opts: { activo?: boolean; pasarela?: PasarelaPago; pedido?: Parti
   const pasarela = opts.pasarela ?? new SimuladoAdaptador();
   const gateway: any = { emitirAdmin: jest.fn() };
   const avisos = { avisar: jest.fn().mockResolvedValue({ estado: 'ENCOLADO' }) };
-  const s = new PagosOnlineService(prisma, auditoria as any, cobros as any, pasarela, gateway, undefined, avisos as any);
+  // Imita a PedidosEstadoService.cambiarEstado: el pedido pasa a PREPARANDO (el historial y las etiquetas los pone ese servicio)
+  const pedidosEstado = { cambiarEstado: jest.fn(async (_id: bigint, dto: any) => { pedido.estado = dto.estado; return pedido; }) };
+  const s = new PagosOnlineService(prisma, auditoria as any, cobros as any, pasarela, gateway, undefined, avisos as any, pedidosEstado as any);
   const acceso = { seguimientoToken: generarTokenSeguimiento(pedido.id) };
-  return { s, prisma, cobros, auditoria, pedido, intentos, eventos, acceso, pasarela, pagoCulqi, gateway, avisos };
+  return { s, prisma, cobros, auditoria, pedido, intentos, eventos, acceso, pasarela, pagoCulqi, gateway, avisos, pedidosEstado };
 }
 
 describe('PagosOnlineService', () => {
@@ -152,7 +154,7 @@ describe('PagosOnlineService', () => {
   });
 
   it('cargo aprobado: cobra con el flujo de Caja, medio TARJETA, y el pedido queda aprobado para cocina', async () => {
-    const { s, acceso, cobros, pedido, intentos, gateway } = armar();
+    const { s, acceso, cobros, pedido, intentos, gateway, pedidosEstado } = armar();
     const { intentoId } = await s.crearIntento('7', acceso);
     expect(gateway.emitirAdmin).not.toHaveBeenCalledWith('pedido:nuevo', expect.anything());
     const r = await s.cargar({ intentoId, token: 'tkn_simulado_ok', medio: 'TARJETA' });
@@ -165,10 +167,33 @@ describe('PagosOnlineService', () => {
     expect((await s.listar({})).totalAprobado).toBe(52.5);
     expect(pedido.pago_coordinado_en).toBeInstanceOf(Date);
     expect(pedido.pasa_cocina_en).toBeInstanceOf(Date);
-    expect(pedido.estado).toBe('COLA');
+    // Pago aprobado: pasa solo a PREPARANDO por cambiarEstado (historial, auditoría, socket y etiquetas de ese camino)
+    expect(pedidosEstado.cambiarEstado).toHaveBeenCalledTimes(1);
+    expect(pedidosEstado.cambiarEstado).toHaveBeenCalledWith(7n, expect.objectContaining({ estado: 'PREPARANDO' }), expect.objectContaining({ rol: 'ADMIN', debeCambiar: false }));
+    expect(pedido.estado).toBe('PREPARANDO');
     expect(gateway.emitirAdmin).toHaveBeenCalledWith('pedido:nuevo', expect.objectContaining({ codigo: 'P-0007', estado: 'COLA' }));
     expect(intentos[0]).toMatchObject({ estado: 'APROBADO', ultimos4: '1111' });
     expect(intentos[0].cobrado_en).toBeInstanceOf(Date);
+  });
+
+  it('pago aprobado: un webhook o reintento repetido no vuelve a pasar a PREPARANDO ni a cobrar', async () => {
+    const { s, acceso, cobros, pedidosEstado, intentos } = armar();
+    const { intentoId } = await s.crearIntento('7', acceso);
+    await s.cargar({ intentoId, token: 'tkn_simulado_ok', medio: 'TARJETA' });
+    await s.cobrarPedido(intentos[0].id);
+    await s.cobrarPedido(intentos[0].id);
+    expect(cobros.cobrar).toHaveBeenCalledTimes(1);
+    expect(pedidosEstado.cambiarEstado).toHaveBeenCalledTimes(1);
+  });
+
+  it('pedido programado con pago en línea aprobado: no pasa a PREPARANDO por el pago', async () => {
+    const { s, acceso, intentos, pedido, pedidosEstado } = armar();
+    await s.crearIntento('7', acceso);
+    Object.assign(intentos[0], { estado: 'APROBADO', culqi_cargo_id: 'chr_prog', medio: 'TARJETA' });
+    pedido.programado_para = new Date(Date.now() + 3600_000);
+    await s.cobrarPedido(intentos[0].id);
+    expect(pedidosEstado.cambiarEstado).not.toHaveBeenCalled();
+    expect(pedido.estado).not.toBe('PREPARANDO');
   });
 
   it('el «recibimos tu pedido» por WhatsApp sale recién al aprobarse el pago (no al crearlo sin pagar)', async () => {

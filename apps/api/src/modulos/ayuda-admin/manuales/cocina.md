@@ -29,7 +29,7 @@ Sistema de visualizacion y control de preparacion de comandas en tiempo real. Or
 6. Cada tarjeta lleva una franja con una casilla por area del pedido: marcada cuando esa area ya despejo, en blanco cuando falta. El area de la pantalla va resaltada.
 7. En la pestana Todas, cada pedido aparece una sola vez, con sus productos agrupados por area. Desde Todas no se despeja: despejar se hace en la pantalla de cada area.
 8. Si el area propia ya despejo, la tarjeta se marca como lista con el aviso "Tu area ya esta lista, falta: <areas pendientes>" y ya no tiene el boton Despejar.
-9. Cuando todas las areas del pedido han despejado, el pedido pasa a LISTO y sale de las pantallas de cocina. Cocina no tiene mas pasos: el mozo recibe el aviso y lleva el pedido a la mesa; en delivery o para llevar sigue el flujo de [[repartos]].
+9. Cuando todas las areas del pedido han despejado, el pedido pasa a LISTO y sale de las pantallas de cocina. Si ese pedido aun no tiene el pago confirmado, pasa a LISTO igual pero el cliente no recibe el aviso de listo hasta que Caja confirme el pago (solo una vez). Cocina no tiene mas pasos: el mozo recibe el aviso y lleva el pedido a la mesa; en delivery o para llevar sigue el flujo de [[repartos]].
 Antes: [[caja]]
 Despues: [[repartos]]
 Ver tambien: [[pantallas]]

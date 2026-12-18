@@ -122,6 +122,7 @@ describe('AvisosPedidoService (avisos de reparto al cliente, encolados en el out
 
   it('LISTO_RECOJO: un pedido de recoger recibe «ya está listo para recoger» con la plantilla de recojo', async () => {
     pedido.modalidad = 'RECOGER';
+    pedido.pago_estado = 'PAGADO';
     const res = await servicio.avisar(77, 'LISTO_RECOJO');
     expect(res.estado).toBe('ENCOLADO');
     expect(outbox.encolar).toHaveBeenCalledWith(
@@ -135,6 +136,69 @@ describe('AvisosPedidoService (avisos de reparto al cliente, encolados en el out
       }),
       expect.anything(),
     );
+  });
+
+  describe('el «listo» espera el pago confirmado', () => {
+    beforeEach(() => {
+      pedido.estado = 'LISTO';
+      pedido.pago_estado = 'PENDIENTE';
+    });
+
+    it('LISTO sin pago confirmado: no avisa y no marca la etapa', async () => {
+      const res = await servicio.avisar(77, 'LISTO');
+      expect(res).toEqual({ estado: 'OMITIDO', motivo: 'ESPERA_PAGO' });
+      expect(outbox.encolar).not.toHaveBeenCalled();
+      expect(prisma.mensajeReparto.create).not.toHaveBeenCalled();
+    });
+
+    it('LISTO con pago PAGADO sí avisa', async () => {
+      pedido.pago_estado = 'PAGADO';
+      expect((await servicio.avisar(77, 'LISTO')).estado).toBe('ENCOLADO');
+    });
+
+    it('LISTO con pago COORDINADO sí avisa', async () => {
+      pedido.pago_estado = 'COORDINADO';
+      expect((await servicio.avisar(77, 'LISTO')).estado).toBe('ENCOLADO');
+    });
+
+    it('contra entrega (pago_coordinado_en) cuenta como confirmado', async () => {
+      pedido.pago_coordinado_en = new Date();
+      expect((await servicio.avisar(77, 'LISTO')).estado).toBe('ENCOLADO');
+    });
+
+    it('confirmar el pago después envía el «listo» una sola vez', async () => {
+      await servicio.avisar(77, 'LISTO');
+      pedido.pago_estado = 'PAGADO';
+      prisma.mensajeReparto.findUnique.mockResolvedValueOnce(null).mockResolvedValue({ numero: 7 });
+      await servicio.avisarListoSiPagado(77);
+      await servicio.avisarListoSiPagado(77);
+      expect(outbox.encolar).toHaveBeenCalledTimes(1);
+      expect(outbox.encolar).toHaveBeenCalledWith(expect.objectContaining({ clave: 'pedido-77-LISTO' }), expect.anything());
+    });
+
+    it('avisarListoSiPagado no hace nada si el pedido no está LISTO, si es mesa o si el pago sigue pendiente', async () => {
+      pedido.estado = 'COLA';
+      pedido.pago_estado = 'PAGADO';
+      await servicio.avisarListoSiPagado(77);
+      pedido.estado = 'LISTO';
+      pedido.pago_estado = 'PENDIENTE';
+      await servicio.avisarListoSiPagado(77);
+      pedido.pago_estado = 'PAGADO';
+      pedido.modalidad = 'MESA';
+      await servicio.avisarListoSiPagado(77);
+      expect(outbox.encolar).not.toHaveBeenCalled();
+    });
+
+    it('recojo: al confirmar el pago sale LISTO_RECOJO con la plantilla de recojo', async () => {
+      pedido.modalidad = 'RECOGER';
+      await servicio.avisar(77, 'LISTO_RECOJO');
+      pedido.pago_estado = 'PAGADO';
+      await servicio.avisarListoSiPagado(77);
+      expect(outbox.encolar).toHaveBeenCalledWith(
+        expect.objectContaining({ clave: 'pedido-77-LISTO_RECOJO' }),
+        expect.anything(),
+      );
+    });
   });
 
   it('pedido que no es delivery o sin teléfono: se omite sin encolar', async () => {

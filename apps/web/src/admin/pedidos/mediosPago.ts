@@ -61,8 +61,3 @@ export function faltanCapturas(
   );
 }
 
-/** Pedido del local (mozo o caja, no delivery). */
-export function esPedidoLocal(p: { canal?: string | null; modalidad?: string | null }): boolean {
-  return ['MOZO', 'CAJA'].includes(String(p.canal ?? '').toUpperCase()) && String(p.modalidad ?? '').toUpperCase() !== 'DELIVERY';
-}
-

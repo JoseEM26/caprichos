@@ -18,12 +18,6 @@ export function mediosQueExigenCodigo(metodo: string | null | undefined, planPag
   return [...new Set(medios.filter((m) => MEDIOS_CON_CODIGO_OPERACION.includes(m)))];
 }
 
-const NOMBRE_MEDIO_DIGITAL: Record<string, string> = {
-  YAPE: 'Yape',
-  PLIN: 'Plin',
-  TRANSFERENCIA: 'Transferencia',
-};
-
 export interface SinVoucherEntrada {
   motivo: string;
 }
@@ -42,11 +36,6 @@ export function esPedidoLocalSinCaptura(p: { canal?: string | null; modalidad?: 
 }
 
 export const MENSAJE_SIN_CAPTURA = 'Pagado sin captura: confirmado por el personal (el cliente ya pagó)';
-
-/** Texto de la casilla única, igual en la web. */
-export function textoConfirmaSinCaptura(medio: string): string {
-  return `Confirmo que ya hablé con el cliente y pagó con ${NOMBRE_MEDIO_DIGITAL[medio] ?? medio} (sin captura)`;
-}
 
 type ClienteVouchers = Pick<Prisma.TransactionClient, 'voucherPago'>;
 

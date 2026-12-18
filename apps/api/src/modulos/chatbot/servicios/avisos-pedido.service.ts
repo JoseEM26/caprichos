@@ -15,6 +15,7 @@ import { mediosPagoPublicos } from '../../local/local.service';
 import { detalleDatosPago } from '../conversacion/flujos/pago/textos-pago';
 import { extraerOpciones } from '../../comprobantes/comprobantes.util';
 import { enlaceSeguimientoCarta } from '../../pedidos/seguimiento.tokens';
+import { listoParaPreparar } from '../../pedidos/preparar-al-confirmar';
 
 /**
  * Número de etapa en `mensaje_reparto` (PK pedido_id + numero = idempotencia por pedido y etapa)
@@ -141,6 +142,24 @@ export class AvisosPedidoService {
     }
   }
 
+  /**
+   * Tras confirmar un pago: si el pedido ya está LISTO y su aviso de listo se quedó esperando el pago, lo encola ahora.
+   * Idempotente por la fila (pedido, etapa): si el aviso ya salió, no hace nada. Solo mira el pedido LISTO; los demás
+   * estados (cocina, en camino, entregado) no reciben un «listo» atrasado.
+   */
+  async avisarListoSiPagado(pedidoId: bigint | string | number): Promise<void> {
+    const pedido = await this.prisma.pedido.findUnique({
+      where: { id: BigInt(pedidoId) },
+      select: { estado: true, modalidad: true, pago_estado: true, pago_coordinado_en: true },
+    });
+    if (!pedido || String(pedido.estado).toUpperCase() !== 'LISTO' || !listoParaPreparar(pedido)) return;
+    // Mismo criterio que despachar (comandas): delivery → LISTO; recojo → LISTO_RECOJO; mesa avisa al mozo, no por WhatsApp
+    const etapa: EtapaAvisoReparto | null = pedido.modalidad === 'DELIVERY' ? 'LISTO' : pedido.modalidad !== 'MESA' ? 'LISTO_RECOJO' : null;
+    if (!etapa) return;
+    await this.avisar(pedidoId, etapa);
+    this.despertar();
+  }
+
   /** Despierta el envío del outbox después de un commit que encoló avisos con `tx`. */
   despertar(): void {
     this.outbox.despertar();
@@ -177,6 +196,7 @@ export class AvisosPedidoService {
         repartidor_party_id: true,
         es_personal: true,
         estado: true,
+        pago_coordinado_en: true,
       },
     });
     if (!pedido) return { estado: 'OMITIDO', motivo: 'PEDIDO_NO_ENCONTRADO' };
@@ -189,6 +209,9 @@ export class AvisosPedidoService {
     // «Comer en el local»: se le llama en voz alta por su nombre, nunca se avisa por WhatsApp que está listo
     if (pedido.modalidad === 'COMER_LOCAL' && etapa === 'LISTO_RECOJO') return { estado: 'OMITIDO', motivo: 'COMER_EN_LOCAL' };
     if (pedido.modalidad !== 'DELIVERY' && !cfg.cualquierModalidad) return { estado: 'OMITIDO', motivo: 'NO_ES_DELIVERY' };
+    // «Listo» solo con el pago confirmado (PAGADO o COORDINADO; mesa y pago contra entrega cuentan). Si no, el pedido
+    // sí pasa a LISTO pero el aviso queda para cuando se confirme el pago (avisarListoSiPagado).
+    if ((etapa === 'LISTO' || etapa === 'LISTO_RECOJO') && !listoParaPreparar(pedido)) return { estado: 'OMITIDO', motivo: 'ESPERA_PAGO' };
 
     // SALIDA: el tiempo prometido se calcula y guarda (eta_min/eta_max) aunque el aviso esté apagado
     // o el cliente no tenga teléfono: el seguimiento cuenta desde ese rango. Un fallo no frena el aviso.

@@ -1,4 +1,6 @@
 import { AvisosPedidoService } from '../chatbot/servicios/avisos-pedido.service';
+import { PedidosEstadoService } from '../pedidos-admin/pedidos-estado.service';
+import type { CambiarEstadoDto } from '../pedidos-admin/dto/cambiar-estado.dto';
 import { createHmac, randomUUID, timingSafeEqual } from 'crypto';
 import { ConflictException, ForbiddenException, HttpException, Inject, Injectable, Logger, NotFoundException, Optional, BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -54,6 +56,7 @@ export class PagosOnlineService {
     @Optional() private readonly eventos?: EventosGateway,
     @Optional() nucleo?: DevolucionCulqiService,
     @Optional() private readonly avisos?: AvisosPedidoService,
+    @Optional() private readonly pedidosEstado?: PedidosEstadoService,
   ) {
     this.nucleo = nucleo ?? new DevolucionCulqiService(prisma, pasarela);
   }
@@ -435,6 +438,19 @@ export class PagosOnlineService {
           }
         } catch {
           // accesorio
+        }
+      }
+      // Pago aprobado: el pedido pasa solo a «En preparación», igual que al confirmar en Caja. Va por cambiarEstado
+      // (historial, auditoría, socket y etiquetas). Los programados no avanzan solos; si falla, queda en COLA con Preparar a mano.
+      if (estabaPorPagar && pedido.programado_para == null && this.pedidosEstado) {
+        try {
+          await this.pedidosEstado.cambiarEstado(
+            pedido.id,
+            { estado: 'PREPARANDO', motivo: 'Pago en línea aprobado: pasa a preparar' } as CambiarEstadoDto,
+            { ...usuario, debeCambiar: false },
+          );
+        } catch {
+          // el pago ya quedó cobrado; el pedido sigue en COLA con el botón PREPARAR como respaldo
         }
       }
       await this.prisma.pagoOnlineIntento.update({ where: { id: intentoId }, data: { cobrado_en: ahora, cobro_error: null } });

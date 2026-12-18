@@ -28,6 +28,7 @@ import { EventosGateway } from '../../comun/socket/eventos.gateway';
 import { tieneRol } from '../acceso/roles-usuario';
 import { obtenerFechaHoraLima } from '../local/local.util';
 import { cerrarValidarPagoDePedido } from '../chatbot/conversacion/validar-pago-salida.util';
+import { AvisosPedidoService } from '../chatbot/servicios/avisos-pedido.service';
 import { enmascararDni } from '../usuarios/usuarios.util';
 import {
   MEDIOS_COBRO,
@@ -60,6 +61,7 @@ export class CobrosService {
     @Optional() private readonly stockService?: StockService,
     @Optional() private readonly ofertasService?: OfertasService,
     @Optional() private readonly impresionService?: ImpresionService,
+    @Optional() private readonly avisos?: AvisosPedidoService,
   ) {}
 
   private parsearId(id: bigint | string | number): bigint {
@@ -483,6 +485,8 @@ export class CobrosService {
 
     // Caja cobró: las conversaciones de Validar pago de este pedido salen de la espera sin avisar al cliente (idempotente)
     await cerrarValidarPagoDePedido(this.prisma, cobro.pedido_id, 'Caja registró el cobro', this.eventosGateway);
+    // Cobrado un pedido que ya estaba LISTO: sale ahora su aviso de listo que esperaba el pago (idempotente)
+    await this.avisos?.avisarListoSiPagado(cobro.pedido_id).catch(() => undefined);
 
     // Si el mozo ya emitió la nota de venta al enviar a Caja, su ticket salió ya en la ticketera: no se repite.
     // Se mira antes de emitir (el cobro podría emitir otra nota si el comprobante cambió).
@@ -1186,6 +1190,7 @@ export class CobrosService {
     });
 
     this.eventosGateway?.emitirAdmin?.('pedido:pago', { id: actualizado.id.toString(), codigo: actualizado.codigo, pago_estado: 'COORDINADO', cambio: 'coordinado' });
+    await this.avisos?.avisarListoSiPagado(actualizado.id).catch(() => undefined);
 
     return {
       id: actualizado.id.toString(),

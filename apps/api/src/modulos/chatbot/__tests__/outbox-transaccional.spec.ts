@@ -11,7 +11,7 @@ function crearBaseTransaccional() {
     salientes: [] as any[],
     mensajesReparto: [] as any[],
     pedidos: [
-      { id: 77n, codigo: 'CP-077', modalidad: 'DELIVERY', cliente_telefono: '987654321', cliente_nombre: 'Marta', total: 30, pago_metodo: 'EFECTIVO', pago_preferido: 'EFECTIVO' },
+      { id: 77n, codigo: 'CP-077', modalidad: 'DELIVERY', cliente_telefono: '987654321', cliente_nombre: 'Marta', total: 30, pago_metodo: 'EFECTIVO', pago_preferido: 'EFECTIVO', pago_estado: 'PAGADO' },
     ],
   };
   const tabla = (filas: any[]) => filas;

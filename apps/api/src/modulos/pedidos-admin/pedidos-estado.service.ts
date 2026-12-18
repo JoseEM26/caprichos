@@ -1950,6 +1950,13 @@ export class PedidosEstadoService {
       estado: pedido.estado,
     });
 
+    // Si el pedido ya estaba LISTO esperando este pago, ahora sale su aviso de listo (idempotente; no bloquea el pago)
+    try {
+      await this.avisos?.avisarListoSiPagado(pedido.id);
+    } catch {
+      // el aviso se puede reenviar desde el pedido
+    }
+
     // Confirmado el pago, el pedido pasa solo a «En preparación» (sin el clic «Pasar a preparar»). Va por cambiarEstado,
     // así conserva su historial, auditoría, socket e impresión. Si falla, queda en COLA y Caja lo pasa a mano.
     if (String(pedido.estado).toUpperCase() === 'COLA' && listoParaPreparar(pedidoActualizado)) {
