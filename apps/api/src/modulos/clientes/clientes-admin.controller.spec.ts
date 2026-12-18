@@ -177,6 +177,15 @@ describe('ClientesAdminController', () => {
       expect((controller as any).facturacion.obtener).not.toHaveBeenCalled();
     });
 
+    it('solo pedido previo con ese celular (party null): devuelve el nombre sin facturación ni recurrentes', async () => {
+      const datos = { encontrado: true, conCuenta: false, party: null, nombre: 'Rosa Pérez', telefono: '987654321', puntos: 0, direcciones: [] };
+      direccionesDe().buscarPorTelefono.mockResolvedValue(datos);
+      const r: any = await controller.buscarPorTelefono('987654321', { usuario: { partyId: 55n } } as any);
+      expect(r).toEqual({ ...datos, facturacion: null, recurrentes: [] });
+      expect((controller as any).facturacion.obtener).not.toHaveBeenCalled();
+      expect((controller as any).recurrentes.deCliente).not.toHaveBeenCalled();
+    });
+
     it('no encontrado: { encontrado: false } sin datos', async () => {
       direccionesDe().buscarPorTelefono.mockResolvedValue({ encontrado: false });
       expect(await controller.buscarPorTelefono('987654321', { usuario: { partyId: 55n } } as any)).toEqual({ encontrado: false });

@@ -39,7 +39,6 @@ import {
   registrarConsumoCredito,
   ColaboradorActivo,
 } from '../creditos/creditosApi';
-import { salonApi } from '../salon/api';
 import { BotonAbrirChatCliente } from '../mensajes/BotonAbrirChatCliente';
 import { BotonEnviarConfirmacionWhatsapp } from '../mensajes/BotonEnviarConfirmacionWhatsapp';
 import { InsigniaNumeroDia } from './InsigniaNumeroDia';
@@ -564,15 +563,21 @@ export function PedidoDetalle({ pedido, alActualizar, alRepetir, alEditar, alAgr
                   type="button"
                   className="dp-primaria dp-primaria-oscura"
                   disabled={procesando || sinRepartidor}
-                  onClick={() =>
-                    pedirConfirmacionEstado(
-                      'ENTREGADO',
-                      `¿Marcar ${pedido.codigo} como entregado y cerrar?`,
-                      'El pedido pasará a la pestaña Cerrados.',
-                    )
-                  }
+                  onClick={() => cambiarEstado('ENTREGADO')}
                 >
                   Entregar al cliente y cerrar
+                </button>
+              )}
+              {esMesa && est === 'PREPARANDO' && (
+                <button
+                  type="button"
+                  className="dp-primaria"
+                  disabled={procesando}
+                  onClick={() =>
+                    pedirConfirmacionEstado('LISTO', `¿Marcar ${pedido.codigo} como listo?`, 'El pedido pasará a «Listo» para servirlo en la mesa.')
+                  }
+                >
+                  Marcar como listo
                 </button>
               )}
               {puedeVolverAtras && (
@@ -599,30 +604,6 @@ export function PedidoDetalle({ pedido, alActualizar, alRepetir, alEditar, alAgr
                 <span style={{ fontSize: 13, fontWeight: 700, color: '#2C4C5D' }}>
                   Un pedido anulado no se puede reabrir: crea uno nuevo (botón Repetir). Si fue un error, pide al administrador o supervisor que revierta la anulación.
                 </span>
-              )}
-              {esMesa && (est === 'PREPARANDO' || (est === 'LISTO' && !pedido.entregado_mesa_en)) && (
-                <button
-                  type="button"
-                  className="dp-primaria"
-                  disabled={procesando}
-                  onClick={() =>
-                    setAccionConfirmar({
-                      titulo: `¿Confirmas que ya llevaste ${pedido.codigo} a la mesa?`,
-                      mensaje: 'Quedará registrado como servido en mesa.',
-                      textoConfirmar: 'Sí, ya lo llevé',
-                      ejecutar: async () => {
-                        if (est === 'LISTO') {
-                          await salonApi.marcarEntregadoMesa(String(pedido.id));
-                          alActualizar();
-                        } else {
-                          await cambiarEstado('LISTO');
-                        }
-                      },
-                    })
-                  }
-                >
-                  Ya lo llevé a la mesa
-                </button>
               )}
             </div>
             <div className="dp-iconos">

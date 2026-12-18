@@ -27,6 +27,29 @@ export interface DireccionClienteDto {
   zona: string | null;
 }
 
+export type ResultadoBusquedaTelefono =
+  | { encontrado: false }
+  | {
+      encontrado: true;
+      conCuenta: true;
+      party: string;
+      nombre: string;
+      telefono: string | null;
+      puntos: number;
+      direcciones: DireccionClienteDto[];
+    }
+  | {
+      encontrado: true;
+      /** Cliente sin cuenta activa: se muestran nombre y puntos, pero no puede canjear. */
+      conCuenta: false;
+      /** null = solo hay pedidos previos con ese celular, sin party registrado. */
+      party: string | null;
+      nombre: string;
+      telefono: string | null;
+      puntos: number;
+      direcciones: DireccionClienteDto[];
+    };
+
 /** Celular de 9 dígitos (sin 51) o null si no es un celular peruano válido. */
 function celularNacional(telefono: string | null | undefined): string | null {
   const norm = normalizarTelefono(telefono ?? '');
@@ -245,8 +268,9 @@ export class DireccionesClienteService {
   }
 
   /**
-   * Party invitado (sin cuenta activa) que ya compró con ese celular: el mismo que reutiliza PuntosParty al vincular
-   * el pedido. Solo lectura: no crea nada. Excluye al personal (party con usuario).
+   * Party sin cuenta activa (invitado, cuenta desactivada o solo-pedido) que ya compró con ese celular:
+   * el mismo que reutiliza PuntosParty al vincular el pedido. Solo lectura: no crea nada.
+   * Excluye al personal (party con usuario).
    */
   async resolverPartyInvitadoPorTelefono(telefono: string | null | undefined): Promise<bigint | null> {
     const nacional = celularNacional(telefono);
@@ -256,7 +280,11 @@ export class DireccionesClienteService {
         tipo: { in: ['TELEFONO', 'WHATSAPP'] },
         valor: { in: [nacional, `51${nacional}`] },
         activo: true,
-        party: { tipo: 'PERSONA', estado: 'ACTIVO', cuentaCliente: { is: null }, usuario: { is: null } },
+        party: {
+          tipo: 'PERSONA',
+          usuario: { is: null },
+          OR: [{ cuentaCliente: { is: null } }, { cuentaCliente: { is: { activo: false } } }],
+        },
       },
       select: { party_id: true },
     });
@@ -282,19 +310,7 @@ export class DireccionesClienteService {
    * Búsqueda de cliente por celular exacto (9 dígitos) para el mozo (GET /admin/clientes/por-telefono/:telefono).
    * Sin datos sensibles: nombre, teléfono, puntos y direcciones.
    */
-  async buscarPorTelefono(celular: string, usuarioPartyId?: string | number | bigint): Promise<
-    | { encontrado: false }
-    | {
-        encontrado: true;
-        /** false = cliente invitado (sin cuenta): se muestran nombre y puntos, pero no puede canjear */
-        conCuenta: boolean;
-        party: string;
-        nombre: string;
-        telefono: string | null;
-        puntos: number;
-        direcciones: DireccionClienteDto[];
-      }
-  > {
+  async buscarPorTelefono(celular: string, usuarioPartyId?: string | number | bigint): Promise<ResultadoBusquedaTelefono> {
     await this.limitarBusqueda(usuarioPartyId);
     const partyId = await this.resolverPartyPorTelefono(celular);
     if (!partyId) return this.invitadoPorTelefono(celular);
@@ -322,29 +338,59 @@ export class DireccionesClienteService {
     };
   }
 
-  /** Cliente sin cuenta con ese celular: nombre (del party o del último pedido) y puntos. Sin direcciones. */
-  private async invitadoPorTelefono(celular: string) {
+  /** Cliente sin cuenta activa con ese celular: nombre (del party o del último pedido) y puntos. Sin direcciones. */
+  private async invitadoPorTelefono(celular: string): Promise<ResultadoBusquedaTelefono> {
+    const nacional = celularNacional(celular);
     const partyId = await this.resolverPartyInvitadoPorTelefono(celular);
-    if (!partyId) return { encontrado: false as const };
-    const party = await this.prisma.party.findUnique({ where: { id: partyId }, select: { persona: { select: { nombres: true } } } });
-    let nombre = party?.persona?.nombres?.trim() || '';
-    if (!nombre) {
-      const ultimo = await this.prisma.pedido.findFirst({
-        where: { cliente_party_id: partyId, cliente_nombre: { not: null } },
-        orderBy: { id: 'desc' },
-        select: { cliente_nombre: true },
-      });
-      nombre = ultimo?.cliente_nombre?.trim() || '';
+    if (partyId) {
+      const party = await this.prisma.party.findUnique({ where: { id: partyId }, select: { persona: { select: { nombres: true } } } });
+      let nombre = party?.persona?.nombres?.trim() || '';
+      if (!nombre) {
+        const ultimo = await this.prisma.pedido.findFirst({
+          where: { cliente_party_id: partyId, cliente_nombre: { not: null } },
+          orderBy: { id: 'desc' },
+          select: { cliente_nombre: true },
+        });
+        nombre = ultimo?.cliente_nombre?.trim() || '';
+      }
+      return {
+        encontrado: true,
+        conCuenta: false,
+        party: partyId.toString(),
+        nombre: nombre || 'Cliente',
+        telefono: nacional,
+        puntos: await this.puntosService.obtenerSaldo(partyId),
+        direcciones: [],
+      };
     }
+    const soloPedido = nacional ? await this.soloPedidoPorTelefono(nacional) : null;
+    if (!soloPedido) return { encontrado: false };
     return {
-      encontrado: true as const,
+      encontrado: true,
       conCuenta: false,
-      party: partyId.toString(),
-      nombre: nombre || 'Cliente',
-      telefono: celularNacional(celular),
-      puntos: await this.puntosService.obtenerSaldo(partyId),
-      direcciones: [] as DireccionClienteDto[],
+      party: null,
+      nombre: soloPedido.nombre,
+      telefono: nacional,
+      puntos: 0,
+      direcciones: [],
     };
+  }
+
+  /** Nombre del último pedido no personal con ese celular, cuando el cliente nunca quedó registrado en un party. */
+  private async soloPedidoPorTelefono(nacional: string): Promise<{ nombre: string } | null> {
+    const ultimo = await this.prisma.pedido.findFirst({
+      where: {
+        cliente_telefono: { in: [nacional, `51${nacional}`] },
+        es_personal: false,
+        estado: { notIn: ['ANULADO', 'RECHAZADO'] },
+        cliente_nombre: { not: null },
+        OR: [{ cliente_party_id: null }, { clienteIdentificado: { usuario: { is: null } } }],
+      },
+      orderBy: { id: 'desc' },
+      select: { cliente_nombre: true },
+    });
+    const nombre = ultimo?.cliente_nombre?.trim() || '';
+    return nombre ? { nombre } : null;
   }
 
   /** Ventana fija de 1 minuto por usuario. Si Redis no responde, no bloquea. */

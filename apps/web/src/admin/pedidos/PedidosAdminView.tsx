@@ -615,7 +615,7 @@ export function PedidosAdminView() {
 
   // Botón grande de cada tarjeta: mismas acciones, modales y endpoints que el detalle
   const abrirDetalle = (p: Pedido) => setPedidoSeleccionadoId(String(p.id));
-  const { accionDe, ejecutar: ejecutarAccion, dialogos: dialogosAcciones } = useAccionesCaja({
+  const { accionDe, ejecutar: ejecutarAccion, entregarTodo, dialogos: dialogosAcciones } = useAccionesCaja({
     alActualizar: cargarDatos,
     abrirDetalle,
   });
@@ -1320,6 +1320,7 @@ export function PedidosAdminView() {
                       accionDe={accionDe}
                       alAccion={ejecutarAccion}
                       alComerLocal={() => void cargarDatos()}
+                      alEntregarTodo={entregarTodo}
                     />
                   );
                 }

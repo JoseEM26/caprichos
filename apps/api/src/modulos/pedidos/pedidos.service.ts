@@ -986,6 +986,26 @@ export class PedidosService {
     ];
   }
 
+  /**
+   * Fecha que hereda un extra del pedido original: solo si el original sigue PROGRAMADO y su hora aún no llegó.
+   * Si no aplica o la fecha no es válida, devuelve null (el extra sale normal) y nunca rechaza el extra.
+   */
+  private async programadoDelOriginal(pedidoOrigenId: bigint | string | number): Promise<Date | null> {
+    const original = await this.prisma.pedido.findUnique({
+      where: { id: BigInt(pedidoOrigenId) },
+      select: { estado: true, programado_para: true },
+    });
+    if (!original || original.estado !== 'PROGRAMADO' || !original.programado_para) return null;
+    if (original.programado_para.getTime() <= Date.now()) return null;
+    try {
+      const cfg = await leerConfigProgramados(this.prisma);
+      return validarProgramadoPara(original.programado_para, new Date(), cfg.diasMax);
+    } catch {
+      // ponytail: fecha heredada fuera de la regla actual (p. ej. diasMax cambió): el extra sale normal
+      return null;
+    }
+  }
+
   /** Historial de almacén: qué productos y sabores separó un pedido programado. Nunca rompe el pedido. */
   private async auditarStockSeparado(tx: Prisma.TransactionClient, pedidoId: bigint, codigo: string, programadoPara: Date, usuarioPartyId?: bigint | string | number) {
     try {
@@ -1088,6 +1108,10 @@ export class PedidosService {
       }
       const cfg = await leerConfigProgramados(this.prisma);
       programadoPara = validarProgramadoPara(origen.programadoPara, new Date(), cfg.diasMax);
+    }
+    // 1c. Pedido extra de un pedido programado: hereda la programación del original (mismo flujo de arriba).
+    if (origen?.pedidoOrigenId !== undefined && !programadoPara) {
+      programadoPara = await this.programadoDelOriginal(origen.pedidoOrigenId);
     }
     if (origen?.adelanto && !programadoPara) {
       throw new BadRequestException({ codigo: 'ADELANTO_SOLO_PROGRAMADO', mensaje: 'Solo un pedido programado recibe adelantos' });

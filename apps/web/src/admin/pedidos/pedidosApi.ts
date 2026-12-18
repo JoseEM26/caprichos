@@ -305,6 +305,11 @@ export interface Pedido {
   tiempoTotalSeg?: number | null;
 }
 
+export interface ResultadoEntregarLote {
+  entregados: string[];
+  omitidos: Array<{ id: string; codigo: string | null; motivo: string }>;
+}
+
 export interface FiltrosListarPedidos {
   estado?: string;
   canal?: string;
@@ -595,6 +600,11 @@ export const pedidosApi = {
     if (forzarSinCobro) cuerpo.forzarSinCobro = true;
     if (consumoAlmacen) cuerpo.consumoAlmacen = consumoAlmacen;
     return api.post<Pedido>(`/admin/pedidos/${id}/estado`, cuerpo);
+  },
+
+  /** «Entregar todo» de una cuenta: entrega los LISTO de la lista; cada pedido que no pudo viene con su motivo. */
+  async entregarLote(ids: string[]): Promise<ResultadoEntregarLote> {
+    return api.post<ResultadoEntregarLote>('/admin/pedidos/entregar-lote', { ids });
   },
 
   /** Revertir un pedido anulado (solo ADMIN y SUPERVISOR; motivo obligatorio). */

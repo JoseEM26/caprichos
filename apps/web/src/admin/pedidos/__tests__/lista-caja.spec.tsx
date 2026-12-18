@@ -348,13 +348,13 @@ describe('Vista Lista: acciones por fila y permisos', () => {
     expect(await screen.findByRole('dialog', { name: 'Detalle de la venta' })).toBeTruthy();
   });
 
-  it('el botón Estado abre la confirmación existente y cambia el estado con el mismo endpoint', async () => {
+  it('ENTREGAR entrega directo sin diálogo y cambia el estado con el mismo endpoint', async () => {
     montar([ped(1, { estado: 'LISTO', modalidad: 'LLEVAR', pago_estado: 'PAGADO' })]);
     const cambiar = vi.spyOn(pedidosApi, 'cambiarEstado').mockResolvedValue({} as any);
     await irALista();
     fireEvent.click(screen.getByRole('button', { name: 'ENTREGAR CP-001' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Sí, continuar' }));
     await waitFor(() => expect(cambiar).toHaveBeenCalledWith('1', 'ENTREGADO'));
+    expect(screen.queryByRole('button', { name: 'Sí, continuar' })).toBeNull();
   });
 
   it('mozo sin permiso de cambiar estado ni de cobrar: sin Estado, Pago ni Finalizar (queda imprimir y ⋮)', async () => {
@@ -391,7 +391,6 @@ describe('Vista Lista: acciones por fila y permisos', () => {
     expect(ranurasDeAccion(null)).toEqual({});
     expect(Object.keys(ranurasDeAccion(a('cobrar')))).toEqual(['pago']);
     expect(Object.keys(ranurasDeAccion(a('confirmar_pago')))).toEqual(['pago']);
-    expect(Object.keys(ranurasDeAccion(a('mesa')))).toEqual(['finalizar']);
     expect(Object.keys(ranurasDeAccion(a('estado', { nuevoEstado: 'ENTREGADO' })))).toEqual(['finalizar']);
     expect(Object.keys(ranurasDeAccion(a('estado', { nuevoEstado: 'LISTO' })))).toEqual(['estado']);
     expect(Object.keys(ranurasDeAccion(a('detalle')))).toEqual(['estado']);

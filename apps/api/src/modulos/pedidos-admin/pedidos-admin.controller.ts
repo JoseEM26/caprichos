@@ -26,6 +26,7 @@ import { PedidosEstadoService } from './pedidos-estado.service';
 import { AjustarPagoService } from './ajustar-pago.service';
 import { FiltrarPedidosDto } from './dto/filtrar-pedidos.dto';
 import { CambiarEstadoDto } from './dto/cambiar-estado.dto';
+import { EntregarLoteDto } from './dto/entregar-lote.dto';
 import { RegistrarPagoDto } from './dto/registrar-pago.dto';
 import { CocinaQueryDto } from './dto/cocina-query.dto';
 import { MisPedidosQueryDto } from './dto/mis-pedidos-query.dto';
@@ -214,6 +215,14 @@ export class PedidosAdminController {
   async cambiarEstado(@Param('id') id: string, @Body() dto: CambiarEstadoDto, @Req() req: any) {
     const ip = (req.ip || req.headers?.['x-forwarded-for']) as string | undefined;
     return this.pedidosEstadoService.cambiarEstado(id, dto, req.usuario, ip);
+  }
+
+  /** «Entregar todo» de una cuenta: entrega los pedidos LISTO de la lista (uno por uno, con sus mismas reglas). */
+  @Post('entregar-lote')
+  @Permiso('pedidos', 'cambiar_estado')
+  async entregarLote(@Body() dto: EntregarLoteDto, @Req() req: any) {
+    const ip = (req.ip || req.headers?.['x-forwarded-for']) as string | undefined;
+    return this.pedidosEstadoService.entregarLote(dto.ids, req.usuario, ip);
   }
 
   /** «Volver atrás» de un pedido entregado por error (solo Caja y Administrador: lo valida el servicio con puedeVolverAtrasPedidos). */

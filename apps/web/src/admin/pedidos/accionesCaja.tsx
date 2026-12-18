@@ -2,17 +2,16 @@ import { ReactNode, useCallback, useState } from 'react';
 import { Confirmar } from '../../comun/Confirmar';
 import { useSesion } from '../../comun/sesion';
 import { useConfirmarImpresion } from '../impresion/useConfirmarImpresion';
-import { salonApi } from '../salon/api';
 import { pedidosApi, montoPorCobrar, type Pedido } from './pedidosApi';
 import { ModalConfirmarPago } from './ModalConfirmarPago';
 import { ModalCobrar } from './ModalCobrar';
 import { useAvisoCocinaPendiente } from './avisoCocinaPendiente';
 import { useAvisoCobroPendiente } from './avisoCobroPendiente';
 import { esDeliveryContraEntrega } from './mediosPago';
-import { esCerrado, esEfectivoPorRecibir, esPorConfirmar, estadoVisual } from './estadosCaja';
+import { esCerrado, esEfectivoPorRecibir, esEntregadoPorCobrar, esPorConfirmar, estadoVisual } from './estadosCaja';
 
 /** Botón grande del pie de la tarjeta: la acción que sigue para ese pedido. */
-export type TipoAccionCaja = 'confirmar_pago' | 'cobrar' | 'estado' | 'mesa' | 'detalle';
+export type TipoAccionCaja = 'confirmar_pago' | 'cobrar' | 'estado' | 'detalle';
 
 export interface AccionCaja {
   tipo: TipoAccionCaja;
@@ -24,6 +23,18 @@ export interface AccionCaja {
 }
 
 const mayus = (v: unknown) => String(v || '').toUpperCase();
+
+/** Pedidos de una cuenta que «ENTREGAR TODO» intenta entregar: LISTO y no delivery (el delivery sale con repartidor). */
+export function entregablesEnLote(pedidos: Pedido[], tieneAccion: (p: Pedido) => boolean): Pedido[] {
+  return pedidos.filter((p) => mayus(p.estado) === 'LISTO' && mayus(p.modalidad) !== 'DELIVERY' && tieneAccion(p));
+}
+
+/** Aviso corto del lote: «Entregados 2 de 3; CP-… no se pudo: motivo». */
+export function textoResultadoLote(r: { entregados: string[]; omitidos: Array<{ codigo: string | null; motivo: string }> }, enviados: number): string {
+  const base = `Entregados ${r.entregados.length} de ${enviados}`;
+  if (r.omitidos.length === 0) return `${base}.`;
+  return `${base}; ${r.omitidos.map((o) => `${o.codigo ?? 'Un pedido'} no se pudo: ${o.motivo}`).join('; ')}.`;
+}
 
 /**
  * Acción siguiente de un pedido, con los mismos permisos y reglas que el detalle.
@@ -42,7 +53,8 @@ export function accionDePedido(p: Pedido, tiene: (permiso: string) => boolean): 
     return { tipo: 'confirmar_pago', texto: esDeliveryContraEntrega(p) ? 'CONFIRMAR PEDIDO' : 'CONFIRMAR PAGO', bg: '#E67929', fg: '#0B2C3E' };
   }
   // Para llevar o mesa, ya listo y sin cobrar: lo que falta es cobrar (el delivery se cobra con el reparto)
-  if (est === 'LISTO' && mod !== 'DELIVERY' && !pagado && !coordinado && tiene('caja/cobrar')) {
+  // Entregado sin cobrar (mesa, o forzado sin cobro): sigue visible hasta cobrarlo
+  if (((est === 'LISTO' && mod !== 'DELIVERY') || esEntregadoPorCobrar(p)) && !pagado && !coordinado && tiene('caja/cobrar')) {
     return { tipo: 'cobrar', texto: `COBRAR S/ ${montoPorCobrar(p).toFixed(2)}`, bg: '#2F7A45', fg: '#FFFFFF' };
   }
   // Programado sin pagar: se puede cobrar hoy completo (entra a la caja de hoy); si no, espera su día sin botón
@@ -62,9 +74,6 @@ export function accionDePedido(p: Pedido, tiene: (permiso: string) => boolean): 
       return p.repartidor_party_id
         ? { tipo: 'estado', texto: 'ENVIAR', nuevoEstado: 'EN_CAMINO', bg: v.bg, fg: v.fg }
         : { tipo: 'detalle', texto: 'ENVIAR', bg: v.bg, fg: v.fg };
-    }
-    if (mod === 'MESA' && !p.entregado_mesa_en) {
-      return { tipo: 'mesa', texto: 'ENTREGAR', bg: v.bg, fg: v.fg };
     }
     return { tipo: 'estado', texto: 'ENTREGAR', nuevoEstado: 'ENTREGADO', bg: v.bg, fg: v.fg };
   }
@@ -95,6 +104,7 @@ interface Pendiente {
 export function useAccionesCaja({ alActualizar, abrirDetalle }: Opciones): {
   accionDe: (p: Pedido) => AccionCaja | null;
   ejecutar: (p: Pedido, accion: AccionCaja) => void;
+  entregarTodo: (ps: Pedido[]) => Promise<void>;
   dialogos: ReactNode;
 } {
   const { tiene } = useSesion();
@@ -104,6 +114,7 @@ export function useAccionesCaja({ alActualizar, abrirDetalle }: Opciones): {
   const [pagoDe, setPagoDe] = useState<Pedido | null>(null);
   const [cobroDe, setCobroDe] = useState<Pedido | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
 
   const { manejar: avisoCocina, dialogo: dialogoCocina } = useAvisoCocinaPendiente(() => alActualizar());
   const { manejar: avisoCobro, dialogo: dialogoCobro } = useAvisoCobroPendiente(() => alActualizar());
@@ -125,21 +136,29 @@ export function useAccionesCaja({ alActualizar, abrirDetalle }: Opciones): {
     }
   };
 
+  /** «Entregar todo» de una cuenta: sin diálogo; cada pedido pasa por su misma regla y el aviso dice cuáles no se pudieron. */
+  const entregarTodo = async (ps: Pedido[]) => {
+    setError(null);
+    setAviso(null);
+    try {
+      const r = await pedidosApi.entregarLote(ps.map((p) => String(p.id)));
+      setAviso(textoResultadoLote(r, ps.length));
+    } catch (err: any) {
+      setError(err?.message || 'No se pudo entregar la cuenta');
+    } finally {
+      alActualizar();
+    }
+  };
+
   const ejecutar = (p: Pedido, a: AccionCaja) => {
     setError(null);
     if (a.tipo === 'detalle') return abrirDetalle(p);
     if (a.tipo === 'confirmar_pago') return setPagoDe(p);
     if (a.tipo === 'cobrar') return setCobroDe(p);
-    if (a.tipo === 'mesa') {
-      return setPendiente({
-        titulo: `¿Confirmas que ya llevaste ${p.codigo} a la mesa?`,
-        mensaje: 'Quedará registrado como servido en mesa.',
-        textoConfirmar: 'Sí, ya lo llevé',
-        ejecutar: () => correr(() => salonApi.marcarEntregadoMesa(String(p.id)).then(() => undefined)),
-      });
-    }
     const nuevo = a.nuevoEstado as string;
     const cambiar = () => correr(() => pedidosApi.cambiarEstado(p.id, nuevo).then(() => undefined), { id: p.id, estado: nuevo, cobrar: () => setCobroDe(p) });
+    // ENTREGAR entrega directo, sin diálogo (el servidor marca también servido en mesa)
+    if (nuevo === 'ENTREGADO') return void cambiar();
     setPendiente({
       titulo: `¿${a.texto === 'LISTO' ? 'Marcar como listo' : a.texto === 'PREPARAR' ? 'Pasar a preparar' : a.texto === 'ENVIAR' ? 'Enviar con repartidor' : 'Entregar al cliente'} ${p.codigo}?`,
       mensaje: `El pedido pasa a «${nuevo === 'PREPARANDO' ? 'En preparación' : nuevo === 'LISTO' ? 'Listo' : nuevo === 'EN_CAMINO' ? 'En camino' : 'Entregado'}».`,
@@ -154,6 +173,12 @@ export function useAccionesCaja({ alActualizar, abrirDetalle }: Opciones): {
       {dialogoImpresion}
       {dialogoCocina}
       {dialogoCobro}
+      {aviso && (
+        <div role="status" className="cj2-aviso" style={{ position: 'fixed', left: 16, right: 16, bottom: 16, zIndex: 70, background: '#E8F4EA', border: '1.5px solid #2F7A45', borderRadius: 12, padding: '10px 14px', fontSize: 14, fontWeight: 700, color: '#0B2C3E', display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+          <span>{aviso}</span>
+          <button type="button" onClick={() => setAviso(null)} aria-label="Cerrar aviso" style={{ border: 0, background: 'transparent', fontWeight: 800, cursor: 'pointer' }}>×</button>
+        </div>
+      )}
       {error && (
         <div
           role="alert"
@@ -211,5 +236,5 @@ export function useAccionesCaja({ alActualizar, abrirDetalle }: Opciones): {
     </>
   );
 
-  return { accionDe, ejecutar, dialogos };
+  return { accionDe, ejecutar, entregarTodo, dialogos };
 }

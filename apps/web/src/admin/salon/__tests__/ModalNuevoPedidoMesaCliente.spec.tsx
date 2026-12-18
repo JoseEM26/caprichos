@@ -141,33 +141,26 @@ describe('Pedido de mesa: nombre obligatorio y teléfono opcional', () => {
     expect(payload.cliente).toEqual({ nombre: 'Lucía', telefono: '987654321' });
   });
 
-  it('con cliente de cuenta no pide nombre ni teléfono: el nombre sale de la cuenta', async () => {
+  it('con cliente de cuenta: el celular autocompleta nombre y puntos, y envía clientePartyId', async () => {
     render(<ModalNuevoPedidoMesa abierto={true} alCerrar={vi.fn()} pisos={pisoConMesa} pasoInicial="modal" mesasPreseleccionadasIds={['m1']} />);
     await agregarCafe();
-    fireEvent.click(await screen.findByRole('button', { name: 'Cambiar' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Cliente con cuenta (celular)' }));
+    vi.mocked(api.get).mockImplementation(async (ruta: string) =>
+      ruta.startsWith('/admin/clientes/por-telefono/')
+        ? ({ encontrado: true, conCuenta: true, party: '77', nombre: 'Ana Pérez', telefono: '987654321', puntos: 12, direcciones: [], facturacion: null, recurrentes: [] } as any)
+        : ({ items: [] } as any),
+    );
 
-    // Sin cuenta elegida aún no se puede continuar
-    expect(botonContinuar().disabled).toBe(true);
-    expect(screen.getByText('Busca y elige la cuenta del cliente')).toBeInTheDocument();
-    expect(salonApi.abrirPedidoMesa).not.toHaveBeenCalled();
-
-    vi.mocked(api.get).mockResolvedValue({ items: [{ id: 77, nombre: 'Ana Pérez', telefono: '987654321', puntos: 12 }] } as any);
-    const input = screen.getByPlaceholderText('Nombre o celular del cliente');
-    fireEvent.change(input, { target: { value: 'Ana' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    fireEvent.click(await screen.findByRole('button', { name: /Ana Pérez/ }));
-
-    expect(screen.queryByLabelText('Nombre del cliente *')).toBeNull();
-    expect(screen.queryByLabelText('Celular del cliente (opcional)')).toBeNull();
-    expect(screen.getByText('Ana Pérez')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Celular del cliente (opcional)'), { target: { value: '987654321' } });
+    expect(await screen.findByText('Cliente registrado: Ana Pérez')).toBeInTheDocument();
+    expect(screen.getByTestId('puntos-cliente')).toHaveTextContent('12.00 puntos');
+    expect((screen.getByLabelText('Nombre del cliente *') as HTMLInputElement).value).toBe('Ana Pérez');
     expect(botonContinuar().disabled).toBe(false);
 
     await enviarDesdePago();
     await waitFor(() => expect(salonApi.abrirPedidoMesa).toHaveBeenCalledTimes(1));
     const [payload] = vi.mocked(salonApi.abrirPedidoMesa).mock.calls[0];
     expect(payload.clientePartyId).toBe('77');
-    expect(payload.cliente).toBeUndefined();
+    expect(payload.cliente).toEqual({ nombre: 'Ana Pérez', telefono: '987654321' });
   });
 });
 

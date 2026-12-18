@@ -26,7 +26,7 @@ const soles = (n: number) => `S/ ${n.toLocaleString('en-US', { minimumFractionDi
 export function ranurasDeAccion(a: AccionCaja | null): { estado?: AccionCaja; pago?: AccionCaja; finalizar?: AccionCaja } {
   if (!a) return {};
   if (a.tipo === 'confirmar_pago' || a.tipo === 'cobrar') return { pago: a };
-  if (a.tipo === 'mesa' || (a.tipo === 'estado' && a.nuevoEstado === 'ENTREGADO')) return { finalizar: a };
+  if (a.tipo === 'estado' && a.nuevoEstado === 'ENTREGADO') return { finalizar: a };
   return { estado: a };
 }
 

@@ -280,7 +280,7 @@ describe('ModalNuevoPedidoMesa: cliente con cuenta por celular en delivery y par
     expect(pedido.cliente).toEqual({ nombre: 'Ana', telefono: '987654321' });
   });
 
-  it('con cuenta envía clienteTelefono y los datos de la cuenta', async () => {
+  it('con cuenta envía clienteTelefono, clientePartyId y los datos de la cuenta', async () => {
     respuestaCuenta = cuentaAna;
     abrirPaso('Para llevar');
 
@@ -289,11 +289,12 @@ describe('ModalNuevoPedidoMesa: cliente con cuenta por celular en delivery y par
 
     const pedido = await registrarCafe();
     expect(pedido.clienteTelefono).toBe('987654321');
+    expect(pedido.clientePartyId).toBe('100');
     expect(pedido.cliente).toEqual({ nombre: 'Ana Pérez', telefono: '987654321' });
     expect(pedido.modalidad).toBe('RECOGER');
   });
 
-  it('con cuenta por celular en el paso de datos no se pisa con el cliente de ¿Quién pide?', async () => {
+  it('sin bloque ¿Quién pide?: el pedido usa la cuenta del celular escrito en el paso de datos', async () => {
     respuestaCuenta = cuentaAna;
     abrirPaso('Para llevar');
     await escribirCelular('987654321');
@@ -303,18 +304,11 @@ describe('ModalNuevoPedidoMesa: cliente con cuenta por celular en delivery y par
     fireEvent.click(await screen.findByText('Café Americano'));
     fireEvent.change(await screen.findByPlaceholderText('Ej.: Lucía o Mesa 4'), { target: { value: 'Ana' } });
     fireEvent.click(screen.getByText('Agregar al pedido'));
-
-    vi.mocked(api.get).mockResolvedValue({ items: [{ id: 55, nombre: 'Luis Quispe', telefono: '912345678', puntos: 3 }] } as any);
-    fireEvent.click(await screen.findByRole('button', { name: 'Cambiar' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Cliente con cuenta (celular)' }));
-    const input = screen.getByPlaceholderText('Nombre o celular del cliente');
-    fireEvent.change(input, { target: { value: 'Luis' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    fireEvent.click(await screen.findByRole('button', { name: /Luis Quispe/ }));
+    expect(screen.queryByRole('button', { name: 'Cambiar' })).toBeNull();
+    expect(screen.queryByText('¿QUIÉN PIDE?')).toBeNull();
 
     irAlPago();
     elegirBoleta();
-
     llenarPagaCon();
 
     await continuarYEnviar();
@@ -322,6 +316,6 @@ describe('ModalNuevoPedidoMesa: cliente con cuenta por celular en delivery y par
     await waitFor(() => expect(pedidosApi.crearPedidoAdmin).toHaveBeenCalledTimes(1));
     const pedido = vi.mocked(pedidosApi.crearPedidoAdmin).mock.calls[0][0] as any;
     expect(pedido.clienteTelefono).toBe('987654321');
-    expect(pedido.clientePartyId).toBeUndefined();
+    expect(pedido.clientePartyId).toBe('100');
   });
 });

@@ -319,6 +319,18 @@ describe('PedidosEstadoService', () => {
       expect(res.estado).toBe('ENTREGADO');
     });
 
+    it('ENTREGADO en MESA marca también servido en mesa (un solo paso, sin «Ya lo llevé» previo)', async () => {
+      const pedidoMock = { id: 12n, codigo: 'CP-W003', modalidad: 'MESA', estado: 'LISTO', pago_estado: 'PAGADO', entregado_mesa_en: null };
+      prismaMock.pedido.findUnique.mockResolvedValue(pedidoMock);
+      prismaMock.pedido.update.mockResolvedValue({ ...pedidoMock, estado: 'ENTREGADO' });
+
+      await service.cambiarEstado(12n, { estado: 'ENTREGADO' }, cajeroAuth);
+      const data = prismaMock.pedido.update.mock.calls[0][0].data;
+      expect(data.estado).toBe('ENTREGADO');
+      expect(data.entregado_en).toBeInstanceOf(Date);
+      expect(data.entregado_mesa_en).toBeInstanceOf(Date);
+    });
+
     it('debe pasar de EN_CAMINO a ENTREGADO en DELIVERY', async () => {
       const pedidoMock = {
         id: 10n,

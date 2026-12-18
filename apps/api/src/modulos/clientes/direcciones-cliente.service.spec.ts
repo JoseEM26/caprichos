@@ -269,9 +269,62 @@ describe('DireccionesClienteService', () => {
       const r: any = await service.buscarPorTelefono('987654321', 55n);
 
       const w = prismaMock.contactMechanism.findFirst.mock.calls.at(-1)[0].where;
-      expect(w.party).toMatchObject({ cuentaCliente: { is: null }, usuario: { is: null } });
+      expect(w.party).toEqual({
+        tipo: 'PERSONA',
+        usuario: { is: null },
+        OR: [{ cuentaCliente: { is: null } }, { cuentaCliente: { is: { activo: false } } }],
+      });
+      expect(w.party).not.toHaveProperty('estado');
       expect(r).toEqual({ encontrado: true, conCuenta: false, party: '88', nombre: 'Luis', telefono: '987654321', puntos: 12.5, direcciones: [] });
       expect(puntosMock.obtenerSaldo).toHaveBeenCalledWith(88n);
+    });
+
+    it('cuenta desactivada: la encuentra como invitado por su contacto, sin tratarla como cuenta activa', async () => {
+      prismaMock.contactMechanism.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ party_id: 91n });
+      prismaMock.party.findUnique.mockResolvedValue({ persona: { nombres: 'Marta' } });
+      puntosMock.obtenerSaldo.mockResolvedValue(3);
+
+      const r: any = await service.buscarPorTelefono('987654321', 55n);
+
+      expect(r).toEqual({ encontrado: true, conCuenta: false, party: '91', nombre: 'Marta', telefono: '987654321', puntos: 3, direcciones: [] });
+      expect(prismaMock.customerAccount.findFirst).toHaveBeenCalledWith({ where: { telefono: '987654321', activo: true }, select: { party_id: true } });
+    });
+
+    it('solo pedidos previos con ese celular: nombre del último pedido no personal, party null y sin puntos', async () => {
+      prismaMock.contactMechanism.findFirst.mockResolvedValue(null);
+      prismaMock.pedido.findFirst.mockResolvedValue({ cliente_nombre: ' Rosa Pérez ' });
+      puntosMock.obtenerSaldo.mockClear();
+
+      const r: any = await service.buscarPorTelefono('987654321', 55n);
+
+      expect(r).toEqual({
+        encontrado: true,
+        conCuenta: false,
+        party: null,
+        nombre: 'Rosa Pérez',
+        telefono: '987654321',
+        puntos: 0,
+        direcciones: [],
+      });
+      expect(prismaMock.pedido.findFirst).toHaveBeenCalledWith({
+        where: {
+          cliente_telefono: { in: ['987654321', '51987654321'] },
+          es_personal: false,
+          estado: { notIn: ['ANULADO', 'RECHAZADO'] },
+          cliente_nombre: { not: null },
+          OR: [{ cliente_party_id: null }, { clienteIdentificado: { usuario: { is: null } } }],
+        },
+        orderBy: { id: 'desc' },
+        select: { cliente_nombre: true },
+      });
+      expect(puntosMock.obtenerSaldo).not.toHaveBeenCalled();
+    });
+
+    it('solo pedidos previos sin nombre legible: { encontrado: false }', async () => {
+      prismaMock.contactMechanism.findFirst.mockResolvedValue(null);
+      prismaMock.pedido.findFirst.mockResolvedValue({ cliente_nombre: '   ' });
+
+      expect(await service.buscarPorTelefono('987654321', 55n)).toEqual({ encontrado: false });
     });
 
     it('invitado sin nombre en el party: usa el del último pedido con ese cliente', async () => {

@@ -36,8 +36,15 @@ describe('delivery en efectivo entregado: sigue en Pedidos hasta liquidar al rep
     }
   });
 
-  it('entregado que no es delivery no cambia', () => {
-    expect(esCerrado(ped({ modalidad: 'LLEVAR' }))).toBe(true);
+  it('entregado que no es delivery y ya pagado: cerrado', () => {
+    expect(esCerrado(ped({ modalidad: 'LLEVAR', pago_estado: 'PAGADO' }))).toBe(true);
+  });
+
+  it('entregado de mesa sin cobrar: sigue activo, «por cobrar», con botón Cobrar', () => {
+    const p = ped({ modalidad: 'MESA', pago_estado: 'PENDIENTE', efectivoDelivery: false });
+    expect(esCerrado(p)).toBe(false);
+    expect(estadoVisual(p).l).toBe('Entregado · por cobrar');
+    expect(accionDePedido(p, () => true)?.tipo).toBe('cobrar');
   });
 
   it('el filtro «A domicilio» y «Todo» lo incluyen como activo', () => {

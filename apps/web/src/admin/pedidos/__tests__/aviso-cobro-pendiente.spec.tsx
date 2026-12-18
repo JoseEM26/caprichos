@@ -33,9 +33,9 @@ function Arnes({ alActualizar }: { alActualizar: () => void }) {
 const errorCobro = () =>
   new ErrorApi('COBRO_PENDIENTE', MENSAJE, 409, { codigo: 'COBRO_PENDIENTE', mensaje: MENSAJE, puedeForzar: false });
 
-async function intentar() {
+// Pulsar la acción: ENTREGAR entrega directo, sin diálogo de confirmación
+function intentar() {
   fireEvent.click(screen.getByText('Probar acción'));
-  fireEvent.click(await screen.findByText('Sí, continuar'));
 }
 
 describe('Aviso de cobro pendiente en Caja', () => {
@@ -48,7 +48,7 @@ describe('Aviso de cobro pendiente en Caja', () => {
     sesion('CAJERO');
     vi.spyOn(pedidosApi, 'cambiarEstado').mockRejectedValueOnce(errorCobro());
     render(<Arnes alActualizar={() => {}} />);
-    await intentar();
+    intentar();
     expect(await screen.findByText(MENSAJE)).toBeTruthy();
     expect(screen.getByText('Falta cobrar este pedido')).toBeTruthy();
     expect(screen.getByText('Cobrar', { selector: 'button' })).toBeTruthy();
@@ -63,7 +63,7 @@ describe('Aviso de cobro pendiente en Caja', () => {
     const alActualizar = vi.fn();
     const espia = vi.spyOn(pedidosApi, 'cambiarEstado').mockRejectedValueOnce(errorCobro());
     render(<Arnes alActualizar={alActualizar} />);
-    await intentar();
+    intentar();
     await screen.findByText(MENSAJE);
     fireEvent.click(screen.getByText('Entregar sin cobrar', { selector: 'button' }));
 
@@ -87,7 +87,7 @@ describe('Aviso de cobro pendiente en Caja', () => {
     sesion('ADMIN');
     const espia = vi.spyOn(pedidosApi, 'cambiarEstado').mockRejectedValueOnce(errorCobro());
     render(<Arnes alActualizar={() => {}} />);
-    await intentar();
+    intentar();
     await screen.findByText(MENSAJE);
     fireEvent.click(screen.getByText('Entregar sin cobrar', { selector: 'button' }));
     fireEvent.click(screen.getByText('No'));
@@ -99,7 +99,7 @@ describe('Aviso de cobro pendiente en Caja', () => {
     sesion('CAJERO');
     vi.spyOn(pedidosApi, 'cambiarEstado').mockRejectedValueOnce(new ErrorApi('OTRO', 'Algo falló', 500, {}));
     render(<Arnes alActualizar={() => {}} />);
-    await intentar();
+    intentar();
     expect(await screen.findByText('Algo falló')).toBeTruthy();
     expect(screen.queryByText('Falta cobrar este pedido')).toBeNull();
   });

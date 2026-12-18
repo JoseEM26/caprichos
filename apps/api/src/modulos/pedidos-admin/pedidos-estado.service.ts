@@ -29,6 +29,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Injectable,
   Logger,
   NotFoundException,
@@ -1225,6 +1226,48 @@ export class PedidosEstadoService {
   }
 
   /**
+   * «Entregar todo» de una cuenta: entrega cada pedido LISTO de la lista con el mismo cambiarEstado a ENTREGADO (mismas reglas,
+   * permisos y auditoría). Un pedido que falla no detiene a los demás: se devuelve con su motivo.
+   */
+  async entregarLote(ids: string[], usuarioActual: UsuarioAutenticado, ip?: string) {
+    // Normaliza (sin ceros a la izquierda) para cruzar con los ids de la base y no repetir un pedido
+    const unicos = [...new Set(ids.map((id) => String(BigInt(id))))];
+    const encontrados = await this.prisma.pedido.findMany({
+      where: { id: { in: unicos.map((id) => this.parsearId(id)) } },
+      select: { id: true, codigo: true, estado: true },
+    });
+    const porId = new Map(encontrados.map((p) => [String(p.id), p]));
+    const entregados: string[] = [];
+    const omitidos: { id: string; codigo: string | null; motivo: string }[] = [];
+
+    for (const id of unicos) {
+      const pedido = porId.get(id);
+      if (!pedido) {
+        omitidos.push({ id, codigo: null, motivo: 'Pedido no encontrado' });
+        continue;
+      }
+      if (pedido.estado !== 'LISTO') {
+        omitidos.push({ id, codigo: pedido.codigo, motivo: `Está en ${pedido.estado}, solo se entrega lo LISTO` });
+        continue;
+      }
+      try {
+        await this.cambiarEstado(id, { estado: 'ENTREGADO' }, usuarioActual, ip);
+        entregados.push(id);
+      } catch (err) {
+        const respuesta = err instanceof HttpException ? err.getResponse() : null;
+        const mensaje =
+          err instanceof HttpException && respuesta && typeof respuesta === 'object' && 'mensaje' in respuesta
+            ? String((respuesta as { mensaje: unknown }).mensaje)
+            : err instanceof HttpException
+              ? err.message
+              : 'No se pudo entregar';
+        omitidos.push({ id, codigo: pedido.codigo, motivo: mensaje });
+      }
+    }
+    return { entregados, omitidos };
+  }
+
+  /**
    * Cambia el estado de un pedido validando transiciones y permisos (la anulación exige motivo y queda auditada) (DT-58, DT-61).
    */
   async cambiarEstado(
@@ -1610,6 +1653,8 @@ export class PedidosEstadoService {
       datosActualizacion.despachado_por = usuarioActual.partyId;
     } else if (nuevoEstado === 'ENTREGADO') {
       datosActualizacion.entregado_en = ahora;
+      // Mesa: entregar al cliente también marca servido en mesa (un solo paso, sin «Ya lo llevé» previo)
+      if (pedido.modalidad === 'MESA' && !pedido.entregado_mesa_en) datosActualizacion.entregado_mesa_en = ahora;
     }
 
     // avisos al cliente delivery por etapa: se encolan en la misma transacción del cambio de estado

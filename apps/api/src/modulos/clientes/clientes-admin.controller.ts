@@ -50,10 +50,15 @@ export class ClientesAdminController {
       throw new BadRequestException({ codigo: 'TELEFONO_INVALIDO', mensaje: 'El celular debe tener 9 dígitos y empezar con 9.' });
     }
     const r = await this.direcciones.buscarPorTelefono(telefono, req.usuario?.partyId);
+    if (!r.encontrado) return r;
     // RUC guardado en la cuenta para rellenar la factura (solo personal con permiso; nunca en la carta pública)
     // Compras recurrentes (hasta 3) para sugerirlas con un clic en Caja
-    if (r.encontrado && !r.conCuenta) return { ...r, facturacion: null, recurrentes: [] };
-    return r.encontrado ? { ...r, facturacion: await this.facturacion.obtener(r.party), recurrentes: await this.recurrentes.deCliente(BigInt(r.party)) } : r;
+    if (!r.conCuenta) return { ...r, facturacion: null, recurrentes: [] };
+    return {
+      ...r,
+      facturacion: await this.facturacion.obtener(r.party),
+      recurrentes: await this.recurrentes.deCliente(BigInt(r.party)),
+    };
   }
 
   /** Panel «Preferencias» (solo al pulsarlo): más pedidos, últimos pedidos y última compra. También para invitados. */

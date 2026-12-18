@@ -301,6 +301,56 @@ describe('PedidosService', () => {
       );
     });
 
+    describe('extra de un pedido programado: hereda la programación del original', () => {
+      const dtoExtra = { ...pedidoBaseDto, modalidad: 'RECOGER', entrega: undefined, pago: { metodo: 'EFECTIVO', pagaCon: 100 } } as CrearPedidoDto;
+      const manana = () => new Date(Date.now() + 24 * 60 * 60 * 1000);
+      // 1.ª llamada a pedido.findUnique = idempotencia (sin pedido); 2.ª = el pedido original
+      const original = (o: { estado: string; programado_para: Date | null }) => prismaMock.pedido.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(o);
+      const creadoExtra = (estado: string, programado: Date | null) => ({ id: 400n, codigo: 'CP-W400', estado, subtotal: 28.0, envio: 0, total: 28.0, programado_para: programado, canal: 'CAJA', modalidad: 'RECOGER' });
+
+      it('original PROGRAMADO con hora futura: el extra nace PROGRAMADO con la misma fecha, sin pasar a cocina', async () => {
+        const fecha = manana();
+        original({ estado: 'PROGRAMADO', programado_para: fecha });
+        prismaMock.pedido.create.mockResolvedValue(creadoExtra('PROGRAMADO', fecha));
+        const res = await service.crear(dtoExtra, 'extra-prog-1', { canal: 'CAJA', usuarioPartyId: 7n, pedidoOrigenId: 100n });
+        const data = prismaMock.pedido.create.mock.calls.at(-1)[0].data;
+        expect(data.estado).toBe('PROGRAMADO');
+        expect(data.programado_para).toEqual(fecha);
+        expect(data.pasa_cocina_en).toBeNull();
+        expect(data.pedido_origen_id).toBe(100n);
+        expect(res.estado).toBe('PROGRAMADO');
+        expect(prismaMock.pedidoEstadoHistorial.create.mock.calls.at(-1)[0].data.estado_nuevo).toBe('PROGRAMADO');
+      });
+
+      it('original ya en COLA (pasó a cocina): el extra sale normal para ahora', async () => {
+        original({ estado: 'COLA', programado_para: null });
+        prismaMock.pedido.create.mockResolvedValue(creadoExtra('COLA', null));
+        await service.crear(dtoExtra, 'extra-prog-2', { canal: 'CAJA', usuarioPartyId: 7n, pedidoOrigenId: 100n });
+        const data = prismaMock.pedido.create.mock.calls.at(-1)[0].data;
+        expect(data.estado).toBe('COLA');
+        expect(data.programado_para).toBeNull();
+        expect(data.pasa_cocina_en).toBeInstanceOf(Date);
+      });
+
+      it('original PROGRAMADO pero con la hora ya pasada: el extra sale normal', async () => {
+        original({ estado: 'PROGRAMADO', programado_para: new Date(Date.now() - 60_000) });
+        prismaMock.pedido.create.mockResolvedValue(creadoExtra('COLA', null));
+        await service.crear(dtoExtra, 'extra-prog-3', { canal: 'CAJA', usuarioPartyId: 7n, pedidoOrigenId: 100n });
+        const data = prismaMock.pedido.create.mock.calls.at(-1)[0].data;
+        expect(data.estado).toBe('COLA');
+        expect(data.programado_para).toBeNull();
+      });
+
+      it('pedido normal sin origen no consulta el original ni cambia', async () => {
+        prismaMock.pedido.create.mockResolvedValue(creadoExtra('COLA', null));
+        await service.crear(dtoExtra, 'extra-prog-4', { canal: 'CAJA', usuarioPartyId: 7n });
+        const data = prismaMock.pedido.create.mock.calls.at(-1)[0].data;
+        expect(data.estado).toBe('COLA');
+        expect(data.programado_para).toBeNull();
+        expect(prismaMock.pedido.findUnique).toHaveBeenCalledTimes(1);
+      });
+    });
+
     describe('pedido programado (solo Caja y mozo)', () => {
       const manana = () => new Date(Date.now() + 24 * 60 * 60 * 1000);
       const dtoRecoger: CrearPedidoDto = { ...pedidoBaseDto, modalidad: 'RECOGER', entrega: undefined, pago: { metodo: 'EFECTIVO', pagaCon: 100 } };

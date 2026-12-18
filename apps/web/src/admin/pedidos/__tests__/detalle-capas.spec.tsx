@@ -250,10 +250,11 @@ describe('Barra de acciones fija', () => {
     expect(screen.getByRole('button', { name: 'Repetir este pedido' })).toBeInTheDocument();
   });
 
-  it('en mesa ofrece la precuenta y «Ya lo llevé a la mesa»; Imprimir abre ticket, etiquetas y comprobante', () => {
-    renderizar(pedido());
+  it('en mesa ofrece la precuenta y Entregar (un solo paso, sin «Ya lo llevé a la mesa»); Imprimir abre ticket, etiquetas y comprobante', () => {
+    renderizar(pedido({ estado: 'LISTO' }));
     expect(screen.getByRole('button', { name: 'Sacar precuenta (el cajero cobra)' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Ya lo llevé a la mesa' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ya lo llevé a la mesa' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Entregar al cliente y cerrar' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Imprimir etiquetas y ticket' }));
     const panel = screen.getByRole('dialog', { name: 'Impresión del pedido' });
     expect(within(panel).getByRole('tab', { name: 'Ticket de cocina' })).toBeInTheDocument();

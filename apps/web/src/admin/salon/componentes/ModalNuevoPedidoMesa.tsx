@@ -223,15 +223,6 @@ function aLineaMesa(l: LineaEdicionPedido): LineaPedidoMesa {
 /** Medio con el que paga el cliente de llevar o delivery (lo elige el mozo al registrar). */
 type MedioPagoMozo = 'EFECTIVO' | 'YAPE' | 'PLIN' | 'TARJETA' | 'TRANSFERENCIA';
 
-/** Cliente que devuelve GET /admin/clientes?q= (busca por nombre o celular) */
-interface ClienteBuscado {
-  nombre: string;
-  telefono: string;
-  puntos: number;
-  /** Id del party de la cuenta (lo manda el pedido como clientePartyId) */
-  partyId: string;
-}
-
 /** Producto para la ventana de opciones: el saldo de cada sabor menos lo que ya llevan las líneas del pedido. */
 function productoConSaldoLibre(producto: ProductoCarta, lineas: LineaPedidoMesa[]): ProductoCarta {
   if (!producto.sabores) return producto;
@@ -247,21 +238,6 @@ function productoConSaldoLibre(producto: ProductoCarta, lineas: LineaPedidoMesa[
       quedan: typeof s.quedan === 'number' ? Math.max(0, s.quedan - (usados[String(s.id)] ?? 0)) : null,
     })),
   };
-}
-
-/** Marca la primera coincidencia de `q` (ya en minúsculas) dentro de `texto` */
-function resaltarCoincidencia(texto: string, q: string) {
-  const i = q ? texto.toLowerCase().indexOf(q) : -1;
-  if (i < 0) return texto;
-  return (
-    <>
-      {texto.slice(0, i)}
-      <mark style={{ background: '#FFE08A', color: 'inherit', padding: 0 }}>
-        {texto.slice(i, i + q.length)}
-      </mark>
-      {texto.slice(i + q.length)}
-    </>
-  );
 }
 
 const PISOS_VACIOS: PisoSalon[] = [];
@@ -467,10 +443,16 @@ export function ModalNuevoPedidoMesa({
     };
   }, [cliPuntoMapa]);
 
+  // Pedido del personal: el celular identifica al cliente; el trabajador se elige al inicio o con «Cambiar».
+  const [pideMode, setPideMode] = useState<'anon' | 'personal'>(
+    pedidoRepetir?.es_personal ? 'personal' : 'anon',
+  );
   // El celular (cliTelefono) va primero: con 9 dígitos se busca la cuenta y, si existe, se autocompleta el nombre
   // (editable) y la libreta de direcciones. Sin cuenta, el nombre se escribe y el cliente se crea como hoy.
   const telCli = cliTelefono.replace(/\D/g, '');
-  const { cuenta, invitado, buscando: buscandoCuenta, error: errorCuenta, sinCuenta } = useCuentaPorCelular(telCli);
+  const { cuenta, invitado, buscando: buscandoCuenta, error: errorCuenta, sinCuenta } = useCuentaPorCelular(
+    pideMode === 'personal' ? '' : telCli,
+  );
   // Con cuenta activa: todo (canje, direcciones, vínculo). Invitado: solo nombre y puntos de lectura.
   const clienteHallado = cuenta ?? invitado;
   // Dirección de la libreta elegida: id de la dirección, 'nueva' o null (todavía no eligió)
@@ -534,7 +516,7 @@ export function ModalNuevoPedidoMesa({
           <div style={{ fontWeight: 500, color: 'var(--cp-soft)' }}>(aún no puede canjearlos: necesita cuenta)</div>
         </div>
       )}
-      {clienteHallado && (
+      {clienteHallado?.party && (
         <PreferenciasCliente
           key={clienteHallado.party}
           partyId={clienteHallado.party}
@@ -598,35 +580,7 @@ export function ModalNuevoPedidoMesa({
   // Con cuenta y direcciones guardadas, el formulario de dirección aparece solo si elige «Dirección nueva»
   const mostrarFormDireccion = cuenta === null || direccionElegida !== null;
 
-  // ¿Quién pide? ('anon' | 'cliente' | 'personal')
-  const [pideMode, setPideMode] = useState<'anon' | 'cliente' | 'personal'>(
-    pedidoRepetir?.es_personal ? 'personal' : 'anon',
-  );
-  const [pideOpen, setPideOpen] = useState(false);
-  const [pideQ, setPideQ] = useState('');
-  const [clienteEncontrado, setClienteEncontrado] = useState<{
-    nombre: string;
-    telefono: string;
-    puntos: number;
-    partyId: string;
-  } | null>(null);
-  // Cliente con cuenta de «¿Quién pide?» que viaja como clientePartyId. Si el paso de datos ya identificó
-  // a una cuenta por celular (delivery/recoger), esa gana y no se envía este.
-  const clientePideId =
-    pideMode === 'cliente' &&
-    clienteEncontrado?.partyId &&
-    !(modalidad !== 'local' && cuenta !== null)
-      ? clienteEncontrado.partyId
-      : undefined;
-  const [resultadosCliente, setResultadosCliente] = useState<ClienteBuscado[]>([]);
-  const [buscandoCliente, setBuscandoCliente] = useState(false);
-  const [errorBuscarCliente, setErrorBuscarCliente] = useState(false);
-  // Último texto que ya tiene respuesta (evita mostrar «no hay cuenta» mientras se escribe)
-  const [consultaResuelta, setConsultaResuelta] = useState('');
-  // Enter o «Buscar» fuerzan la búsqueda sin esperar el debounce
-  const [tickBuscarCliente, setTickBuscarCliente] = useState(0);
-  const buscarYaRef = useRef(false);
-  const reqClienteRef = useRef(0);
+  const [cambiandoTrabajador, setCambiandoTrabajador] = useState(false);
 
   // Personal activo
   const [listaPersonal, setListaPersonal] = useState<PersonalItem[]>([]);
@@ -644,8 +598,8 @@ export function ModalNuevoPedidoMesa({
       });
   }, []);
   useEffect(() => {
-    if (paso === 'staff' || pideMode === 'personal' || pideOpen) cargarPersonal();
-  }, [paso, pideMode, pideOpen, cargarPersonal]);
+    if (paso === 'staff' || pideMode === 'personal') cargarPersonal();
+  }, [paso, pideMode, cargarPersonal]);
   const avisoErrorPersonal = errorPersonal ? (
     <div role="alert" data-testid="personal-error" style={{ fontSize: '12px', color: 'var(--cp-rust)', fontWeight: 700, display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
       <span>No se pudo cargar la lista del personal.</span>
@@ -654,62 +608,6 @@ export function ModalNuevoPedidoMesa({
       </button>
     </div>
   ) : null;
-
-  const personalFiltrado = useMemo(() => {
-    const q = busquedaPersonal.toLowerCase().trim();
-    if (!q) return listaPersonal;
-    return listaPersonal.filter(
-      (u) =>
-        u.nombre.toLowerCase().includes(q) ||
-        String((u as any).dni || '').toLowerCase().includes(q) ||
-        (u.rol || '').toLowerCase().includes(q),
-    );
-  }, [listaPersonal, busquedaPersonal]);
-
-  // Cliente con cuenta: busca mientras escribe (desde 2 caracteres, 300 ms). Solo vale la última respuesta.
-  useEffect(() => {
-    const q = pideQ.trim();
-    const reqId = ++reqClienteRef.current;
-    if (pideMode !== 'cliente' || !pideOpen || q.length < 2) {
-      buscarYaRef.current = false;
-      setResultadosCliente([]);
-      setBuscandoCliente(false);
-      setErrorBuscarCliente(false);
-      return;
-    }
-    setBuscandoCliente(true);
-    setErrorBuscarCliente(false);
-    const timer = setTimeout(async () => {
-      try {
-        const res: any = await api.get(`/admin/clientes?q=${encodeURIComponent(q)}`);
-        if (reqId !== reqClienteRef.current) return;
-        const list: any[] = Array.isArray(res) ? res : res?.items || [];
-        setResultadosCliente(
-          list.slice(0, 6).map((c) => ({
-            nombre: c.nombre || `${c.nombres || ''} ${c.apellidos || ''}`.trim(),
-            telefono: c.telefono || '',
-            puntos: Number(c.puntos || 0),
-            partyId: c.id != null ? String(c.id) : '',
-          })),
-        );
-        setConsultaResuelta(q);
-      } catch {
-        if (reqId !== reqClienteRef.current) return;
-        setResultadosCliente([]);
-        setErrorBuscarCliente(true);
-        setConsultaResuelta(q);
-      } finally {
-        if (reqId === reqClienteRef.current) setBuscandoCliente(false);
-      }
-    }, buscarYaRef.current ? 0 : 300);
-    buscarYaRef.current = false;
-    return () => clearTimeout(timer);
-  }, [pideQ, pideMode, pideOpen, tickBuscarCliente]);
-
-  const forzarBusquedaCliente = () => {
-    buscarYaRef.current = true;
-    setTickBuscarCliente((n) => n + 1);
-  };
 
   // Carta y productos
   const [cargandoCarta, setCargandoCarta] = useState(false);
@@ -1030,8 +928,7 @@ export function ModalNuevoPedidoMesa({
     lineas,
     cliNombre,
     cliTelefono,
-    pideMode,
-    clienteEncontrado,
+    pideMode: pideMode === 'personal' ? 'personal' : 'anon',
     staffElegido,
     cuponAplicado,
     personasTxt,
@@ -1070,8 +967,8 @@ export function ModalNuevoPedidoMesa({
     setLineas(Array.isArray(c.lineas) ? c.lineas : []);
     setCliNombre(c.cliNombre ?? '');
     setCliTelefono(c.cliTelefono ?? '');
-    if (c.pideMode) setPideMode(c.pideMode);
-    setClienteEncontrado(c.clienteEncontrado ?? null);
+    setPideMode(c.pideMode === 'personal' ? 'personal' : 'anon');
+    setCambiandoTrabajador(false);
     setStaffElegido(c.staffElegido ?? null);
     setCuponAplicado(c.cuponAplicado ?? null);
     setPersonasTxt(c.personasTxt ?? '');
@@ -1398,18 +1295,14 @@ export function ModalNuevoPedidoMesa({
 
   const montoPersonal = colaboradorPrevia ? (descuentoPersonal?.monto ?? 0) : 0;
   const personalSinConfirmar = !!colaboradorPrevia && descuentoPersonal === null && lineas.some((l) => !l.cortesia);
-  // Canje de puntos: solo con la cuenta elegida (local: «¿Quién pide?»; llevar/delivery: celular con cuenta), sin cupón
-  // y fuera del personal. El total y el plan de pago salen NETOS (1 punto = S/ 1).
+  // Canje de puntos: solo con la cuenta activa identificada por celular, sin cupón y fuera del personal.
+  // El total y el plan de pago salen NETOS (1 punto = S/ 1).
   const cuentaPuntos =
     extra || edicion
       ? null
-      : modalidad === 'local'
-        ? pideMode === 'cliente' && clienteEncontrado
-          ? { partyId: clienteEncontrado.partyId, saldo: clienteEncontrado.puntos }
-          : null
-        : cuenta
-          ? { partyId: cuenta.party, saldo: cuenta.puntos }
-          : null;
+      : cuenta
+        ? { partyId: cuenta.party, saldo: cuenta.puntos }
+        : null;
   const motivoCanje = motivoSinCanje({
     personal: pideMode === 'personal',
     tieneCuenta: !!cuentaPuntos,
@@ -1515,27 +1408,20 @@ export function ModalNuevoPedidoMesa({
     }
   }, [firmaPedido, cuponAplicado]);
 
-  // Mesa: el nombre es obligatorio (boleta, etiqueta y lista). Con cuenta sale de la cuenta; con personal,
-  // del colaborador; sin cuenta se escribe. El celular es obligatorio sin cuenta (con cuenta sale de ella; el
-  // personal usa la ficha del trabajador y aquí es opcional).
-  const nombreMesaDeCuenta = pideMode === 'cliente' && clienteEncontrado ? clienteEncontrado.nombre : null;
+  // Mesa: el nombre es obligatorio (boleta, etiqueta y lista). Con cuenta sale de la cuenta (editable); con
+  // personal, del colaborador; sin cuenta se escribe. El celular identifica al cliente; el personal usa la
+  // ficha del trabajador y aquí es opcional.
   const nombreMesaDeStaff = pideMode === 'personal' && staffElegido ? staffElegido.nombre : null;
-  const nombreMesaFijo = nombreMesaDeCuenta ?? nombreMesaDeStaff;
+  const nombreMesaFijo = nombreMesaDeStaff;
   const nombreMesa = (nombreMesaFijo ?? cliNombre).trim();
   const errorNombreMesa =
-    pideMode === 'cliente'
-      ? clienteEncontrado
-        ? null
-        : 'Busca y elige la cuenta del cliente'
-      : nombreMesa.length >= 2
-        ? null
-        : 'Escribe el nombre del cliente (mínimo 2 letras)';
+    nombreMesa.length >= 2 ? null : 'Escribe el nombre del cliente (mínimo 2 letras)';
   const telefonoMesa = cliTelefono.replace(/\D/g, '');
   const celularReal = /^9\d{8}$/.test(telefonoMesa) && telefonoMesa !== '999999999';
   // El celular es opcional en mesa (sin él no suma puntos); si se escribe, debe ser real
   const telefonoMesaValido = telefonoMesa === '' || celularReal;
-  // En la lista de espera el celular es obligatorio siempre (con cuenta sale de ella)
-  const telefonoEspera = (pideMode === 'cliente' ? (clienteEncontrado?.telefono ?? '') : telefonoMesa).replace(/\D/g, '');
+  // En la lista de espera el celular es obligatorio siempre
+  const telefonoEspera = telefonoMesa;
   const telefonoEsperaValido = /^9\d{8}$/.test(telefonoEspera) && telefonoEspera !== '999999999';
   const mensajeTelefonoMesa =
     'El teléfono debe tener 9 dígitos, empezar con 9 y ser un número real';
@@ -1569,7 +1455,7 @@ export function ModalNuevoPedidoMesa({
       mensaje: 'La lista de espera necesita el celular del cliente: 9 dígitos que empiecen con 9',
       foco: ['#np-telefono-mesa'],
     });
-  if (modalidad === 'local' && !extra && !enEspera && pideMode !== 'cliente' && !telefonoMesaValido)
+  if (modalidad === 'local' && !extra && !enEspera && !telefonoMesaValido)
     erroresEnvio.push({
       campo: 'telefono',
       mensaje: mensajeTelefonoMesa,
@@ -1749,22 +1635,20 @@ export function ModalNuevoPedidoMesa({
               ? { pagoPersonal: { modo: pagoPersonal === 'ahora' ? 'AHORA' : 'CREDITO', ...(pagoPersonal === 'ahora' ? { medio: medioPersonal, pagaCon: medioPersonal === 'EFECTIVO' ? Math.round(Number(cliPagaCon) * 100) / 100 : undefined } : {}) } }
               : {}),
             colaboradorPartyId: staffElegido?.partyId,
-            clientePartyId: clientePideId,
+            clientePartyId: cuenta?.party || undefined,
             comprobante: aComprobanteAlta(valorComp),
             // «Pagar al final»: sin plan, se cobra al cerrar la cuenta. «Pagar ahora»: plan que suma venta + propina
             pago: pagaAhora
               ? { metodo: metodoPrincipalAhora, pagaCon: pagaConValido(), plan: planAhora }
               : { metodo: 'EFECTIVO' as const },
             ...(propinaCobrable > 0 ? { propina: propinaCobrable } : {}),
-            // Con cuenta el nombre y el teléfono salen de la cuenta; sin cuenta va el nombre que escribe el mozo
+            // El celular (cuenta o invitado) identifica al cliente; el nombre se autocompleta y es editable
             cliente: enEspera
               ? { nombre: nombreMesa, telefono: telefonoEspera }
-              : pideMode === 'cliente'
-                ? undefined
-                : {
-                    nombre: nombreMesa,
-                    telefono: telefonoMesaValido && telefonoMesa ? telefonoMesa : undefined,
-                  },
+              : {
+                  nombre: nombreMesa,
+                  telefono: telefonoMesaValido && telefonoMesa ? telefonoMesa : undefined,
+                },
           },
           idempotencyKey,
         );
@@ -1825,7 +1709,7 @@ export function ModalNuevoPedidoMesa({
             comprobante: aComprobanteAlta(valorComp),
             // Solo con cuenta: el pedido suma puntos y guarda la dirección en su libreta
             clienteTelefono: cuenta ? telCli : undefined,
-            clientePartyId: clientePideId,
+            clientePartyId: cuenta?.party || undefined,
           },
           idempotencyKey,
         );
@@ -2393,6 +2277,7 @@ export function ModalNuevoPedidoMesa({
                       className="np-eleccion-tarjeta np-eleccion-tarjeta--equipo"
                       onClick={() => {
                         setPideMode('personal');
+                        setCambiandoTrabajador(false);
                         setPaso('staff');
                       }}
                     >
@@ -2465,7 +2350,14 @@ export function ModalNuevoPedidoMesa({
                       <button
                         key={u.partyId}
                         type="button"
-                        onClick={() => setStaffElegido(u)}
+                        onClick={() => {
+                          setStaffElegido(u);
+                          if (cambiandoTrabajador) {
+                            setCliNombre(`${u.nombre} (personal)`);
+                            setCambiandoTrabajador(false);
+                            setPaso('items');
+                          }
+                        }}
                         style={{
                           minHeight: '52px',
                           padding: '8px 14px',
@@ -2503,7 +2395,7 @@ export function ModalNuevoPedidoMesa({
                   })}
               </div>
 
-              {staffElegido && (
+              {staffElegido && !cambiandoTrabajador && (
                 <div
                   style={{
                     borderTop: '1px solid var(--cp-line)',
@@ -3506,7 +3398,7 @@ export function ModalNuevoPedidoMesa({
                   </div>
                 )}
 
-                {/* Mesa y «Pide» en una fila de chips */}
+                {/* Mesa y personal en una fila de chips */}
                 {!edicion && !extra && (
                 <div className="np-chips">
                 {/* Cabecera del carrito: Mesa / Cambiar */}
@@ -3532,48 +3424,44 @@ export function ModalNuevoPedidoMesa({
                   </button>
                 </div>
 
-                {/* Mesa: nombre y celular obligatorios (boleta, etiqueta, lista y puntos) */}
+                {/* Mesa: nombre y celular (boleta, etiqueta, lista y puntos) */}
                 {modalidad === 'local' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                    {pideMode !== 'cliente' && (
-                      <>
-                        <label htmlFor="np-telefono-mesa" style={{ fontWeight: 700, fontSize: '12px', color: 'var(--cp-navy)' }}>
-                          {pideMode === 'personal' ? 'Teléfono (opcional)' : enEspera ? 'Celular del cliente *' : 'Celular del cliente (opcional)'}
-                        </label>
-                        <input
-                          id="np-telefono-mesa"
-                          type="tel"
-                          inputMode="numeric"
-                          value={cliTelefono}
-                          onChange={(e) => setCliTelefono(celularAlEscribir(e.target.value))}
-                          placeholder="9 dígitos"
-                          aria-invalid={!telefonoMesaValido && (telefonoMesa !== '' || intentoEnvio)}
-                          style={{
-                            width: '100%',
-                            boxSizing: 'border-box',
-                            minHeight: '40px',
-                            borderRadius: '10px',
-                            border: `1.5px solid ${telefonoMesaValido || (telefonoMesa === '' && !intentoEnvio) ? 'var(--cp-line)' : 'var(--cp-rust)'}`,
-                            background: 'var(--cp-white)',
-                            padding: '0 12px',
-                            fontSize: '14px',
-                          }}
-                        />
-                        {telefonoMesa === '' && !enEspera && pideMode === 'anon' && !cuenta && <AvisoSinCelular />}
-                        {telefonoMesaValido || (telefonoMesa === '' && !intentoEnvio) ? (
-                          cuenta || buscandoCuenta || errorCuenta ? (
-                            avisoCuentaCelular
-                          ) : (
-                            <span style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>
-                              {telefonoMesa === '' ? '' : 'Le enviamos una encuesta por WhatsApp al terminar'}
-                            </span>
-                          )
-                        ) : (
-                          <span role="alert" style={{ fontSize: '11px', color: 'var(--cp-rust)', fontWeight: 700 }}>
-                            {mensajeTelefonoMesa}
-                          </span>
-                        )}
-                      </>
+                    <label htmlFor="np-telefono-mesa" style={{ fontWeight: 700, fontSize: '12px', color: 'var(--cp-navy)' }}>
+                      {pideMode === 'personal' ? 'Teléfono (opcional)' : enEspera ? 'Celular del cliente *' : 'Celular del cliente (opcional)'}
+                    </label>
+                    <input
+                      id="np-telefono-mesa"
+                      type="tel"
+                      inputMode="numeric"
+                      value={cliTelefono}
+                      onChange={(e) => setCliTelefono(celularAlEscribir(e.target.value))}
+                      placeholder="9 dígitos"
+                      aria-invalid={!telefonoMesaValido && (telefonoMesa !== '' || intentoEnvio)}
+                      style={{
+                        width: '100%',
+                        boxSizing: 'border-box',
+                        minHeight: '40px',
+                        borderRadius: '10px',
+                        border: `1.5px solid ${telefonoMesaValido || (telefonoMesa === '' && !intentoEnvio) ? 'var(--cp-line)' : 'var(--cp-rust)'}`,
+                        background: 'var(--cp-white)',
+                        padding: '0 12px',
+                        fontSize: '14px',
+                      }}
+                    />
+                    {telefonoMesa === '' && !enEspera && pideMode !== 'personal' && !cuenta && <AvisoSinCelular />}
+                    {telefonoMesaValido || (telefonoMesa === '' && !intentoEnvio) ? (
+                      cuenta || invitado || buscandoCuenta || errorCuenta ? (
+                        avisoCuentaCelular
+                      ) : (
+                        <span style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>
+                          {telefonoMesa === '' ? '' : 'Le enviamos una encuesta por WhatsApp al terminar'}
+                        </span>
+                      )
+                    ) : (
+                      <span role="alert" style={{ fontSize: '11px', color: 'var(--cp-rust)', fontWeight: 700 }}>
+                        {mensajeTelefonoMesa}
+                      </span>
                     )}
                     <label htmlFor="np-nombre-mesa" style={{ fontWeight: 700, fontSize: '12px', color: 'var(--cp-navy)' }}>
                       Nombre del cliente *
@@ -3583,7 +3471,7 @@ export function ModalNuevoPedidoMesa({
                         id="np-nombre-mesa"
                         style={{ fontWeight: 800, fontSize: '14px', color: 'var(--cp-navy)' }}
                       >
-                        {nombreMesa || 'Elige la cuenta del cliente'}
+                        {nombreMesa || 'Elige al trabajador'}
                       </div>
                     ) : (
                       <input
@@ -3613,20 +3501,18 @@ export function ModalNuevoPedidoMesa({
                   </div>
                 )}
 
-                {/* ¿Quién pide? (Sin cuenta / Cliente con cuenta / Personal) */}
-                {!pideOpen ? (
+                {/* Pedido del personal: trabajador elegido y opción de cambiarlo sin perder el carrito */}
+                {pideMode === 'personal' && staffElegido && (
                   <div className="np-chip-pide">
                     <span>
-                      <b>Pide:</b>{' '}
-                      {pideMode === 'personal' && staffElegido
-                        ? `${staffElegido.nombre} (personal · con descuento)`
-                        : pideMode === 'cliente' && clienteEncontrado
-                        ? `Cliente: ${clienteEncontrado.nombre} (${clienteEncontrado.puntos} pts)`
-                        : 'Cliente nuevo'}
+                      <b>Personal:</b> {staffElegido.nombre} (con descuento)
                     </span>
                     <button
                       type="button"
-                      onClick={() => setPideOpen(true)}
+                      onClick={() => {
+                        setCambiandoTrabajador(true);
+                        setPaso('staff');
+                      }}
                       style={{
                         minHeight: '30px',
                         padding: '0 10px',
@@ -3641,276 +3527,6 @@ export function ModalNuevoPedidoMesa({
                     >
                       Cambiar
                     </button>
-                  </div>
-                ) : (
-                  <div
-                    className="np-pide-abierto"
-                    style={{
-                      background: 'var(--cp-cream)',
-                      border: '1px solid var(--cp-line)',
-                      borderRadius: '12px',
-                      padding: '10px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '8px',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontSize: '11px',
-                          fontWeight: 800,
-                          color: 'var(--cp-soft)',
-                        }}
-                      >
-                        ¿QUIÉN PIDE?
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setPideOpen(false)}
-                        style={{
-                          minHeight: '28px',
-                          padding: '0 8px',
-                          borderRadius: '9999px',
-                          border: '1px solid var(--cp-line)',
-                          background: 'transparent',
-                          color: 'var(--cp-navy)',
-                          fontSize: '11px',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        Listo
-                      </button>
-                    </div>
-                    <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                      {[
-                        { id: 'anon', n: 'Cliente nuevo' },
-                        { id: 'cliente', n: 'Cliente con cuenta (celular)' },
-                        { id: 'personal', n: 'Personal' },
-                      ].map((m) => {
-                        const on = pideMode === m.id;
-                        return (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() => {
-                              setPideMode(m.id as any);
-                              if (m.id === 'anon') {
-                                setStaffElegido(null);
-                                setClienteEncontrado(null);
-                                setPideOpen(false);
-                              }
-                            }}
-                            style={{
-                              minHeight: '34px',
-                              padding: '0 10px',
-                              borderRadius: '9999px',
-                              border: '1.5px solid var(--cp-navy)',
-                              background: on ? 'var(--cp-navy)' : 'transparent',
-                              color: on ? 'var(--cp-cream)' : 'var(--cp-navy)',
-                              fontWeight: 700,
-                              fontSize: '11px',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            {m.n}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {pideMode === 'anon' && (
-                      <div style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>
-                        Pedido sin cuenta: no suma puntos ni aplica descuento de personal.
-                      </div>
-                    )}
-
-                    {pideMode === 'cliente' && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                        <div style={{ display: 'flex', gap: '6px' }}>
-                          <input
-                            type="search"
-                            autoFocus
-                            inputMode={/^\d*$/.test(pideQ.trim()) ? 'numeric' : 'search'}
-                            value={pideQ}
-                            onChange={(e) => setPideQ(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                forzarBusquedaCliente();
-                              }
-                            }}
-                            placeholder="Nombre o celular del cliente"
-                            aria-label="Buscar cliente por nombre o celular"
-                            style={{
-                              flex: 1,
-                              boxSizing: 'border-box',
-                              minHeight: '44px',
-                              borderRadius: '8px',
-                              border: '1.5px solid var(--cp-line)',
-                              background: 'var(--cp-white)',
-                              padding: '0 8px',
-                              fontSize: '12px',
-                            }}
-                          />
-                          <button
-                            type="button"
-                            onClick={forzarBusquedaCliente}
-                            style={{
-                              minHeight: '44px',
-                              padding: '0 10px',
-                              borderRadius: '8px',
-                              border: '1.5px solid var(--cp-navy)',
-                              background: 'transparent',
-                              fontWeight: 700,
-                              fontSize: '12px',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            Buscar
-                          </button>
-                        </div>
-                        {buscandoCliente && (
-                          <div style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>Buscando…</div>
-                        )}
-                        {errorBuscarCliente && (
-                          <div style={{ fontSize: '11px', color: 'var(--cp-rust)', fontWeight: 700 }}>
-                            No se pudo buscar. Intenta de nuevo.
-                          </div>
-                        )}
-                        {!buscandoCliente && !errorBuscarCliente && consultaResuelta === pideQ.trim() && resultadosCliente.length === 0 && (
-                          <div style={{ fontSize: '11px', color: 'var(--cp-rust)', fontWeight: 700 }}>
-                            No hay cuenta con ese nombre o celular.
-                          </div>
-                        )}
-                        {!buscandoCliente && resultadosCliente.length > 0 && (
-                          <div
-                            style={{
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '4px',
-                              maxHeight: '180px',
-                              overflowY: 'auto',
-                            }}
-                          >
-                            {resultadosCliente.map((c, idx) => (
-                              <button
-                                key={`${c.partyId}-${idx}`}
-                                type="button"
-                                onClick={() => {
-                                  setClienteEncontrado({ nombre: c.nombre, telefono: c.telefono, puntos: c.puntos, partyId: c.partyId });
-                                  setPideQ('');
-                                  setPideOpen(false);
-                                }}
-                                style={{
-                                  minHeight: '44px',
-                                  padding: '6px 8px',
-                                  borderRadius: '8px',
-                                  border: '1px solid var(--cp-line)',
-                                  background: 'var(--cp-white)',
-                                  display: 'flex',
-                                  justifyContent: 'space-between',
-                                  alignItems: 'center',
-                                  gap: '8px',
-                                  fontSize: '12px',
-                                  cursor: 'pointer',
-                                  textAlign: 'left',
-                                }}
-                              >
-                                <b>{c.nombre}</b>
-                                <span style={{ color: 'var(--cp-soft)', whiteSpace: 'nowrap' }}>
-                                  {c.telefono ? `${c.telefono} · ` : ''}{c.puntos} pts
-                                </span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {pideMode === 'personal' && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                        <input
-                          type="search"
-                          autoFocus
-                          value={busquedaPersonal}
-                          onChange={(e) => setBusquedaPersonal(e.target.value)}
-                          placeholder="Buscar por usuario o nombre"
-                          aria-label="Buscar personal"
-                          style={{
-                            width: '100%',
-                            boxSizing: 'border-box',
-                            minHeight: '44px',
-                            borderRadius: '8px',
-                            border: '1.5px solid var(--cp-line)',
-                            background: 'var(--cp-white)',
-                            padding: '0 8px',
-                            fontSize: '12px',
-                          }}
-                        />
-                        <div style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>
-                          {personalFiltrado.length} {personalFiltrado.length === 1 ? 'resultado' : 'resultados'}
-                        </div>
-                        {avisoErrorPersonal}
-                        {personalFiltrado.length === 0 && !errorPersonal && (
-                          <div style={{ fontSize: '11px', color: 'var(--cp-rust)', fontWeight: 700 }}>
-                            Sin resultados
-                          </div>
-                        )}
-                        <div
-                          style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '4px',
-                            maxHeight: '140px',
-                            overflowY: 'auto',
-                          }}
-                        >
-                          {personalFiltrado
-                            .map((u) => {
-                              const qPersonal = busquedaPersonal.toLowerCase().trim();
-                              const on = String(staffElegido?.partyId) === String(u.partyId);
-                              return (
-                                <button
-                                  key={u.partyId}
-                                  type="button"
-                                  onClick={() => {
-                                    setStaffElegido(u);
-                                    setPideOpen(false);
-                                  }}
-                                  style={{
-                                    padding: '6px 8px',
-                                    borderRadius: '8px',
-                                    border: on
-                                      ? '1.5px solid var(--cp-orange)'
-                                      : '1px solid var(--cp-line)',
-                                    background: on ? '#FFF1E8' : 'var(--cp-white)',
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    fontSize: '12px',
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  <b>{resaltarCoincidencia(u.nombre, qPersonal)}</b>
-                                  <span style={{ color: 'var(--cp-soft)' }}>
-                                    {(u as any).dni ? `@${(u as any).dni} · ` : ''}{resaltarCoincidencia(u.rol || '', qPersonal)}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                        </div>
-                        <div style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>
-                          El descuento de personal se aplica al pedido, ya sea que pague ahora o se cargue a su crédito.
-                        </div>
-                      </div>
-                    )}
                   </div>
                 )}
                 </div>
@@ -4423,8 +4039,8 @@ export function ModalNuevoPedidoMesa({
           extra
             ? `Vas a agregar al pedido ${extra.codigo} (${[extra.modalidad === 'MESA' ? extra.mesa_nombre || 'Mesa' : extra.modalidad === 'DELIVERY' ? 'Delivery' : 'Para llevar', extra.cliente_nombre].filter(Boolean).join(' · ')}). Cocina lo recibirá como EXTRA y suma a la cuenta del pedido.`
             : modalidad === 'local'
-            ? `${cuandoPaga === 'ahora' ? (canalActual === 'CAJA' ? 'El pedido se cobra ahora y sale a cocina. ' : 'El pedido sale a cocina y queda pagado por mozo, por verificar. ') : ''}Se enviarán los productos ${enEspera ? 'a la lista de espera de mesa (se asigna la mesa cuando se libere una)' : `para la mesa ${textoMesas}`}. Comenzará su preparación en cocina y se descontará el stock.${clientePideId && clienteEncontrado ? ` Pide ${clienteEncontrado.nombre}: el pedido suma sus puntos al cobrar.` : ''}`
-            : `Se registrará el pedido (${modalidad === 'delivery' ? 'Delivery' : 'Para llevar'}) a nombre de ${cliNombre || (clientePideId && clienteEncontrado ? clienteEncontrado.nombre : 'Cliente')} por S/ ${total.toFixed(2)}.`
+            ? `${cuandoPaga === 'ahora' ? (canalActual === 'CAJA' ? 'El pedido se cobra ahora y sale a cocina. ' : 'El pedido sale a cocina y queda pagado por mozo, por verificar. ') : ''}Se enviarán los productos ${enEspera ? 'a la lista de espera de mesa (se asigna la mesa cuando se libere una)' : `para la mesa ${textoMesas}`}. Comenzará su preparación en cocina y se descontará el stock.${cuenta ? ` Pide ${cuenta.nombre}: el pedido suma sus puntos al cobrar.` : ''}`
+            : `Se registrará el pedido (${modalidad === 'delivery' ? 'Delivery' : 'Para llevar'}) a nombre de ${cliNombre || cuenta?.nombre || 'Cliente'} por S/ ${total.toFixed(2)}.`
         }
         textoConfirmar={extra ? 'Sí, agregar' : modalidad === 'local' ? 'Sí, enviar comanda' : 'Sí, registrar'}
         textoNo={extra ? 'No, volver' : 'No, revisar'}

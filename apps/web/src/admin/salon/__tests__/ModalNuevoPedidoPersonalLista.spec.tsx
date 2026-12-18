@@ -17,12 +17,7 @@ vi.mock('../../creditos/creditosApi', () => ({ listarPersonalActivo: vi.fn() }))
 
 async function abrirPersonal() {
   render(<ModalNuevoPedidoMesa abierto={true} alCerrar={vi.fn()} pisos={[]} pasoInicial="modal" />);
-  fireEvent.click(screen.getByRole('button', { name: /Para llevar/ }));
-  fireEvent.change(screen.getByPlaceholderText('Ej.: María López'), { target: { value: 'Ana' } });
-  fireEvent.change(screen.getByPlaceholderText('9 dígitos'), { target: { value: '987654321' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Continuar a productos →' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Cambiar' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Personal' }));
+  fireEvent.click(screen.getByRole('button', { name: /Pedido del personal/ }));
 }
 
 describe('Pedido del personal: carga de la lista de trabajadores', () => {

@@ -13,6 +13,7 @@ import { NombreCliente } from './TarjetaPedidoCaja';
 import { ChipCobroMozo } from './PedidosAdminView';
 import { esPorCobrar, totalDe } from './resumenDia';
 import { suma, type Cuenta } from './agruparCuentas';
+import { entregablesEnLote } from './accionesCaja';
 
 /** Productos que se ven por pedido dentro de la cuenta antes del «+N más» (la tarjeta no crece sin límite). */
 export const MAX_PRODUCTOS_SECCION = 3;
@@ -65,6 +66,8 @@ export interface TarjetaCuentaCajaProps {
   accionDe: (p: Pedido) => AccionCaja | null | undefined;
   alAccion?: (pedido: Pedido, accion: AccionCaja) => void;
   alComerLocal?: () => void;
+  /** «ENTREGAR TODO»: entrega los LISTO de la cuenta (se muestra solo si son 2 o más). */
+  alEntregarTodo?: (pedidos: Pedido[]) => Promise<void>;
   /** Para pruebas: instante actual en ms. */
   ahora?: number;
 }
@@ -74,7 +77,7 @@ export interface TarjetaCuentaCajaProps {
  * sección por pedido con su código, estado, pago, productos y su propia acción; al pie, el total de la cuenta.
  * Tocar el encabezado abre el original; tocar una sección abre ese pedido. Las acciones secundarias van en «⋯» por sección.
  */
-export function TarjetaCuentaCaja({ cuenta, seleccionadoId, resaltados, puedeCambiarPago, cajaCerradaEspera, alSeleccionar, accionDe, alAccion, alComerLocal, ahora }: TarjetaCuentaCajaProps) {
+export function TarjetaCuentaCaja({ cuenta, seleccionadoId, resaltados, puedeCambiarPago, cajaCerradaEspera, alSeleccionar, accionDe, alAccion, alComerLocal, alEntregarTodo, ahora }: TarjetaCuentaCajaProps) {
   const raiz = cuenta.miembros.find((m) => String(m.id) === cuenta.raizId) ?? cuenta.miembros[0];
   const clave = claveModalidad(raiz.modalidad);
   const conMesa = !!raiz.mesa_nombre?.trim() && (clave === 'MESA' || /^en espera/i.test(raiz.mesa_nombre));
@@ -92,6 +95,16 @@ export function TarjetaCuentaCaja({ cuenta, seleccionadoId, resaltados, puedeCam
   const visual = estadoVisual(vivo);
   const rotulo = clave === 'DELIVERY' ? 'DELIVERY' : clave === 'MESA' ? 'MESA' : clave === 'LLEVAR' ? 'PARA LLEVAR' : clave === 'COMER_LOCAL' ? 'COMER EN EL LOCAL' : 'EN EL LOCAL';
   const extras = cuenta.miembros.length - 1;
+  const entregables = entregablesEnLote(cuenta.miembros, (m) => accionDe(m) != null);
+  const [entregando, setEntregando] = useState(false);
+  const entregarTodo = async () => {
+    setEntregando(true);
+    try {
+      await alEntregarTodo?.(entregables);
+    } finally {
+      setEntregando(false);
+    }
+  };
 
   return (
     <div
@@ -197,6 +210,22 @@ export function TarjetaCuentaCaja({ cuenta, seleccionadoId, resaltados, puedeCam
           </button>
         )}
       </div>
+
+      {alEntregarTodo && entregables.length >= 2 && (
+        <div className="cj2-cta-todo">
+          <button
+            type="button"
+            className="cj2-accion cj2-cta-accion"
+            data-testid="entregar-todo"
+            aria-label={`Entregar todo: ${entregables.length} pedidos de la cuenta`}
+            disabled={entregando}
+            style={{ background: '#2F7A45', color: '#FFFFFF' }}
+            onClick={() => void entregarTodo()}
+          >
+            ENTREGAR TODO
+          </button>
+        </div>
+      )}
 
       <div className="cj2-cta-pie" data-testid="total-cuenta">
         <span>Total de la cuenta: <strong>{soles(total)}</strong></span>

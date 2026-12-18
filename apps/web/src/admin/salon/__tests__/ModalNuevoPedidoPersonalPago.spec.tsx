@@ -40,13 +40,9 @@ function sesion(permisos: string[]) {
 /** Para llevar, pedido del personal (María Soto) con un café, hasta el formulario final */
 async function llegarAlFormularioFinal() {
   render(<ModalNuevoPedidoMesa abierto={true} alCerrar={vi.fn()} pisos={[]} pasoInicial="modal" />);
-  fireEvent.click(screen.getByRole('button', { name: /Para llevar/ }));
-  fireEvent.change(screen.getByPlaceholderText('Ej.: María López'), { target: { value: 'Ana' } });
-  fireEvent.change(screen.getByPlaceholderText('9 dígitos'), { target: { value: '987654321' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Continuar a productos →' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Cambiar' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Personal' }));
+  fireEvent.click(screen.getByRole('button', { name: /Pedido del personal/ }));
   fireEvent.click(await screen.findByRole('button', { name: /María Soto/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /Para llevar \(sin mesa\)/ }));
   fireEvent.click(await screen.findByText('Café Americano'));
   fireEvent.change(await screen.findByPlaceholderText('Ej.: Lucía o Mesa 4'), { target: { value: 'María' } });
   fireEvent.click(screen.getByText('Agregar al pedido'));

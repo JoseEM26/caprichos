@@ -17,9 +17,13 @@ export const esEfectivoFinalizado = (p: Pedido): boolean =>
 /** El reloj de espera ya no corre: entregado, anulado o rechazado (aunque falte recibir el efectivo). */
 export const terminoSuEspera = (p: Pedido) => ESTADOS_CERRADOS.includes(mayus(p.estado));
 
-export const esCerrado = (p: Pedido) => ESTADOS_CERRADOS.includes(mayus(p.estado)) && !esEfectivoPorRecibir(p);
-
 const tieneCoordinado = (p: Pedido) => Boolean(p.pago_coordinado_en) || mayus(p.pago_estado) === 'COORDINADO';
+
+/** Entregado (no delivery) que aún no está cobrado ni coordinado: sigue activo en Caja hasta cobrarlo (mesa se cobra al final). */
+export const esEntregadoPorCobrar = (p: Pedido): boolean =>
+  mayus(p.estado) === 'ENTREGADO' && mayus(p.modalidad) !== 'DELIVERY' && mayus(p.pago_estado) !== 'PAGADO' && !tieneCoordinado(p);
+
+export const esCerrado = (p: Pedido) => ESTADOS_CERRADOS.includes(mayus(p.estado)) && !esEfectivoPorRecibir(p) && !esEntregadoPorCobrar(p);
 
 /** Lo que Caja debe confirmar: pedido fuera del local, nuevo, sin pagar ni coordinar. */
 export function esPorConfirmar(p: Pedido): boolean {
@@ -96,6 +100,9 @@ export function estadoVisual(p: Pedido): EstadoVisual {
   }
   if (esEfectivoFinalizado(p)) {
     return { clave: 'entregado', l: 'Finalizado', bg: 'var(--cp-line, #E3D6C6)', fg: 'var(--cp-navy, #0B2C3E)', barra: '#D9CFC2' };
+  }
+  if (esEntregadoPorCobrar(p)) {
+    return { clave: 'entregado', l: 'Entregado · por cobrar', bg: 'var(--cp-line, #E3D6C6)', fg: 'var(--cp-navy, #0B2C3E)', barra: '#D9CFC2' };
   }
   if (esPorConfirmar(p)) {
     return { clave: 'pendiente', l: 'Por confirmar', bg: 'var(--cp-orange, #E67929)', fg: 'var(--cp-navy, #0B2C3E)', barra: '#E67929' };
