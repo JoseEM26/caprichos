@@ -43,6 +43,7 @@ import { CrearPedidoDto, EntregaDto, LineaPedidoDto, RegaloElegidoDto } from './
 import { generarTokenSeguimiento } from './seguimiento.tokens';
 import { RedisService } from '../../comun/redis/redis.service';
 import { textoParecePunto } from '../clientes/direcciones-cliente.service';
+import { celularCajaCanonico, digitosCelularCaja, esCelularExtranjero } from '../clientes/celular-caja.util';
 import { AvisosInternosService } from '../chatbot/avisos-internos/avisos-internos.service';
 import { AvisosPedidoService } from '../chatbot/servicios/avisos-pedido.service';
 import { TELEFONO_PLACEHOLDER, tieneTelefonoReal } from '../chatbot/utilidades/enmascarar.util';
@@ -448,16 +449,19 @@ export class PedidosService {
     const canal = origen?.canal ?? 'CARTA';
     if (canal === 'MOZO' || canal === 'CAJA') {
       if (!this.direcciones) return null;
+      // Celular extranjero: no hay cuenta ni puntos (ni se crea party); solo queda como contacto del pedido
+      const canonicoCliente = celularCajaCanonico(dto.clienteTelefono);
+      if (esCelularExtranjero(canonicoCliente) || esCelularExtranjero(celularCajaCanonico(dto.cliente?.telefono))) return null;
       const noEncontrado = () =>
         new NotFoundException({
           codigo: 'CLIENTE_NO_ENCONTRADO',
           mensaje: 'No hay una cuenta de cliente con ese celular. Puedes atender como invitado.',
         });
       if (dto.clienteTelefono) {
-        const partyId = await this.direcciones.resolverPartyPorTelefono(dto.clienteTelefono);
+        const partyId = await this.direcciones.resolverPartyPorTelefono(canonicoCliente ?? dto.clienteTelefono);
         if (partyId) return partyId;
         // Sin cuenta: el celular suma puntos en un party de puntos (si es inválido o la cuenta está desactivada, no)
-        const nuevo = (await this.puntosParty?.resolverOCrear(dto.clienteTelefono)) ?? null;
+        const nuevo = (await this.puntosParty?.resolverOCrear(canonicoCliente ?? dto.clienteTelefono)) ?? null;
         if (!nuevo) throw noEncontrado();
         return nuevo;
       }
@@ -1169,11 +1173,13 @@ export class PedidosService {
         dto.cliente?.nombre?.trim() ||
         origen?.mesaNombre ||
         (dto.mesa ? `Mesa ${dto.mesa}` : 'Mesa');
-      telefonoLimpio = dto.cliente?.telefono?.trim() || null;
-      if (telefonoLimpio && (!/^9\d{8}$/.test(telefonoLimpio) || telefonoLimpio === TELEFONO_PLACEHOLDER)) {
+      // Caja y mozo: celular peruano (9 dígitos) o internacional con «+» y código de país (forma canónica)
+      const telRaw = dto.cliente?.telefono?.trim() || '';
+      telefonoLimpio = telRaw ? celularCajaCanonico(telRaw) : null;
+      if (telRaw && !telefonoLimpio) {
         throw new BadRequestException({
           codigo: 'TELEFONO_INVALIDO',
-          mensaje: 'El teléfono debe tener 9 dígitos, empezar con 9 y ser un número real',
+          mensaje: 'Celular peruano de 9 dígitos que empieza con 9, o internacional con + y código de país',
         });
       }
     } else {
@@ -1309,14 +1315,15 @@ export class PedidosService {
           mensaje: 'Escribe el nombre del cliente (mínimo 2 letras)',
         });
       }
-      const celularReal = !!telefonoLimpio && /^9\d{8}$/.test(telefonoLimpio) && telefonoLimpio !== TELEFONO_PLACEHOLDER;
+      const canonicoCaja = telefonoLimpio ? celularCajaCanonico(telefonoLimpio) : null;
       // Solo delivery exige celular; en mesa/llevar es opcional (sin él no suma puntos), pero si viene debe ser real
-      if (!celularReal && (dto.modalidad === 'DELIVERY' || telefonoLimpio)) {
+      if (!canonicoCaja && (dto.modalidad === 'DELIVERY' || telefonoLimpio)) {
         throw new BadRequestException({
           codigo: telefonoLimpio ? 'TELEFONO_INVALIDO' : 'CELULAR_REQUERIDO',
-          mensaje: 'El celular es obligatorio: 9 dígitos que empiecen con 9 (no vale 999999999)',
+          mensaje: 'El celular es obligatorio: 9 dígitos que empiecen con 9, o internacional con + y código de país (no vale 999999999)',
         });
       }
+      telefonoLimpio = canonicoCaja;
     }
 
     // 5.1. Calcular descuento (oferta/cupón según reglas de acumulación) en el servidor
@@ -1724,7 +1731,8 @@ export class PedidosService {
           cliente_party_id: clienteFinal,
           cliente_nombre: clienteNombre,
           // el relleno 999999999 no es un teléfono: el pedido queda sin teléfono (no recibe WhatsApp)
-          cliente_telefono: tieneTelefonoReal(telefonoLimpio) ? telefonoLimpio : null,
+          // Extranjero (+código): se guarda solo con dígitos, con su código de país
+          cliente_telefono: tieneTelefonoReal(telefonoLimpio) ? (telefonoLimpio?.startsWith('+') ? digitosCelularCaja(telefonoLimpio) : telefonoLimpio) : null,
           mesa_nombre: mesaNombreFinal,
           entrega_direccion: entrega?.direccion?.trim() || null,
           entrega_referencia: entrega?.referencia?.trim() || null,

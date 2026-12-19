@@ -422,6 +422,33 @@ describe('PedidosService', () => {
         expect(data.programado_para).toBeNull();
       });
 
+      it('programado con YAPE: queda PENDIENTE con el medio previsto YAPE (nunca PAGADO sin cobro)', async () => {
+        prismaMock.pedido.create.mockResolvedValue(creado('PROGRAMADO'));
+        const dtoYape: CrearPedidoDto = { ...pedidoBaseDto, modalidad: 'RECOGER', entrega: undefined, pago: { metodo: 'YAPE' } };
+        await service.crear(dtoYape, 'prog-yape', { canal: 'CAJA', usuarioPartyId: 7n, programadoPara: manana() });
+        const data = prismaMock.pedido.create.mock.calls.at(-1)[0].data;
+        expect(data.estado).toBe('PROGRAMADO');
+        expect(data.pago_estado).toBe('PENDIENTE');
+        expect(data.pago_metodo).toBe('YAPE');
+        expect(data.pago_preferido).toBe('YAPE');
+        expect(data.paga_con).toBeNull();
+      });
+
+      it('programado con plan multi-medio: el medio principal queda previsto y el pedido sigue PENDIENTE', async () => {
+        prismaMock.pedido.create.mockResolvedValue(creado('PROGRAMADO'));
+        prismaMock.pedidoPagoPlan.createMany = jest.fn();
+        const plan: CrearPedidoDto['pago']['plan'] = [
+          { medio: 'YAPE', monto: 20 },
+          { medio: 'EFECTIVO', monto: 8 },
+        ];
+        const dtoPlan: CrearPedidoDto = { ...pedidoBaseDto, modalidad: 'RECOGER', entrega: undefined, pago: { metodo: 'YAPE', plan, pagaCon: 10 } };
+        await service.crear(dtoPlan, 'prog-plan', { canal: 'CAJA', usuarioPartyId: 7n, programadoPara: manana() });
+        const data = prismaMock.pedido.create.mock.calls.at(-1)[0].data;
+        expect(data.pago_estado).toBe('PENDIENTE');
+        expect(data.pago_metodo).toBe('YAPE');
+        expect(data.pago_estado).not.toBe('PAGADO');
+      });
+
       it('carta, WhatsApp y bot no pueden programar: 403 y no se crea nada', async () => {
         for (const canal of ['CARTA', 'WHATSAPP', 'BOT'] as const) {
           await expect(service.crear(dtoRecoger, `prog-${canal}`, { canal, programadoPara: manana() })).rejects.toMatchObject({
@@ -892,6 +919,27 @@ describe('PedidosService', () => {
       it('sin dirección ni punto: 400 UBICACION_REQUERIDA', async () => {
         const dto: any = { ...pedidoBaseDto, entrega: { referencia: 'Frente al parque' } };
         await expect(service.crear(dto, 'idemp-sin-dir', { canal: 'CARTA' })).rejects.toMatchObject({ response: { codigo: 'UBICACION_REQUERIDA' } });
+      });
+    });
+
+    describe('celular internacional (+código de país) en Caja y en la carta', () => {
+      it('delivery de Caja con +52 se crea, guarda el número con código y no busca cuenta ni puntos', async () => {
+        prismaMock.pedido.create.mockResolvedValue({ id: 110n, codigo: 'CP-W110', estado: 'COLA', subtotal: 28.0, envio: 5, total: 33.0 });
+        const dto: any = { ...pedidoBaseDto, cliente: { nombre: 'Ana Ruiz', telefono: '+52 81 1037 9342' } };
+
+        await service.crear(dto, 'idemp-mx-1', { canal: 'CAJA', usuarioPartyId: 7n });
+
+        const data = prismaMock.pedido.create.mock.calls.at(-1)[0].data;
+        expect(data.cliente_telefono).toBe('528110379342');
+        expect(data.cliente_party_id ?? null).toBeNull();
+        expect(direccionesMock.resolverPartyPorTelefono).not.toHaveBeenCalled();
+        expect(partyPuntosMock.resolverOCrear).not.toHaveBeenCalled();
+      });
+
+      it('la carta pública sigue sin aceptar un número con +: TELEFONO_INVALIDO y no se crea', async () => {
+        const dto: any = { ...pedidoBaseDto, cliente: { nombre: 'Ana Ruiz', telefono: '+52 81 1037 9342' } };
+        await expect(service.crear(dto, 'idemp-mx-carta', { canal: 'CARTA' })).rejects.toMatchObject({ response: { codigo: 'TELEFONO_INVALIDO' } });
+        expect(prismaMock.pedido.create).not.toHaveBeenCalled();
       });
     });
 

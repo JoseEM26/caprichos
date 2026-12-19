@@ -106,9 +106,9 @@ export class AbrirPedidoMesaDto {
   @IsOptional()
   colaboradorPartyId?: number | string;
 
-  /** Celular (9 dígitos) de un cliente con cuenta: el pedido queda a su nombre y suma puntos al cobrar. Sin él: invitado. */
+  /** Celular (9 dígitos o internacional con «+») de un cliente con cuenta: el pedido queda a su nombre y suma puntos al cobrar. Sin él: invitado. */
   @IsOptional()
-  @Matches(/^9\d{8}$/, { message: 'El celular debe tener 9 dígitos y empezar con 9' })
+  @Matches(/^(9\d{8}|\+[\d\s()-]+)$/, { message: 'El celular debe tener 9 dígitos y empezar con 9, o un número internacional con + y código de país' })
   clienteTelefono?: string;
 
   /** Id del party de un cliente con cuenta (buscador de clientes). Con clienteTelefono gana el celular. */

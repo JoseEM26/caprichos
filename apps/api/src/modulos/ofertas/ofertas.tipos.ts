@@ -36,6 +36,9 @@ export interface OpcionDetalleCombo {
 /** Alternativa de una parte: producto y cantidad («si no hay stock, el cliente podrá elegir»). Mismo precio del combo. */
 export interface AlternativaParteItem extends OpcionDetalleCombo {
   cantidad: number;
+  /** Tamaño del combo en el que vale la alternativa; null = todos los tamaños. */
+  tamanoValorId?: string | null;
+  tamanoNombre?: string | null;
 }
 
 export interface ComboParteItem {
@@ -129,6 +132,8 @@ export interface OfertaItem {
   combosParte?: ComboParteItem[];
   /** Solo combos: se puede armar ahora (no cambia `activo`). */
   disponible?: boolean;
+  /** Solo combos con tamaños: si cada tamaño se puede armar ahora ({ tamanoValorId: boolean }). */
+  disponiblePorTamano?: Record<string, boolean>;
   motivoAgotado?: string | null;
   /** Solo panel: piezas del combo que lo bloquean y por qué («Agotado hasta 15:40», «Stock 0»). */
   piezasBloqueadas?: { productoId: string; nombre: string; motivo: string }[];

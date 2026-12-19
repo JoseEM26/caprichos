@@ -13,6 +13,8 @@ interface Props {
   /** Alternativas en orden: producto y cantidad (el cliente las elige si no hay stock del original). */
   alternativas: AlternativaParteItem[];
   productos: ProductoLista[];
+  /** Tamaños del combo (nombres). Con 2 o más, cada alternativa muestra «Vale para». */
+  tamanos?: string[];
   onCambiar: (alternativas: AlternativaParteItem[]) => void;
 }
 
@@ -30,7 +32,7 @@ const boton = {
 } as const;
 
 /** Reemplazos de una parte del combo: solo si no queda stock de lo principal, el cliente elige uno (mismo precio del combo). */
-export function AlternativasParte({ principalId, alternativas, productos, onCambiar }: Props) {
+export function AlternativasParte({ principalId, alternativas, productos, tamanos = [], onCambiar }: Props) {
   const [q, setQ] = useState('');
   const [aQuitar, setAQuitar] = useState<number | null>(null);
   const texto = q.trim().toLowerCase();
@@ -45,6 +47,9 @@ export function AlternativasParte({ principalId, alternativas, productos, onCamb
     const copia = [...alternativas];
     [copia[i], copia[i + dir]] = [copia[i + dir], copia[i]];
     onCambiar(copia);
+  };
+  const cambiarTamano = (i: number, valor: string) => {
+    onCambiar(alternativas.map((a, j) => (j === i ? { ...a, tamanoNombre: valor || null, tamanoValorId: null } : a)));
   };
   const cambiarCantidad = (i: number, valor: string) => {
     const n = Math.floor(Number(valor));
@@ -62,6 +67,22 @@ export function AlternativasParte({ principalId, alternativas, productos, onCamb
         <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px', flexWrap: 'wrap' }}>
           <strong style={{ minWidth: '64px', fontSize: '13px' }}>Reemplazo {i + 1}</strong>
           <span style={{ flex: 1, fontSize: '14px', minWidth: '120px' }}>{a.nombre || `Producto ${a.id}`}</span>
+          {tamanos.length >= 2 && (
+            <label style={{ fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+              Vale para
+              <select
+                value={a.tamanoNombre ?? ''}
+                aria-label={`Vale para ${a.nombre || a.id}`}
+                onChange={(e) => cambiarTamano(i, e.target.value)}
+                style={{ minHeight: '44px', borderRadius: '8px', border: '1.5px solid var(--cp-line)', padding: '0 8px', fontSize: '14px' }}
+              >
+                <option value="">Todos los tamaños</option>
+                {tamanos.map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <label style={{ fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px' }}>
             Cantidad
             <input

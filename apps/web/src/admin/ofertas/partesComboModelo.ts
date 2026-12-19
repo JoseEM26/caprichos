@@ -372,7 +372,10 @@ export function cantidadPorTamanoLimpia(p: Parte): Record<string, number> | null
   return limpia.length > 0 ? Object.fromEntries(limpia) : null;
 }
 
-export function partesParaGuardar(partes: Parte[], categorias: CategoriaEditor[], productos: ProductoEditor[]) {
+/**
+ * `tamanosValidos` (nombres de los tamaños del combo que se guardan): una alternativa de un tamaño que ya no existe se quita.
+ */
+export function partesParaGuardar(partes: Parte[], categorias: CategoriaEditor[], productos: ProductoEditor[], tamanosValidos?: string[]) {
   return partes.map((p, idx) => {
     const tipo = tipoDe(p) === 'FIJO' ? 'FIJO' : 'A_ELECCION';
     const nombre = (p.paqueteGrupo ? p.paqueteNombre : p.nombreManual ? p.nombre : '') || tituloPieza(p, categorias, productos) || p.nombre || 'Parte';
@@ -383,7 +386,9 @@ export function partesParaGuardar(partes: Parte[], categorias: CategoriaEditor[]
       cantidad: p.cantidad || 1,
       categorias: (p.categorias ?? []).map(String),
       productos: idsProductos(p),
-      alternativas: (p.alternativas ?? []).map((a) => ({ productoId: String(a.id), cantidad: a.cantidad || 1 })),
+      alternativas: (p.alternativas ?? [])
+        .filter((a) => !a.tamanoNombre || !tamanosValidos || tamanosValidos.includes(a.tamanoNombre))
+        .map((a) => ({ productoId: String(a.id), cantidad: a.cantidad || 1, ...(a.tamanoNombre ? { tamanoNombre: a.tamanoNombre } : {}) })),
       tamanoId: p.tamanoId || null,
       paqueteGrupo: (p.paqueteGrupo ?? '').trim() || null,
       paqueteNombre: (p.paqueteNombre ?? '').trim() || null,

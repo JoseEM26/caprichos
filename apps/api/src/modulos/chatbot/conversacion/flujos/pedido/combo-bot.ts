@@ -110,7 +110,8 @@ export function armarPasosCombo(combo: ComboEnConfiguracionBot, oferta: any, uni
     if (cantidadParte <= 0) continue;
     const tipo = p.tipo ?? p.tipoParte;
     const parteId = String(p.id);
-    const alternativas = p.alternativas ?? [];
+    // Alternativas que valen para el tamaño elegido (las de otro tamaño no se ofrecen)
+    const alternativas = (p.alternativas ?? []).filter((a: any) => !a.tamanoValorId || String(a.tamanoValorId) === String(tamanoValorId ?? ''));
     if (p.alternativasActivas === true && alternativas.length > 0) {
       const faltante =
         tipo === 'FIJO'

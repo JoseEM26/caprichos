@@ -125,6 +125,6 @@ describe('Pedido del personal: opción Delivery', () => {
     fireEvent.click(within(dialogo).getByText('Pedido del personal'));
     fireEvent.click(await within(dialogo).findByRole('button', { name: /María Soto/ }));
     fireEvent.click(await within(dialogo).findByTestId('personal-delivery'));
-    expect(await within(dialogo).findByText(/Celular del cliente \(9 dígitos\) \*/)).toBeTruthy();
+    expect(await within(dialogo).findByText(/Celular del cliente \(9 dígitos o \+código de país\) \*/)).toBeTruthy();
   });
 });

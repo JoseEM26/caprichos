@@ -327,6 +327,22 @@ describe('DireccionesClienteService', () => {
       expect(await service.buscarPorTelefono('987654321', 55n)).toEqual({ encontrado: false });
     });
 
+    it('personal del equipo con ese celular: solo el nombre y esPersonal, sin puntos, direcciones ni party', async () => {
+      prismaMock.contactMechanism.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ party: { persona: { nombres: ' Carlos Ruiz ', correo: 'carlos@x.com', cumple_dia: 1 } } });
+
+      const r: any = await service.buscarPorTelefono('987654321', 55n);
+
+      const w = prismaMock.contactMechanism.findFirst.mock.calls.at(-1)[0].where;
+      expect(w.party).toEqual({ tipo: 'PERSONA', usuario: { is: { activo: true } } });
+      expect(r).toEqual({ encontrado: true, conCuenta: false, esPersonal: true, party: null, nombre: 'Carlos Ruiz', telefono: '987654321', puntos: 0, direcciones: [] });
+      expect(JSON.stringify(r)).not.toContain('carlos@x.com');
+      expect(puntosMock.obtenerSaldo).not.toHaveBeenCalled();
+      expect(prismaMock.pedido.findFirst).not.toHaveBeenCalled();
+    });
+
     it('invitado sin nombre en el party: usa el del último pedido con ese cliente', async () => {
       prismaMock.contactMechanism.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ party_id: 88n });
       prismaMock.party.findUnique.mockResolvedValue({ persona: { nombres: '' } });

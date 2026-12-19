@@ -73,7 +73,7 @@ import {
   type DireccionCliente,
 } from './clienteCuenta';
 import { PreferenciasCliente } from './PreferenciasCliente';
-import { celularAlEscribir } from '../../../comun/celular';
+import { MENSAJE_CELULAR_CAJA, celularCajaAlEscribir, celularCajaCanonico, celularGuardadoAEditable } from './celularCaja';
 
 export interface ModalNuevoPedidoMesaProps {
   abierto: boolean;
@@ -385,7 +385,7 @@ export function ModalNuevoPedidoMesa({
 
   // Datos cliente (para llevar o delivery)
   const [cliNombre, setCliNombre] = useState<string>(pedidoBase?.cliente_nombre || '');
-  const [cliTelefono, setCliTelefono] = useState<string>(pedidoBase?.cliente_telefono || '');
+  const [cliTelefono, setCliTelefono] = useState<string>(celularGuardadoAEditable(pedidoBase?.cliente_telefono));
   const [cliDireccion, setCliDireccion] = useState(pedidoBase?.entrega_direccion || '');
   const [cliReferencia, setCliReferencia] = useState(pedidoBase?.entrega_referencia || '');
   const [cliPagaCon, setCliPagaCon] = useState(
@@ -450,11 +450,15 @@ export function ModalNuevoPedidoMesa({
   // El celular (cliTelefono) va primero: con 9 dígitos se busca la cuenta y, si existe, se autocompleta el nombre
   // (editable) y la libreta de direcciones. Sin cuenta, el nombre se escribe y el cliente se crea como hoy.
   const telCli = cliTelefono.replace(/\D/g, '');
-  const { cuenta, invitado, buscando: buscandoCuenta, error: errorCuenta, sinCuenta } = useCuentaPorCelular(
-    pideMode === 'personal' ? '' : telCli,
+  // Forma canónica del celular: '9…' (peruano) o '+código…' (extranjero, sin cuenta ni puntos). Null = no válido
+  const celCanon = celularCajaCanonico(cliTelefono);
+  // La cuenta solo se busca con celular peruano: un '+' no entra en useCuentaPorCelular (no dispara la búsqueda)
+  const { cuenta, invitado, personal: personalHallado, buscando: buscandoCuenta, error: errorCuenta, sinCuenta } = useCuentaPorCelular(
+    pideMode === 'personal' ? '' : (celCanon ?? ''),
   );
   // Con cuenta activa: todo (canje, direcciones, vínculo). Invitado: solo nombre y puntos de lectura.
-  const clienteHallado = cuenta ?? invitado;
+  // Personal del equipo: solo el nombre (no es cuenta de cliente: no se envía clientePartyId).
+  const clienteHallado = cuenta ?? invitado ?? personalHallado;
   // Dirección de la libreta elegida: id de la dirección, 'nueva' o null (todavía no eligió)
   const [direccionElegida, setDireccionElegida] = useState<string | null>(null);
   const nombreAutocompletado = useRef('');
@@ -505,6 +509,12 @@ export function ModalNuevoPedidoMesa({
           <span data-testid="puntos-cliente" style={{ marginLeft: 8, fontWeight: 800, color: cuenta.puntos > 0 ? 'var(--cp-navy)' : 'var(--cp-soft)' }}>
             · {cuenta.puntos > 0 ? `${cuenta.puntos.toFixed(2)} puntos` : 'Sin puntos'}
           </span>
+        </div>
+      )}
+      {personalHallado && (
+        <div role="status" style={{ fontSize: '13px', fontWeight: 700, color: 'var(--cp-ok)' }}>
+          Personal del equipo: {personalHallado.nombre}
+          <div style={{ fontWeight: 500, color: 'var(--cp-soft)' }}>Para crédito o descuento usa «Pedido del personal» al inicio.</div>
         </div>
       )}
       {invitado && (
@@ -566,8 +576,8 @@ export function ModalNuevoPedidoMesa({
   // y lleva el foco al campo (ver intentarContinuarCli). El celular es obligatorio solo en delivery (sin él no suma puntos). Hace falta nombre de 2+ letras.
   // Delivery: hace falta dirección (escrita o en el mapa), venga de la libreta o sea nueva.
   const errorDatosCli =
-    (telCli !== '' || modalidad === 'delivery') && (!/^9\d{8}$/.test(telCli) || telCli === '999999999')
-      ? { mensaje: telCli === '' ? 'Escribe el celular del cliente: 9 dígitos que empiecen con 9' : 'El celular debe tener 9 dígitos y empezar con 9', foco: ['#cli-cel'] }
+    (telCli !== '' || modalidad === 'delivery') && celCanon === null
+      ? { mensaje: telCli === '' ? `Escribe el celular del cliente. ${MENSAJE_CELULAR_CAJA}` : MENSAJE_CELULAR_CAJA, foco: ['#cli-cel'] }
       : cliNombre.trim().length < 2
         ? { mensaje: 'Escribe el nombre del cliente (mínimo 2 letras)', foco: ['#cli-nombre'] }
         : modalidad === 'delivery' && cliDireccion.trim().length === 0 && cliPuntoMapa === null
@@ -575,8 +585,8 @@ export function ModalNuevoPedidoMesa({
           : null;
   const cliListo = errorDatosCli === null;
   // Celular del cliente del delivery (cuenta o invitado): para ver si mandó su ubicación por WhatsApp
-  const telUbicacionDelivery = telCli;
-  const telefonoUbicacionDelivery = /^9\d{8}$/.test(telUbicacionDelivery) ? telUbicacionDelivery : null;
+  // (solo celular peruano: la ubicación por WhatsApp se pide a 9 dígitos)
+  const telefonoUbicacionDelivery = celCanon !== null && !celCanon.startsWith('+') ? celCanon : null;
   // Con cuenta y direcciones guardadas, el formulario de dirección aparece solo si elige «Dirección nueva»
   const mostrarFormDireccion = cuenta === null || direccionElegida !== null;
 
@@ -1416,15 +1426,15 @@ export function ModalNuevoPedidoMesa({
   const nombreMesa = (nombreMesaFijo ?? cliNombre).trim();
   const errorNombreMesa =
     nombreMesa.length >= 2 ? null : 'Escribe el nombre del cliente (mínimo 2 letras)';
-  const telefonoMesa = cliTelefono.replace(/\D/g, '');
-  const celularReal = /^9\d{8}$/.test(telefonoMesa) && telefonoMesa !== '999999999';
+  // Forma canónica si es válido (9… o +código…); si no, los dígitos que escribió (y queda inválido)
+  const telefonoMesa = celCanon ?? cliTelefono.replace(/\D/g, '');
+  const celularReal = celCanon !== null;
   // El celular es opcional en mesa (sin él no suma puntos); si se escribe, debe ser real
-  const telefonoMesaValido = telefonoMesa === '' || celularReal;
+  const telefonoMesaValido = cliTelefono.trim() === '' || celularReal;
   // En la lista de espera el celular es obligatorio siempre
   const telefonoEspera = telefonoMesa;
-  const telefonoEsperaValido = /^9\d{8}$/.test(telefonoEspera) && telefonoEspera !== '999999999';
-  const mensajeTelefonoMesa =
-    'El teléfono debe tener 9 dígitos, empezar con 9 y ser un número real';
+  const telefonoEsperaValido = celularReal;
+  const mensajeTelefonoMesa = MENSAJE_CELULAR_CAJA;
 
   // Todo lo que bloquea «Enviar» en el paso de productos, en orden de revisión. El botón no se deshabilita:
   // al tocarlo se muestra el primer mensaje y el foco va a su campo (intentarEnviar).
@@ -1452,7 +1462,7 @@ export function ModalNuevoPedidoMesa({
   if (modalidad === 'local' && !extra && enEspera && !telefonoEsperaValido)
     erroresEnvio.push({
       campo: 'telefono',
-      mensaje: 'La lista de espera necesita el celular del cliente: 9 dígitos que empiecen con 9',
+      mensaje: `La lista de espera necesita el celular del cliente. ${MENSAJE_CELULAR_CAJA}`,
       foco: ['#np-telefono-mesa'],
     });
   if (modalidad === 'local' && !extra && !enEspera && !telefonoMesaValido)
@@ -1655,9 +1665,8 @@ export function ModalNuevoPedidoMesa({
         // El pedido ya salió: el borrador que se retomó deja de existir
         if (borradorOrigen) void Promise.resolve().then(() => salonApi.eliminarBorradorMesa(borradorOrigen)).catch(() => undefined);
       } else {
-        const telDigitos = cliTelefono.replace(/\D/g, '');
         // Sin celular real no se manda nada (el personal usa la ficha del trabajador); nunca el relleno 999999999
-        const telefonoFinal = /^9\d{8}$/.test(telDigitos) && telDigitos !== '999999999' ? telDigitos : undefined;
+        const telefonoFinal = celCanon ?? undefined;
         res = await pedidosApi.crearPedidoAdmin(
           {
             // Comer en local programado: va como pedido de mesa sin mesa asignada (como reserva); la mesa se da el día pactado
@@ -1671,8 +1680,13 @@ export function ModalNuevoPedidoMesa({
             lineas: payloadLineas,
             ...conCargos,
             // El pedido del personal paga con su propio bloque (pagoPersonal): no usa el plan, y un plan vacío lo rechaza el servidor
+            // Programado: no se cobra al crear, pero el pedido guarda el medio que eligió Caja (previsto, pago PENDIENTE en el servidor).
+            // El plan va solo si es válido; si no, basta el medio principal.
             pago: programando
-              ? { metodo: 'EFECTIVO' as const }
+              ? {
+                  metodo: metodoPrincipalAhora,
+                  ...(planAhora.length > 0 && !errorPlanAhora ? { plan: planAhora } : {}),
+                }
               : {
                   metodo: metodoPrincipalAhora,
                   pagaCon: pagaConValido(),
@@ -1708,7 +1722,7 @@ export function ModalNuevoPedidoMesa({
             canal: canalEnvio,
             comprobante: aComprobanteAlta(valorComp),
             // Solo con cuenta: el pedido suma puntos y guarda la dirección en su libreta
-            clienteTelefono: cuenta ? telCli : undefined,
+            clienteTelefono: cuenta && celCanon ? celCanon : undefined,
             clientePartyId: cuenta?.party || undefined,
           },
           idempotencyKey,
@@ -1808,15 +1822,14 @@ export function ModalNuevoPedidoMesa({
   };
 
   // Editar pedido: lo que falta para poder guardar, en español simple (null = se puede guardar)
-  const telEdicion = cliTelefono.replace(/\D/g, '');
   const errorGuardarEdicion = !edicion
     ? null
     : lineas.length === 0
       ? 'El pedido debe tener al menos un producto.'
       : cliNombre.trim().length < 2
         ? 'Escribe el nombre del cliente (mínimo 2 letras).'
-        : telEdicion !== '' && !/^9\d{8}$/.test(telEdicion)
-          ? 'El celular debe tener 9 números y empezar con 9.'
+        : cliTelefono.trim() !== '' && celCanon === null
+          ? `${MENSAJE_CELULAR_CAJA}.`
           : modalidad === 'delivery' && cliDireccion.trim().length < 5 && cliPuntoMapa === null
             ? 'Escribe la dirección o marca el punto en el mapa.'
             : null;
@@ -1869,7 +1882,7 @@ export function ModalNuevoPedidoMesa({
       const res = await pedidosApi.guardarEdicion(edicion.datos.id, {
         version: versionEdicion,
         lineas: payloadLineas,
-        cliente: { nombre: cliNombre.trim(), telefono: /^9\d{8}$/.test(telEdicion) ? telEdicion : undefined },
+        cliente: { nombre: cliNombre.trim(), telefono: celCanon ?? undefined },
         modalidad: modalidad === 'local' ? 'MESA' : modalidad === 'delivery' ? 'DELIVERY' : 'RECOGER',
         entrega:
           modalidad === 'delivery'
@@ -2856,15 +2869,15 @@ export function ModalNuevoPedidoMesa({
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <div>
                   <label htmlFor="cli-cel" style={{ fontWeight: 700, display: 'block', marginBottom: '4px' }}>
-                    Celular del cliente (9 dígitos){modalidad === 'delivery' ? ' *' : ' (opcional)'}
+                    Celular del cliente (9 dígitos o +código de país){modalidad === 'delivery' ? ' *' : ' (opcional)'}
                   </label>
                   <input
                     id="cli-cel"
                     type="tel"
-                    inputMode="numeric"
+                    inputMode="tel"
                     autoComplete="off"
                     value={cliTelefono}
-                    onChange={(e) => setCliTelefono(celularAlEscribir(e.target.value))}
+                    onChange={(e) => setCliTelefono(celularCajaAlEscribir(e.target.value))}
                     placeholder="9 dígitos"
                     style={{
                       maxWidth: '260px',
@@ -3433,9 +3446,9 @@ export function ModalNuevoPedidoMesa({
                     <input
                       id="np-telefono-mesa"
                       type="tel"
-                      inputMode="numeric"
+                      inputMode="tel"
                       value={cliTelefono}
-                      onChange={(e) => setCliTelefono(celularAlEscribir(e.target.value))}
+                      onChange={(e) => setCliTelefono(celularCajaAlEscribir(e.target.value))}
                       placeholder="9 dígitos"
                       aria-invalid={!telefonoMesaValido && (telefonoMesa !== '' || intentoEnvio)}
                       style={{
@@ -3451,7 +3464,7 @@ export function ModalNuevoPedidoMesa({
                     />
                     {telefonoMesa === '' && !enEspera && pideMode !== 'personal' && !cuenta && <AvisoSinCelular />}
                     {telefonoMesaValido || (telefonoMesa === '' && !intentoEnvio) ? (
-                      cuenta || invitado || buscandoCuenta || errorCuenta ? (
+                      cuenta || invitado || personalHallado || buscandoCuenta || errorCuenta ? (
                         avisoCuentaCelular
                       ) : (
                         <span style={{ fontSize: '11px', color: 'var(--cp-soft)' }}>

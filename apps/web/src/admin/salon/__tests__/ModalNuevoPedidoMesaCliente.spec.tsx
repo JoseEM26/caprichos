@@ -129,11 +129,11 @@ describe('Pedido de mesa: nombre obligatorio y teléfono opcional', () => {
 
     const tel = screen.getByLabelText('Celular del cliente (opcional)');
     fireEvent.change(tel, { target: { value: '12345' } });
-    expect(screen.getAllByText('El teléfono debe tener 9 dígitos, empezar con 9 y ser un número real').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Celular peruano de 9 dígitos que empieza con 9, o internacional con + y código de país').length).toBeGreaterThan(0);
     expect(botonContinuar().disabled).toBe(true);
 
     fireEvent.change(tel, { target: { value: '987654321' } });
-    expect(screen.queryByText('El teléfono debe tener 9 dígitos, empezar con 9 y ser un número real')).toBeNull();
+    expect(screen.queryByText('Celular peruano de 9 dígitos que empieza con 9, o internacional con + y código de país')).toBeNull();
     await enviarDesdePago();
 
     await waitFor(() => expect(salonApi.abrirPedidoMesa).toHaveBeenCalledTimes(1));

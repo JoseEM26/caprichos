@@ -13,9 +13,10 @@ import { cumpleCondicionRegalo, envioGratisPorOfertasDelPedido } from '../oferta
 import { areaDeLinea } from '../cocina/areas-pedido';
 import { ImpresionService } from '../impresion/impresion.service';
 import { DireccionesClienteService } from '../clientes/direcciones-cliente.service';
+import { celularCajaCanonico, digitosCelularCaja, esCelularExtranjero } from '../clientes/celular-caja.util';
 import { PartyPuntosService } from '../clientes/party-puntos.service';
 import { calcularDescuentoPersonal } from '../creditos/descuento-personal';
-import { tieneTelefonoReal } from '../chatbot/utilidades/enmascarar.util';
+import { TELEFONO_PLACEHOLDER, tieneTelefonoReal } from '../chatbot/utilidades/enmascarar.util';
 import { RequisitoOpcion, lineasDeRequisitosOpcion, requisitosDeOpciones } from '../stock/opcion-requiere';
 import { LineaVentaProducto, ajustarVentaProductos } from '../stock/producto-controlado';
 import { CambiarParaLlevarDto, EditarPedidoDto, LineaEdicionDto } from './dto/editar-pedido.dto';
@@ -498,10 +499,19 @@ export class EditarPedidoService {
     let telefono: string | null = tieneTelefonoReal(pedido.cliente_telefono) ? pedido.cliente_telefono : null;
     let clientePartyId: bigint | null = pedido.cliente_party_id;
     if (dto.cliente !== undefined) {
-      const tel = dto.cliente.telefono?.trim() || null;
-      if (tel !== telefono) {
-        telefono = tel;
-        clientePartyId = tel ? ((await this.direcciones?.resolverPartyPorTelefono(tel)) ?? (await this.puntosParty?.resolverOCrear(tel)) ?? null) : null;
+      const telRaw = dto.cliente.telefono?.trim() || null;
+      // Caja: celular peruano o internacional con «+» (se guarda solo con dígitos; un extranjero no tiene cuenta)
+      // El relleno 999999999 cuenta como sin teléfono (no es un error)
+      const tel = telRaw && telRaw !== TELEFONO_PLACEHOLDER ? celularCajaCanonico(telRaw) : null;
+      if (telRaw && telRaw !== TELEFONO_PLACEHOLDER && !tel) {
+        throw new BadRequestException({ codigo: 'TELEFONO_INVALIDO', mensaje: 'Celular peruano de 9 dígitos que empieza con 9, o internacional con + y código de país' });
+      }
+      const telGuardar = tel ? digitosCelularCaja(tel) : null;
+      if (telGuardar !== telefono) {
+        telefono = telGuardar;
+        clientePartyId = tel && !esCelularExtranjero(tel)
+          ? ((await this.direcciones?.resolverPartyPorTelefono(tel)) ?? (await this.puntosParty?.resolverOCrear(tel)) ?? null)
+          : null;
       }
     }
 

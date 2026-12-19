@@ -19,7 +19,9 @@ export interface CuentaCliente {
   party: string;
   /** false = cliente invitado (compró antes con ese celular, pero sin cuenta): sin canje de puntos */
   conCuenta?: boolean;
-    nombre: string;
+  /** Personal del equipo: solo se autocompleta el nombre (sin puntos, canje, preferencias ni clientePartyId) */
+  esPersonal?: boolean;
+  nombre: string;
   telefono: string | null;
   puntos: number;
   direcciones: DireccionCliente[];
@@ -36,6 +38,7 @@ export async function buscarCuentaPorTelefono(telefono: string): Promise<CuentaC
   return {
     party: String(res.party ?? ''),
     conCuenta: res.conCuenta !== false,
+    esPersonal: res.esPersonal === true,
     nombre: String(res.nombre ?? ''),
     telefono: res.telefono ? String(res.telefono) : null,
     puntos: Number(res.puntos ?? 0),
@@ -133,7 +136,9 @@ export function useCuentaPorCelular(telefono: string) {
   return {
     // Solo la cuenta activa se expone como «cuenta» (canje, direcciones, vínculo); el invitado va aparte
     cuenta: actual && estado.cuenta && estado.cuenta.conCuenta !== false ? estado.cuenta : null,
-    invitado: actual && estado.cuenta && estado.cuenta.conCuenta === false ? estado.cuenta : null,
+    invitado: actual && estado.cuenta && estado.cuenta.conCuenta === false && !estado.cuenta.esPersonal ? estado.cuenta : null,
+    // Personal del equipo: solo el nombre se autocompleta
+    personal: actual && estado.cuenta?.esPersonal ? estado.cuenta : null,
     buscando: valido && (!actual || estado.buscando),
     error: actual ? estado.error : null,
     sinCuenta: actual && !estado.buscando && !estado.error && estado.cuenta === null,

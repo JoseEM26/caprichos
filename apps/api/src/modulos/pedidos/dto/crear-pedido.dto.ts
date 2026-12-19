@@ -42,7 +42,8 @@ export class ClienteDto {
   /** Opcional en la carta cuando se pide como invitado (el servicio exige el celular si el invitado está apagado). */
   @ValidateIf((o: ClienteDto) => !!o.telefono)
   @IsString({ message: 'El teléfono debe ser un texto' })
-  @Matches(/^9\d{8}$/, { message: 'El teléfono debe tener 9 dígitos y empezar con 9' })
+  // Caja y mozo aceptan también un número internacional con «+»; el servicio decide quién puede (carta: solo peruano)
+  @Matches(/^(9\d{8}|\+[\d\s()-]+)$/, { message: 'El teléfono debe tener 9 dígitos y empezar con 9, o un número internacional con + y código de país' })
   @Matches(/^(?!999999999$)/, { message: 'El teléfono 999999999 no es un número real' })
   telefono?: string;
 
@@ -377,9 +378,9 @@ export class CrearPedidoDto {
   @IsString()
   canal?: 'MOZO' | 'CAJA';
 
-  /** Celular (9 dígitos) de un cliente con cuenta (solo lo usa el mozo/caja; en carta y WhatsApp se ignora). Sin cuenta: invitado. */
+  /** Celular (9 dígitos o internacional con «+») de un cliente (solo lo usa el mozo/caja; en carta y WhatsApp se ignora). Sin cuenta: invitado. */
   @IsOptional()
-  @Matches(/^9\d{8}$/, { message: 'El celular debe tener 9 dígitos y empezar con 9' })
+  @Matches(/^(9\d{8}|\+[\d\s()-]+)$/, { message: 'El celular debe tener 9 dígitos y empezar con 9, o un número internacional con + y código de país' })
   @Matches(/^(?!999999999$)/, { message: 'El celular 999999999 no es un número real' })
   clienteTelefono?: string;
 

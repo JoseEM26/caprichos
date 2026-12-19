@@ -230,8 +230,8 @@ describe('OfertasService', () => {
         const res = await crear(['8', 7]);
         expect(prismaMock.comboParteReemplazo.createMany).toHaveBeenCalledWith({
           data: [
-            { combo_parte_id: 100n, producto_id: 8n, orden: 0, cantidad: 1 },
-            { combo_parte_id: 100n, producto_id: 7n, orden: 1, cantidad: 1 },
+            { combo_parte_id: 100n, producto_id: 8n, orden: 0, cantidad: 1, tamano_valor_id: null },
+            { combo_parte_id: 100n, producto_id: 7n, orden: 1, cantidad: 1, tamano_valor_id: null },
           ],
         });
         expect(res.combosParte![0].alternativas!.map((a) => a.id)).toEqual(['8', '7']);
@@ -254,8 +254,8 @@ describe('OfertasService', () => {
         });
         expect(prismaMock.comboParteReemplazo.createMany).toHaveBeenCalledWith({
           data: [
-            { combo_parte_id: 100n, producto_id: 7n, orden: 0, cantidad: 2 },
-            { combo_parte_id: 100n, producto_id: 8n, orden: 1, cantidad: 1 },
+            { combo_parte_id: 100n, producto_id: 7n, orden: 0, cantidad: 2, tamano_valor_id: null },
+            { combo_parte_id: 100n, producto_id: 8n, orden: 1, cantidad: 1, tamano_valor_id: null },
           ],
         });
       });

@@ -144,6 +144,15 @@ function cantidadesDeTamano(partes: any[] | undefined, tamanoValorId: string): R
   return r;
 }
 
+/**
+ * Alternativas que valen para un tamaño: las de ese tamaño y las de todos (tamanoValorId null).
+ * Sin tamaño elegido ('') solo valen las de todos; con `tamano` null (combo sin tamaños) se devuelven todas.
+ */
+function alternativasDeTamano<T extends { tamanoValorId?: string | null }>(alts: T[] | undefined, tamano: string | null): T[] {
+  if (tamano === null) return alts ?? [];
+  return (alts ?? []).filter((a) => !a.tamanoValorId || a.tamanoValorId === tamano);
+}
+
 /** Campos de stock que necesitan los combos para saber si una elección tiene saldo (producto y sabores activos). */
 const SELECT_STOCK_COMBO = {
   controla_stock: true,
@@ -184,7 +193,7 @@ function detalleOpcion(id: string, productos: ProductoDisp[]): OpcionDetalleComb
 
 const INCLUDE_PARTES = {
   include: {
-    reemplazos: { orderBy: { orden: 'asc' as const }, include: { producto: true } },  // reemplazos = alternativas de la parte
+    reemplazos: { orderBy: { orden: 'asc' as const }, include: { producto: true, tamano_valor: true } },  // reemplazos = alternativas de la parte
     tamano: { include: { tamano_valor: true } },  // tamaño de la parte FIJO (producto_tamano)
   },
 };
@@ -507,7 +516,7 @@ export class OfertasService {
               ...(await this.cuposDeParte(tx, tipoParte, Math.max(p.cantidad || 1, ...(Object.values(p.cantidadPorTamano ?? {}) as number[])), prodIds, catIds, p.cuposProducto)),
             },
           });
-          await this.guardarAlternativas(tx, parteCreada.id, prodIds, p.alternativas);
+          await this.guardarAlternativas(tx, parteCreada.id, prodIds, p.alternativas, oferta.id);
         }
       }
 
@@ -839,7 +848,7 @@ export class OfertasService {
               ...(await this.cuposDeParte(tx, tipoParte, Math.max(p.cantidad || 1, ...(Object.values(p.cantidadPorTamano ?? {}) as number[])), prodIds, catIds, p.cuposProducto)),
             },
           });
-          await this.guardarAlternativas(tx, parteCreada.id, prodIds, p.alternativas);
+          await this.guardarAlternativas(tx, parteCreada.id, prodIds, p.alternativas, BigInt(id));
         }
       }
 
@@ -2497,11 +2506,20 @@ export class OfertasService {
     // Cantidad propia del tamaño elegido (p. ej. 4 juguetes en Familiar); sin ella, la de la parte.
     // Cantidad 0 = la parte no va en ese tamaño (el hot dog solo en el Regular): se quita del armado.
     const tamanoElegido = tamanoValorId === undefined || tamanoValorId === null ? '' : String(tamanoValorId);
+    // Una alternativa de OTRO tamaño no vale para el combo pedido: si el cliente la manda, se rechaza
+    for (const e of elecciones) {
+      const parte = (oferta.combosParte ?? []).find((p) => p.id === String(e.parteId));
+      const alts = parte?.alternativas ?? [];
+      const id = String(e.productoId);
+      if (alts.some((a) => a.id === id && a.tamanoValorId && a.tamanoValorId !== tamanoElegido) && !alts.some((a) => a.id === id && (!a.tamanoValorId || a.tamanoValorId === tamanoElegido))) {
+        throw new BadRequestException({ codigo: 'COMBO_PARTE_NO_PERMITIDA', mensaje: `${alts.find((a) => a.id === id)?.nombre || 'Ese producto'} no es alternativa de ${oferta.nombre} en este tamaño` });
+      }
+    }
     const partesTodas = (oferta.combosParte ?? [])
       .map((p) => ({
         ...p,
         cantidad: (tamanoElegido ? p.cantidadPorTamano?.[tamanoElegido] : undefined) ?? p.cantidad,
-        alternativas: p.alternativas ?? [],
+        alternativas: alternativasDeTamano(p.alternativas, tamanoElegido),
       }))
       .filter((p) => p.cantidad > 0);
     // Complemento a elegir: de cada grupo vale el ÚNICO paquete con elecciones; las piezas de los otros no cuentan
@@ -2939,11 +2957,15 @@ export class OfertasService {
     tx: Prisma.TransactionClient,
     partePk: bigint,
     originales: bigint[],
-    alternativas?: { productoId: string | number; cantidad?: number }[],
+    alternativas: { productoId: string | number; cantidad?: number; tamanoValorId?: string | number | null; tamanoNombre?: string | null }[] | undefined,
+    ofertaId: bigint,
   ): Promise<void> {
     if (!Array.isArray(alternativas) || alternativas.length === 0) return;
     const invalidas = () =>
       new BadRequestException({ codigo: 'COMBO_REEMPLAZO_INVALIDO', mensaje: 'Las alternativas no pueden repetirse ni ser productos de la misma parte' });
+    // Tamaños del combo (ya guardados): una alternativa vale para uno de ellos por id o por nombre, o para todos (sin tamaño)
+    const tamanosDelCombo = await tx.comboPrecio.findMany({ where: { oferta_id: ofertaId }, select: { tamano_valor_id: true, tamano_valor: { select: { nombre: true } } } });
+    const tamanosCombo = new Set(tamanosDelCombo.map((t) => t.tamano_valor_id.toString()));
     const filas = alternativas.map((a) => {
       const id = String(a.productoId);
       if (!/^\d+$/.test(id)) throw new BadRequestException({ codigo: 'COMBO_REEMPLAZO_INVALIDO', mensaje: 'Alternativa de producto no válida' });
@@ -2951,10 +2973,20 @@ export class OfertasService {
       if (!Number.isInteger(cantidad) || cantidad < 1) {
         throw new BadRequestException({ codigo: 'COMBO_REEMPLAZO_INVALIDO', mensaje: 'La cantidad de cada alternativa debe ser al menos 1' });
       }
-      return { producto_id: BigInt(id), cantidad };
+      const porId = a.tamanoValorId === undefined || a.tamanoValorId === null || a.tamanoValorId === '' ? null : String(a.tamanoValorId);
+      const porNombre = (a.tamanoNombre ?? '').trim();
+      let tamano: string | null = porId;
+      if (porId === null && porNombre) {
+        tamano = tamanosDelCombo.find((t) => t.tamano_valor.nombre.toLowerCase() === porNombre.toLowerCase())?.tamano_valor_id.toString() ?? '';
+      }
+      if (tamano !== null && (!/^\d+$/.test(tamano) || !tamanosCombo.has(tamano))) {
+        throw new BadRequestException({ codigo: 'COMBO_REEMPLAZO_INVALIDO', mensaje: 'La alternativa solo puede valer para un tamaño del combo' });
+      }
+      return { producto_id: BigInt(id), cantidad, tamano_valor_id: tamano === null ? null : BigInt(tamano) };
     });
+    const clave = (f: { producto_id: bigint; tamano_valor_id: bigint | null }) => `${f.producto_id}|${f.tamano_valor_id ?? ''}`;
     const ids = filas.map((f) => f.producto_id);
-    if (new Set(ids.map(String)).size !== ids.length || ids.some((i) => originales.includes(i))) throw invalidas();
+    if (new Set(filas.map(clave)).size !== filas.length || ids.some((i) => originales.includes(i))) throw invalidas();
     const existentes = await tx.producto.findMany({ where: { id: { in: ids } }, select: { id: true } });
     if (existentes.length !== ids.length) {
       throw new BadRequestException({
@@ -2963,7 +2995,7 @@ export class OfertasService {
       });
     }
     await tx.comboParteReemplazo.createMany({
-      data: filas.map((f, orden) => ({ combo_parte_id: partePk, producto_id: f.producto_id, orden, cantidad: f.cantidad })),
+      data: filas.map((f, orden) => ({ combo_parte_id: partePk, producto_id: f.producto_id, orden, cantidad: f.cantidad, tamano_valor_id: f.tamano_valor_id })),
     });
   }
 
@@ -3105,13 +3137,30 @@ export class OfertasService {
         c.combosParte!.map((p) => ({ ...p, alternativas: p.alternativas ?? [] })),
         productos,
       );
-      c.disponible = r.disponible;
-      c.motivoAgotado = r.motivoAgotado;
+      // Por tamaño: cada tamaño solo cuenta sus alternativas (y las de todos). El combo se ofrece si vale algún tamaño.
+      const tamanosIds = (c.combosPrecio ?? []).map((t) => t.tamanoValorId);
+      let disponible = r.disponible;
+      if (tamanosIds.length > 0) {
+        const porTamano: Record<string, boolean> = {};
+        for (const t of tamanosIds) {
+          porTamano[t] = calcularDisponibilidadCombo(
+            c.combosParte!
+              // Una parte con cantidad 0 en este tamaño no va en él: no puede bloquearlo
+              .filter((p) => (p.cantidadPorTamano?.[t] ?? p.cantidad) > 0)
+              .map((p) => ({ ...p, alternativas: alternativasDeTamano(p.alternativas, t) })),
+            productos,
+          ).disponible;
+        }
+        c.disponiblePorTamano = porTamano;
+        disponible = Object.values(porTamano).some(Boolean);
+      }
+      c.disponible = disponible;
+      c.motivoAgotado = disponible ? r.motivoAgotado : (r.motivoAgotado ?? 'Falta alguna parte en todos los tamaños');
       // Sin armar por saldo: alguno de sus productos (o categorías) está en 0, no solo agotado a mano
       const delCombo = productos.filter(
         (x) => c.combosParte!.some((p) => [...p.productos, ...(p.alternativas ?? []).map((a) => a.id)].includes(x.id) || p.categorias.includes(x.categoriaId)),
       );
-      c.sinStock = !r.disponible && delCombo.some((x) => x.controlaStock && estaDisponible(x.agotadoHasta) && !productoDisponible(x));
+      c.sinStock = !disponible && delCombo.some((x) => x.controlaStock && estaDisponible(x.agotadoHasta) && !productoDisponible(x));
       // Piezas que bloquean el combo y por qué (solo panel del dueño; la carta pública no lo recibe)
       const bloq = new Map<string, { productoId: string; nombre: string; motivo: string }>();
       for (const p of c.combosParte!) {
@@ -3125,6 +3174,7 @@ export class OfertasService {
       // El producto anfitrión (Dúo) no se vende si un paso obligatorio se quedó sin opciones por stock (misma regla que la carta)
       if (c.alcanceProductoId && hostsBloqueados.has(c.alcanceProductoId)) {
         c.disponible = false;
+        for (const k of Object.keys(c.disponiblePorTamano ?? {})) c.disponiblePorTamano![k] = false;
         c.motivoAgotado = 'Sin stock de un paso obligatorio del combo';
         c.sinStock = true;
       }
@@ -3145,7 +3195,7 @@ export class OfertasService {
             const f = productos.find((x) => x.id === a.id);
             const disponible = rp.alternativas[j]?.disponible ?? false;
             const sinStock = !disponible && !!f && estaDisponible(f.agotadoHasta) && !!f.controlaStock;
-            return { ...detalleOpcion(a.id, productos), nombre: f?.nombre ?? a.nombre, cantidad: a.cantidad, disponible, ...(sinStock ? { sinStock } : {}) };
+            return { ...detalleOpcion(a.id, productos), nombre: f?.nombre ?? a.nombre, cantidad: a.cantidad, tamanoValorId: a.tamanoValorId ?? null, tamanoNombre: a.tamanoNombre ?? null, disponible, ...(sinStock ? { sinStock } : {}) };
           });
         }
         if (p.tipo === 'A_ELECCION' && p.productos.length > 0) {
@@ -3403,6 +3453,8 @@ export class OfertasService {
               id: r.producto_id.toString(),
               nombre: r.producto?.nombre ?? '',
               cantidad: r.cantidad ?? 1,
+              tamanoValorId: r.tamano_valor_id ? r.tamano_valor_id.toString() : null,
+              tamanoNombre: r.tamano_valor?.nombre ?? null,
             })),
           }))
         : [],

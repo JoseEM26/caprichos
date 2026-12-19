@@ -205,6 +205,22 @@ describe('ModalNuevoPedidoMesa: cliente con cuenta por celular en delivery y par
     expect(screen.getByLabelText('Nombre *')).toBeInTheDocument();
   });
 
+  it('celular del personal del equipo: autocompleta solo el nombre, sin puntos y sin clientePartyId al registrar', async () => {
+    respuestaCuenta = { encontrado: true, conCuenta: false, esPersonal: true, party: null, nombre: 'Carlos Ruiz', telefono: '987654321', puntos: 0, direcciones: [] };
+    abrirPaso('Para llevar');
+    await escribirCelular('987654321');
+
+    expect(await screen.findByText('Personal del equipo: Carlos Ruiz')).toBeInTheDocument();
+    expect(screen.getByText(/Para crédito o descuento usa «Pedido del personal» al inicio/)).toBeInTheDocument();
+    expect((screen.getByLabelText('Nombre *') as HTMLInputElement).value).toBe('Carlos Ruiz');
+    expect(screen.queryByTestId('puntos-cliente')).toBeNull();
+    expect(screen.queryByText(/Cliente registrado|Cliente sin cuenta/)).toBeNull();
+
+    const payload = await registrarCafe();
+    expect(payload.clientePartyId).toBeUndefined();
+    expect(payload.clienteTelefono).toBeUndefined();
+  });
+
   it('error 429 muestra un mensaje claro de demasiadas búsquedas', async () => {
     respuestaCuenta = Object.assign(new Error('x'), { statusCode: 429, codigo: 'DEMASIADAS_BUSQUEDAS' });
     abrirPaso('Para llevar');

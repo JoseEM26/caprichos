@@ -16,7 +16,8 @@ import { UsuarioAutenticado } from '../acceso/acceso.tipos';
 import { AbrirPedidoMesaDto } from './dto/abrir-pedido-mesa.dto';
 import { LiberarMesaDto } from './dto/liberar-mesa.dto';
 import { CrearPedidoDto } from '../pedidos/dto/crear-pedido.dto';
-import { tieneTelefonoReal } from '../chatbot/utilidades/enmascarar.util';
+import { celularCajaCanonico } from '../clientes/celular-caja.util';
+import { TELEFONO_PLACEHOLDER } from '../chatbot/utilidades/enmascarar.util';
 import { progresoDelPedido, ProgresoPedido } from '../pedidos/progreso-pedido';
 import { tiemposPreparacion } from '../cocina/tiempo-preparacion';
 import { lineasDeCuenta } from '../pedidos/lineas-combo.util';
@@ -254,11 +255,11 @@ export class SalonService {
           mensaje: 'Escribe el nombre del cliente (mínimo 2 caracteres) para la lista de espera',
         });
       }
-      const celEspera = (dto.cliente?.telefono ?? dto.clienteTelefono ?? '').replace(/\D/g, '').replace(/^51(?=9\d{8}$)/, '');
-      if (!/^9\d{8}$/.test(celEspera)) {
+      const celEspera = celularCajaCanonico(dto.cliente?.telefono ?? dto.clienteTelefono ?? '');
+      if (!celEspera) {
         throw new BadRequestException({
           codigo: 'TELEFONO_REQUERIDO',
-          mensaje: 'El celular es obligatorio en la lista de espera: 9 dígitos y empieza con 9',
+          mensaje: 'El celular es obligatorio en la lista de espera: 9 dígitos que empieza con 9, o internacional con + y código de país',
         });
       }
       dto.mesas = [];
@@ -342,11 +343,13 @@ export class SalonService {
         mensaje: 'Escribe el nombre del cliente (mínimo 2 caracteres) para la boleta y la lista',
       });
     }
-    const telefonoDigitos = (dto.cliente?.telefono ?? '').replace(/\D/g, '').replace(/^51(?=9\d{8}$)/, '');
-    if (telefonoDigitos && !/^9\d{8}$/.test(telefonoDigitos)) {
+    const telefonoRaw = (dto.cliente?.telefono ?? '').trim();
+    // El relleno 999999999 cuenta como sin teléfono (no es un error)
+    const telefonoCanonico = telefonoRaw && telefonoRaw !== TELEFONO_PLACEHOLDER ? celularCajaCanonico(telefonoRaw) : null;
+    if (telefonoRaw && telefonoRaw !== TELEFONO_PLACEHOLDER && !telefonoCanonico) {
       throw new BadRequestException({
         codigo: 'TELEFONO_INVALIDO',
-        mensaje: 'El teléfono debe tener 9 dígitos y empezar con 9',
+        mensaje: 'Celular peruano de 9 dígitos que empieza con 9, o internacional con + y código de país',
       });
     }
     const pedidoDto: CrearPedidoDto = {
@@ -354,7 +357,7 @@ export class SalonService {
       cliente: {
         nombre: nombreEnviado.length >= 2 ? nombreEnviado : '',
         // el relleno 999999999 de versiones anteriores no es un teléfono real
-        telefono: tieneTelefonoReal(telefonoDigitos) ? telefonoDigitos : '',
+        telefono: telefonoCanonico ?? '',
       },
       lineas: dto.lineas,
       cargosLibres: dto.cargosLibres,

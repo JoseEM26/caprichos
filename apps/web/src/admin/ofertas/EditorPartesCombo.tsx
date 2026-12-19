@@ -15,6 +15,8 @@ interface Props {
   categorias: CategoriaEditor[];
   /** Tras intentar guardar: marca en rojo la tarjeta incompleta y lleva el foco a ella. */
   mostrarErrores?: boolean;
+  /** Nombres de los tamaños del combo: con 2 o más, cada alternativa elige para qué tamaño vale. */
+  tamanos?: string[];
 }
 
 /** − 2 + : cantidad con botones grandes (sin escribir). */
@@ -279,7 +281,7 @@ const AYUDAS = {
   combinacion: 'El cliente escoge UNA combinación de las que armes. Por ejemplo «2 donas» o «1 carrot cake». Necesitas al menos dos combinaciones.',
 };
 
-export function EditorPartesCombo({ partes, onCambiar, productos, categorias, mostrarErrores }: Props) {
+export function EditorPartesCombo({ partes, onCambiar, productos, categorias, mostrarErrores, tamanos }: Props) {
   const [agregando, setAgregando] = useState(false);
   const [plegadas, setPlegadas] = useState<Set<string>>(new Set());
   const [opcionAbierta, setOpcionAbierta] = useState<string | null>(null);
@@ -457,7 +459,7 @@ export function EditorPartesCombo({ partes, onCambiar, productos, categorias, mo
     return (
       <details className="epc-mas epc-reemplazo">
         <summary>Más opciones ▾{n > 0 ? ` (${n} reemplazo${n === 1 ? '' : 's'})` : ''}</summary>
-        <AlternativasParte principalId={principalId} alternativas={partes[i].alternativas ?? []} productos={productos} onCambiar={(alts) => parche(i, { alternativas: alts })} />
+        <AlternativasParte principalId={principalId} alternativas={partes[i].alternativas ?? []} productos={productos} tamanos={tamanos} onCambiar={(alts) => parche(i, { alternativas: alts })} />
       </details>
     );
   };

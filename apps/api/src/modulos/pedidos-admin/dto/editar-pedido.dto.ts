@@ -16,7 +16,7 @@ export class ClienteEdicionDto {
   /** Vacío = sin celular. */
   @ValidateIf((o: ClienteEdicionDto) => !!o.telefono)
   @IsString({ message: 'El teléfono debe ser un texto' })
-  @Matches(/^9\d{8}$/, { message: 'El teléfono debe tener 9 dígitos y empezar con 9' })
+  @Matches(/^(9\d{8}|\+[\d\s()-]+)$/, { message: 'El teléfono debe tener 9 dígitos y empezar con 9, o un número internacional con + y código de país' })
   telefono?: string;
 }
 

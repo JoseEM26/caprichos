@@ -42,6 +42,8 @@ export type ResultadoBusquedaTelefono =
       encontrado: true;
       /** Cliente sin cuenta activa: se muestran nombre y puntos, pero no puede canjear. */
       conCuenta: false;
+      /** Personal del equipo: solo se autocompleta el nombre (sin puntos, direcciones ni party). */
+      esPersonal?: true;
       /** null = solo hay pedidos previos con ese celular, sin party registrado. */
       party: string | null;
       nombre: string;
@@ -363,6 +365,11 @@ export class DireccionesClienteService {
         direcciones: [],
       };
     }
+    // Personal del equipo (party con usuario activo): solo el nombre, para autocompletar. Sin puntos, direcciones ni party.
+    const personal = nacional ? await this.personalPorTelefono(nacional) : null;
+    if (personal) {
+      return { encontrado: true, conCuenta: false, esPersonal: true, party: null, nombre: personal.nombre, telefono: nacional, puntos: 0, direcciones: [] };
+    }
     const soloPedido = nacional ? await this.soloPedidoPorTelefono(nacional) : null;
     if (!soloPedido) return { encontrado: false };
     return {
@@ -374,6 +381,21 @@ export class DireccionesClienteService {
       puntos: 0,
       direcciones: [],
     };
+  }
+
+  /** Party del personal (usuario activo) con ese celular: solo su nombre. Solo lectura. */
+  private async personalPorTelefono(nacional: string): Promise<{ nombre: string } | null> {
+    const contacto = await this.prisma.contactMechanism.findFirst({
+      where: {
+        tipo: { in: ['TELEFONO', 'WHATSAPP'] },
+        valor: { in: [nacional, `51${nacional}`] },
+        activo: true,
+        party: { tipo: 'PERSONA', usuario: { is: { activo: true } } },
+      },
+      select: { party: { select: { persona: { select: { nombres: true } } } } },
+    });
+    if (!contacto) return null;
+    return { nombre: contacto.party?.persona?.nombres?.trim() || 'Cliente' };
   }
 
   /** Nombre del último pedido no personal con ese celular, cuando el cliente nunca quedó registrado en un party. */

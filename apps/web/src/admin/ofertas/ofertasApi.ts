@@ -44,6 +44,9 @@ export interface OpcionDetalleCombo {
 /** Alternativa de una parte: producto y cantidad («si no hay stock, el cliente podrá elegir»). Mismo precio del combo. */
 export interface AlternativaParteItem extends OpcionDetalleCombo {
   cantidad: number;
+  /** Tamaño del combo en el que vale (nombre del tamaño); null o ausente = todos los tamaños. */
+  tamanoNombre?: string | null;
+  tamanoValorId?: string | null;
 }
 
 export interface ComboParteItem {

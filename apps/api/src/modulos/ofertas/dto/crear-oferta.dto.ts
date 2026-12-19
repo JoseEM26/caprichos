@@ -125,10 +125,10 @@ export class ComboParteDto {
   @IsArray({ message: 'productos debe ser un arreglo' })
   productos?: (string | number)[];
 
-  /** Alternativas en orden («si no hay stock, elige»): producto y cantidad. Sin repetir ni ser producto de la parte. */
+  /** Alternativas en orden («si no hay stock, elige»): producto, cantidad y tamaño (null = vale para todos). Sin repetir ni ser producto de la parte. */
   @IsOptional()
   @IsArray({ message: 'alternativas debe ser un arreglo' })
-  alternativas?: { productoId: string | number; cantidad?: number }[];
+  alternativas?: { productoId: string | number; cantidad?: number; tamanoValorId?: string | number | null; tamanoNombre?: string | null }[];
 
   /** Tamaño (producto_tamano) de la parte FIJO de un producto. Null o vacío = sin tamaño. */
   @IsOptional()

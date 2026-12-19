@@ -406,6 +406,7 @@ model ListaValor {
   movimientosDestino MovimientoStock[] @relation("MovimientoStockDestino")
   recetas            Receta[]
   combosPrecio       ComboPrecio[]
+  combosReemplazoTamano ComboParteReemplazo[]
 
   @@unique([lista_id, nombre])
   @@map("lista_valor")
@@ -2039,11 +2040,15 @@ model ComboParteReemplazo {
   producto_id    BigInt
   orden          Int    @default(0)
   cantidad       Int    @default(1)
+  /// Tamaño del combo (lista TAMANO) en el que vale esta alternativa; null = vale para todos los tamaños
+  tamano_valor_id BigInt?
 
-  parte    ComboParte @relation(fields: [combo_parte_id], references: [id], onDelete: Cascade)
-  producto Producto   @relation(fields: [producto_id], references: [id])
+  parte       ComboParte  @relation(fields: [combo_parte_id], references: [id], onDelete: Cascade)
+  producto    Producto    @relation(fields: [producto_id], references: [id])
+  tamano_valor ListaValor? @relation(fields: [tamano_valor_id], references: [id])
 
-  @@unique([combo_parte_id, producto_id])
+  // Con tamano_valor_id NULL, Postgres admite duplicados: la migración agrega un índice único parcial para ese caso
+  @@unique([combo_parte_id, producto_id, tamano_valor_id])
   @@index([combo_parte_id, orden])
   @@map("combo_parte_reemplazo")
 }

@@ -1,7 +1,7 @@
 import { MapaUbicacion } from '../../../comun/mapa/MapaUbicacion';
 import type { Punto } from '../../../comun/mapa/MapaUbicacion';
 import { BuscadorDireccion } from '../../../comun/mapa/BuscadorDireccion';
-import { celularAlEscribir } from '../../../comun/celular';
+import { celularCajaAlEscribir } from './celularCaja';
 
 export interface PanelEdicionPedidoProps {
   /** Un pedido de mesa no cambia de modalidad. */
@@ -80,9 +80,9 @@ export function PanelEdicionPedido(p: PanelEdicionPedidoProps) {
       <input
         id="ed-telefono"
         style={campo}
-        inputMode="numeric"
+        inputMode="tel"
         value={p.telefono}
-        onChange={(e) => p.onTelefono(celularAlEscribir(e.target.value))}
+        onChange={(e) => p.onTelefono(celularCajaAlEscribir(e.target.value))}
       />
       {esDelivery && (
         <>

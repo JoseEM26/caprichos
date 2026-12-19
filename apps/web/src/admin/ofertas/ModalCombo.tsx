@@ -363,7 +363,7 @@ export function ModalCombo({
 
       const catObj = listaCategorias.find((c) => c.id === categoriaId);
 
-      const partesGuardar = partesParaGuardar(partes, categoriasEditor, productosDisponibles);
+      const partesGuardar = partesParaGuardar(partes, categoriasEditor, productosDisponibles, vigentes.map((t) => t.tamanoNombre.trim()));
       const payload = {
         nombre: nombre.trim(),
         descripcion: descripcion.trim() || undefined,
@@ -891,7 +891,7 @@ export function ModalCombo({
           { id: 'partes', etiqueta: 'Partes y alternativas', ...marca('partes'), contenido: (
           <div data-testid="paso-2-combo" className="mo-tarjeta">
             <PiezasBloqueadas oferta={comboAEditar} />
-            <EditorPartesCombo partes={partes} onCambiar={(p) => { setPartes(p); setMensajeError(''); }} productos={productosDisponibles} categorias={categoriasEditor} mostrarErrores={verErrores} />
+            <EditorPartesCombo partes={partes} onCambiar={(p) => { setPartes(p); setMensajeError(''); }} productos={productosDisponibles} categorias={categoriasEditor} mostrarErrores={verErrores} tamanos={vigentes.map((t) => t.tamanoNombre.trim())} />
           </div>
           ) },
           { id: 'cuando', etiqueta: 'Cuándo y dónde', ...marca('cuando'), contenido: (

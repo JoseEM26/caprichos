@@ -235,14 +235,24 @@ export function precioComboDeTamano(oferta: OfertaItem | null | undefined, taman
 
 /**
  * La oferta con la cantidad de cada parte del tamaño elegido (`cantidadPorTamano`); sin dato propio queda la de la parte.
- * Cantidad 0 = la parte no va en ese tamaño: se quita.
+ * Cantidad 0 = la parte no va en ese tamaño: se quita. Las alternativas quedan solo las de ese tamaño y las de todos
+ * (sin tamaño elegido, solo las de todos). Un combo sin tamaños en sus alternativas no cambia.
  */
 export function ofertaConTamano(oferta: OfertaItem | null, tamanoValorId?: string | null): OfertaItem | null {
   const propia = (p: NonNullable<OfertaItem['combosParte']>[number]) => (tamanoValorId ? p.cantidadPorTamano?.[tamanoValorId] : undefined);
-  if (!oferta || !tamanoValorId || !(oferta.combosParte ?? []).some((p) => propia(p) !== undefined)) return oferta;
+  const alternativasDeTamano = (p: NonNullable<OfertaItem['combosParte']>[number]) =>
+    (p.alternativas ?? []).filter((a) => !a.tamanoValorId || (!!tamanoValorId && String(a.tamanoValorId) === String(tamanoValorId)));
+  const hayCambio = (oferta?.combosParte ?? []).some((p) => propia(p) !== undefined || (p.alternativas ?? []).some((a) => !!a.tamanoValorId));
+  if (!oferta || !hayCambio) return oferta;
   return {
     ...oferta,
-    combosParte: (oferta.combosParte ?? []).filter((p) => propia(p) !== 0).map((p) => (propia(p) !== undefined ? { ...p, cantidad: propia(p) as number } : p)),
+    combosParte: (oferta.combosParte ?? [])
+      .filter((p) => propia(p) !== 0)
+      .map((p) => ({
+        ...p,
+        ...(propia(p) !== undefined ? { cantidad: propia(p) as number } : {}),
+        ...(p.alternativas ? { alternativas: alternativasDeTamano(p) } : {}),
+      })),
   };
 }
 
