@@ -492,6 +492,8 @@ export interface DatosMovimientos {
   vacacionesPagadas: Array<{ fecha: string; monto: number; dias?: number }>;
   /** Propinas por día (ya sumadas en `bonos`): una línea de ingreso por cada una. */
   propinas?: Array<{ fecha: string; concepto: string; monto: number; detalle?: string }>;
+  /** Modo planilla: jornadas quitadas por el admin (con sus minutos extra reales, que ya no se pagan). */
+  extrasQuitadas?: Map<string, number>;
 }
 
 const hm = (min: number): string => [min >= 60 ? `${Math.floor(min / 60)} h` : '', min % 60 ? `${min % 60} min` : ''].filter(Boolean).join(' ');
@@ -522,6 +524,8 @@ export function movimientosPlanilla(e: EntradaPlanilla, x: DatosMovimientos, net
       else if (e.extrasAprobadas.has(f)) ing(f, t, pagoExtraDia(d, vhExacto, mult, tramoExtraDe(e)), tramoExtraDe(e) && d.extraMin > tramoExtraDe(e)!.desdeMin ? `Aprobadas (desde la hora ${tramoExtraDe(e)!.desdeMin / 60 + 1} a ×${tramoExtraDe(e)!.mult})` : 'Aprobadas');
       else info(f, t, 'Sin aprobar, no se paga');
     }
+    const quitadaMin = x.extrasQuitadas?.get(f);
+    if (quitadaMin) info(f, `Horas extra quitadas (${hm(quitadaMin)})`, 'No se pagan: las quitó el administrador');
     if (d.tardanzaMin > 0) {
       info(f, `Tardanza de ${d.tardanzaMin} min`, 'Esos minutos no se pagan');
       const p = penalidadTardanzaDia(d, vhExacto, e.penalidadTardanzaPct);

@@ -31,6 +31,7 @@ import {
   redondear2,
   resumenTarifaEspecial,
   sueldoEquivalente,
+  umbralExtraDe,
   validarReglaTarifa,
   valorHoraPersona,
 } from './planilla.calculo';
@@ -100,6 +101,10 @@ export interface SueldoCalc {
   descansoFijoDias: number | null;
   descansoFijoHoras: number | null;
 }
+/** Fila de vigencia de sueldo que rige al final del período (`hasta`); null si no hay vigencias. Única fuente del umbral. */
+const filaVigenteAl = (vigencias: any[], hasta: string): any | null =>
+  vigencias.length > 0 ? [...vigencias].reverse().find((v) => isoDe(v.vigente_desde) <= hasta) ?? vigencias[0] : null;
+
 const sueldoDe = (s: any): SueldoCalc => ({
   modalidad: s.modalidad as Modalidad,
   semanal: Number(s.monto_semanal),
@@ -686,7 +691,7 @@ export class PlanillaService {
       ? { fechasVac: new Set<string>(), vacPagadas: [] as Array<{ id: bigint; fecha_desde: Date; dias: unknown; monto: unknown }> }
       : await this.vacacionesDelPeriodo(id, periodo);
     const diasBase = aplicarVacaciones(dias.map((d) => calcularDiaPlanilla(d, cfg.toleranciaMin)), fechasVac);
-    const [extras, ajustes, consumosBd, persona, feriadosBd, prestamosBd, recurrentesBd, tarifasBd] = await Promise.all([
+    const [extras, ajustes, consumosBd, persona, feriadosBd, prestamosBd, recurrentesBd, tarifasBd, quitadasBd] = await Promise.all([
       this.prisma.planillaExtraAprobada.findMany({ where: { party_id: id, jornada: { gte: fechaDb(periodo.desde), lte: fechaDb(periodo.hasta) } } }),
       this.prisma.planillaAjuste.findMany({
         where: { party_id: id, fecha: { gte: fechaDb(periodo.desde), lte: fechaDb(periodo.hasta) } },
@@ -703,6 +708,7 @@ export class PlanillaService {
       omitir.rangoLibre ? Promise.resolve([] as any[]) : this.prisma.prestamoPersonal.findMany({ where: { party_id: id, estado: 'ACTIVO' }, include: { cuotas: true }, orderBy: { id: 'asc' } }),
       omitir.rangoLibre ? Promise.resolve([] as any[]) : this.prisma.descuentoRecurrentePersonal.findMany({ where: { party_id: id, activo: true }, orderBy: { id: 'asc' } }),
       this.prisma.tarifaEspecialPersona.findMany({ where: { party_id: id, activa: true } }),
+      this.prisma.planillaExtraQuitada.findMany({ where: { party_id: id, jornada: { gte: fechaDb(periodo.desde), lte: fechaDb(periodo.hasta) } } }),
     ]);
     // Feriado activo: las horas trabajadas de esa jornada se pagan a valor hora × recargo (ver pagoDia en planilla.calculo).
     const feriados = new Map(feriadosBd.map((f) => [isoDe(f.fecha), { nombre: f.nombre, recargo: Number(f.recargo) }]));
@@ -760,9 +766,14 @@ export class PlanillaService {
     }
     // Modo planilla: el umbral sale del sueldo vigente al final del período (como dias_mes y horas_dia). Sin cambios de sueldo = el actual.
     // Rango libre: se prorratea por días igual que el sueldo (es solo un estimado).
-    const filaUmbral = vigencias.length > 0 ? [...vigencias].reverse().find((v) => isoDe(v.vigente_desde) <= periodo.hasta) ?? vigencias[0] : null;
+    const filaUmbral = filaVigenteAl(vigencias, periodo.hasta);
     const umbralBase = filaUmbral ? sueldoDe(filaUmbral).horasExtraDesde : sueldo.horasExtraDesde;
     const horasExtraDesde = umbralBase !== null && omitir.rangoLibre ? Math.round(umbralBase * diasRango / diasPeriodoCompleto * 10) / 10 : umbralBase;
+    // Modo planilla: las jornadas que el admin quitó no pagan horas extra ni cuentan para el umbral. Se modelan con extraMin = 0
+    // en el cálculo (un solo punto); la fila del día conserva su extraMin real para mostrarlo.
+    const quitadas = new Set(umbralExtraDe({ horasExtraDesde }) !== null ? quitadasBd.map((q) => isoDe(q.jornada)) : []);
+    const diasPago = diasCalc.map((d) => (quitadas.has(d.jornada) ? { ...d, extraMin: 0 } : d));
+    const extrasQuitadasMin = new Map(diasCalc.filter((d) => quitadas.has(d.jornada) && d.extraMin > 0).map((d) => [d.jornada, d.extraMin]));
     const descansosPagados = filaUmbral ? sueldoDe(filaUmbral).descansosPagados : sueldo.descansosPagados;
     const sdFijo = filaUmbral ? sueldoDe(filaUmbral) : sueldo;
     const descansoFijo = sdFijo.descansoFijoDias && sdFijo.descansoFijoHoras ? { dias: sdFijo.descansoFijoDias, horas: sdFijo.descansoFijoHoras, factor: omitir.rangoLibre ? diasRango / diasPeriodoCompleto : 1 } : null;
@@ -863,7 +874,7 @@ export class PlanillaService {
       bonos: [...vigentes.filter((a) => a.tipo === 'BONO').map((a) => Number(a.monto)), ...bonosPersonales, ...(propinas.total !== 0 ? [propinas.total] : []), ...(bonoRend.total !== 0 ? [bonoRend.total] : [])],
       modalidad: sueldo.modalidad,
       sueldoPeriodo,
-      dias: diasCalc,
+      dias: diasPago,
       penalidadTardanzaPct,
       extrasAprobadas: extrasSet,
       consumos,
@@ -892,8 +903,9 @@ export class PlanillaService {
     ];
     // Detalle día por día (misma fórmula por día que calcularPlanilla; la suma cierra exacto con el neto)
     const movimientos = movimientosPlanilla(
-      { modalidad: sueldo.modalidad, sueldoPeriodo, dias: diasCalc, penalidadTardanzaPct, extrasAprobadas: extrasSet, consumos, descuentos: [], adelantos: [], multiplicadorExtra: multExtra, multiplicadorExtra35: cfg.multiplicadorExtra35, extra35DesdeMin: sueldo.metodo === 'PROGRAMADAS' ? 0 : Math.round((cfg.extra35DesdeHoras ?? 0) * 60), horasExtraDesde, descansosPagados, descansoFijo, vinculoDesde, vinculoHasta },
+      { modalidad: sueldo.modalidad, sueldoPeriodo, dias: diasPago, penalidadTardanzaPct, extrasAprobadas: extrasSet, consumos, descuentos: [], adelantos: [], multiplicadorExtra: multExtra, multiplicadorExtra35: cfg.multiplicadorExtra35, extra35DesdeMin: sueldo.metodo === 'PROGRAMADAS' ? 0 : Math.round((cfg.extra35DesdeHoras ?? 0) * 60), horasExtraDesde, descansosPagados, descansoFijo, vinculoDesde, vinculoHasta },
       {
+        extrasQuitadas: extrasQuitadasMin,
         consumos: consumos.map((c) => ({ fecha: c.fecha, monto: c.monto, cobrar: c.cobrar, anterior: c.anterior, pedido: c.pedido })),
         ajustes: vigentes.map((a) => ({ tipo: a.tipo, fecha: isoDe(a.fecha), monto: Number(a.monto), motivo: a.motivo, etiqueta: a.tipo === 'DESCUENTO' ? ETIQUETA_DESCUENTO[(CATEGORIAS_DESCUENTO as readonly string[]).includes(a.categoria) ? a.categoria : 'OTRO'] : undefined })),
         cuotas: cuotas.filter((c) => c.cobrar),
@@ -911,6 +923,8 @@ export class PlanillaService {
       resultado.valorHoraExacto,
     );
     const porDia = new Map(extras.map((e) => [isoDe(e.jornada), e]));
+    // Única regla de «extra pagada» por día: modo planilla = automática salvo quitada; modo normal = aprobada por el admin.
+    const extraPagada = (jornada: string) => !quitadas.has(jornada) && (horasExtraDesde !== null || porDia.has(jornada));
     // Pendiente = jornada que bloquea el pago. Un descanso trabajado que el admin ya aprobó deja de bloquear.
     const diasPendientes = diasCalc.filter((d) => (ESTADOS_PENDIENTES as readonly string[]).includes(d.estado) && !(d.descansoTrabajado && porDia.has(d.jornada)));
     // Extra sin aprobar (modo normal): se paga S/ 0 hasta que se apruebe; cuenta como pendiente para avisar antes de pagar.
@@ -983,11 +997,13 @@ export class PlanillaService {
         programadaH: horas(d.programadaMin),
         trabajadaH: horas(d.trabajadaMin),
         feriado: feriados.get(d.jornada)?.nombre ?? null,
-        ganado: redondear2(pagoDia(d, resultado.valorHoraExacto, horasExtraDesde !== null || porDia.has(d.jornada), horasExtraDesde !== null ? 1 : multExtra)),
-        extraAprobada: horasExtraDesde !== null || porDia.has(d.jornada),
+        ganado: redondear2(pagoDia(d, resultado.valorHoraExacto, extraPagada(d.jornada), horasExtraDesde !== null ? 1 : multExtra)),
+        extraAprobada: extraPagada(d.jornada),
+        // Modo planilla: el admin la quitó (la extra del día no se paga). extraMin conserva las horas reales.
+        extraQuitada: quitadas.has(d.jornada),
         extraAprobadaPor: porDia.has(d.jornada) ? Number(porDia.get(d.jornada)!.aprobado_por) : null,
         extraAprobadaEn: porDia.has(d.jornada) ? porDia.get(d.jornada)!.aprobado_en.toISOString() : null,
-        tarifaEspecial: resumenTarifaEspecial(d, horasExtraDesde !== null || porDia.has(d.jornada)),
+        tarifaEspecial: resumenTarifaEspecial(d, extraPagada(d.jornada)),
       })),
       consumos,
       consumosAnterioresPendiente,
@@ -1239,13 +1255,28 @@ export class PlanillaService {
     return { ok: true };
   }
 
-  /** Aprueba (o quita la aprobación de) las horas extra de una jornada. */
+  /**
+   * Aprueba (o quita) las horas extra de una jornada. Modo normal: aprobación manual en planilla_extra_aprobada.
+   * Modo planilla (sueldo con umbral de horas vigente al final del período de la jornada): el pago es automático, así que
+   * «quitar» crea una fila en planilla_extra_quitada y «aprobar» (restituir) la borra.
+   */
   async aprobarExtra(partyId: number, jornada: string, aprobada: boolean, usuario: UsuarioAutenticado, ip?: string) {
     const id = BigInt(partyId);
     exigirNoSobreSi(usuario, id);
     fechaValida(jornada);
     await this.exigirPeriodoAbierto(id, jornada);
-    if (aprobada) {
+    const modo = (await this.enModoPlanilla(id, jornada)) ? 'PLANILLA' : 'NORMAL';
+    if (modo === 'PLANILLA') {
+      if (aprobada) {
+        await this.prisma.planillaExtraQuitada.deleteMany({ where: { party_id: id, jornada: fechaDb(jornada) } });
+      } else {
+        await this.prisma.planillaExtraQuitada.upsert({
+          where: { party_id_jornada: { party_id: id, jornada: fechaDb(jornada) } },
+          create: { party_id: id, jornada: fechaDb(jornada), quitado_por: usuario.partyId },
+          update: {},
+        });
+      }
+    } else if (aprobada) {
       await this.prisma.planillaExtraAprobada.upsert({
         where: { party_id_jornada: { party_id: id, jornada: fechaDb(jornada) } },
         create: { party_id: id, jornada: fechaDb(jornada), aprobado_por: usuario.partyId },
@@ -1254,8 +1285,19 @@ export class PlanillaService {
     } else {
       await this.prisma.planillaExtraAprobada.deleteMany({ where: { party_id: id, jornada: fechaDb(jornada) } });
     }
-    await this.auditar('CAMBIO', aprobada ? 'APROBAR_EXTRA' : 'QUITAR_EXTRA', usuario, ip, 'party', id, { jornada });
-    return { ok: true, aprobada };
+    await this.auditar('CAMBIO', aprobada ? 'APROBAR_EXTRA' : 'QUITAR_EXTRA', usuario, ip, 'party', id, { jornada, modo });
+    return { ok: true, aprobada, modo };
+  }
+
+  /** ¿La persona está en modo planilla (umbral de horas) en el período de `jornada`? Misma regla del umbral que `calcular`. */
+  private async enModoPlanilla(id: bigint, jornada: string): Promise<boolean> {
+    const s = await this.prisma.sueldoPersonal.findUnique({ where: { party_id: id } });
+    if (!s) return false;
+    const sueldo = sueldoDe(s);
+    const periodo = periodoDe(sueldo.modalidad as Modalidad, jornada);
+    const vigencias = await this.prisma.sueldoVigencia.findMany({ where: { party_id: id }, orderBy: { vigente_desde: 'asc' } });
+    const fila = filaVigenteAl(vigencias, periodo.hasta);
+    return umbralExtraDe({ horasExtraDesde: fila ? sueldoDe(fila).horasExtraDesde : sueldo.horasExtraDesde }) !== null;
   }
 
   // ---------------------------------------------------------------------------
@@ -1375,6 +1417,7 @@ export class PlanillaService {
         tardanzaMin: (x.tardanzaMin ?? 0) as number,
         extraMin: (x.extraMin ?? 0) as number,
         extraAprobada: !!x.extraAprobada,
+        extraQuitada: !!x.extraQuitada,
         ganado: (x.ganado ?? 0) as number,
         tarifaEspecial: (x.tarifaEspecial ?? null) as { desdeHora: string; tarifaHora: number; horasEspecialesH: number; ganadoEspecial: number } | null,
         feriado: (x.feriado ?? null) as string | null,

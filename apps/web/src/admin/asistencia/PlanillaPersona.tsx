@@ -72,6 +72,9 @@ export function CascadaNeto({ c }: { c: CtlPlanilla }) {
  */
 export interface VecinosPersona { posicion: number; total: number; anterior: FilaPlanilla | null; siguiente: FilaPlanilla | null }
 
+/** Fecha de hoy en Lima (yyyy-mm-dd), para saber si el período aún no cerró. */
+const hoyLima = () => new Date(Date.now() - 5 * 3600_000).toISOString().slice(0, 10);
+
 export function PlanillaPersona({ partyId, fecha, seccion, onSeccion, onFecha, volver, onError, onOk, vecinos, irAPersona }: {
   partyId: number; fecha: string; seccion: SeccionPlanilla; onSeccion: (s: SeccionPlanilla) => void; onFecha: (f: string) => void; volver: () => void; onError: Avisar; onOk: Avisar;
   /** Lista visible alrededor de esta persona (undefined si no está en la lista filtrada). */
@@ -94,6 +97,9 @@ export function PlanillaPersona({ partyId, fecha, seccion, onSeccion, onFecha, v
   // «Pagar igual» (solo administrador): motivo ya confirmado (null = no se usa) y borrador mientras se escribe
   const [pagarIgual, setPagarIgual] = useState<string | null>(null);
   const [borradorIgual, setBorradorIgual] = useState<string | null>(null);
+  // «Pagar el período en curso» (solo administrador): el servidor lo exige hasta que cierre su última jornada (04:00)
+  const [enCursoMotivo, setEnCursoMotivo] = useState<string | null>(null);
+  const [borradorEnCurso, setBorradorEnCurso] = useState<string | null>(null);
   const [confirmaSimples, setConfirmaSimples] = useState(false);
   const [resSimples, setResSimples] = useState<ResultadoLote | null>(null);
   const [filasCal, setFilasCal] = useState<FilaCal[] | null>(null);
@@ -336,6 +342,27 @@ export function PlanillaPersona({ partyId, fecha, seccion, onSeccion, onFecha, v
             </div>
           )
       )}
+      {!pagado && enCursoMotivo !== null && (
+        <div role="status" className="as-aviso as-aviso--alerta" data-testid="aviso-pagar-en-curso">
+          Se pagará aunque el período no haya cerrado. Motivo: {enCursoMotivo}{' '}
+          <button type="button" className="pp-enlace" onClick={() => setEnCursoMotivo(null)}>Quitar</button>
+        </div>
+      )}
+      {!pagado && enCursoMotivo === null && borradorEnCurso === null && d.periodo.hasta >= hoyLima() && (
+        <div><Boton type="button" variante="texto" onClick={() => setBorradorEnCurso('')}>Pagar antes de que cierre el período (solo administrador)</Boton></div>
+      )}
+      {!pagado && enCursoMotivo === null && borradorEnCurso !== null && (
+        <div style={{ display: 'grid', gap: 6 }} data-testid="pagar-en-curso">
+          <label className="as-campo">Motivo para pagar el período en curso (mínimo 10 caracteres)
+            <input value={borradorEnCurso} onChange={(e) => setBorradorEnCurso(e.target.value)} maxLength={300} />
+          </label>
+          <small className="as-nota">El período termina el {d.periodo.hasta}. Los días que falten no se podrán pagar después. Queda en el pago y en la auditoría.</small>
+          <div className="as-acciones">
+            <Boton type="button" variante="secundario" tamano="pequeno" onClick={() => setBorradorEnCurso(null)}>Cancelar</Boton>
+            <Boton type="button" tamano="pequeno" disabled={borradorEnCurso.trim().length < 10} onClick={() => { setEnCursoMotivo(borradorEnCurso.trim()); setBorradorEnCurso(null); }}>Dejar avanzar</Boton>
+          </div>
+        </div>
+      )}
       {!pagado && (
         <div className="as-acciones">
           <Boton type="button" disabled={ocupado || !!bloqueo} aria-describedby={bloqueo ? `${base}-bloqueo` : undefined} onClick={() => setConfirmaPago(true)}>Marcar pagado</Boton>
@@ -438,7 +465,17 @@ export function PlanillaPersona({ partyId, fecha, seccion, onSeccion, onFecha, v
         textoSi="Sí, marcar pagado"
         textoNo="No"
         cargando={ocupado}
-        alConfirmar={() => void ejecutar(async () => { await pagarPlanilla(d.partyId, fecha, [], [], [], [], { ...(pagarIgual !== null ? { pagarIgualMotivo: pagarIgual } : {}), ...(sinDescontarAnt && antSinCobrar.length > 0 ? { sinDescontarAnteriores: true } : {}) }); setConfirmaPago(false); cargarPagos(); }, 'Período marcado como pagado.')}
+        alConfirmar={() => void ejecutar(async () => {
+          try {
+            await pagarPlanilla(d.partyId, fecha, [], [], [], [], { ...(pagarIgual !== null ? { pagarIgualMotivo: pagarIgual } : {}), ...(sinDescontarAnt && antSinCobrar.length > 0 ? { sinDescontarAnteriores: true } : {}), ...(enCursoMotivo !== null ? { pagarPeriodoEnCursoMotivo: enCursoMotivo } : {}) });
+          } catch (e) {
+            // Cualquier rechazo cierra el diálogo (antes se quedaba abierto y el aviso quedaba detrás); el motivo sale en el aviso de arriba
+            setConfirmaPago(false);
+            if ((e as { codigo?: string })?.codigo === 'PERIODO_EN_CURSO') setBorradorEnCurso((b) => b ?? '');
+            throw e;
+          }
+          setConfirmaPago(false); setEnCursoMotivo(null); cargarPagos();
+        }, 'Período marcado como pagado.')}
         alCancelar={() => setConfirmaPago(false)}
       />
       <Confirmar

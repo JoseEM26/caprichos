@@ -3574,6 +3574,18 @@ model PlanillaExtraAprobada {
   @@map("planilla_extra_aprobada")
 }
 
+/// Modo planilla: horas extra de una jornada que el admin QUITA del pago (la regla automática sigue; esto es la excepción).
+model PlanillaExtraQuitada {
+  id           BigInt   @id @default(autoincrement())
+  party_id     BigInt
+  jornada      DateTime @db.Date
+  quitado_por  BigInt
+  quitado_en   DateTime @default(now()) @db.Timestamptz
+
+  @@unique([party_id, jornada])
+  @@map("planilla_extra_quitada")
+}
+
 /// Selecciones del pago de un período (consumos, cuotas y descuentos omitidos o cobrados fuera de lo normal). Se guardan al marcarlas.
 model PlanillaSeleccion {
   id            BigInt   @id @default(autoincrement())

@@ -26,6 +26,7 @@ function montar(opts: { estadoDia?: string; feriados?: Fila[]; sueldo?: Fila; vi
   ];
   const periodos: Fila[] = [];
   const extrasAprob: Fila[] = [];
+  const quitadas: Fila[] = [];
   const selecciones: Fila[] = [];
   const vigencias: Fila[] = opts.vigencias ?? [];
   const ajustes: Fila[] = [];
@@ -65,7 +66,26 @@ function montar(opts: { estadoDia?: string; feriados?: Fila[]; sueldo?: Fila; vi
     planillaExtraAprobada: {
       findMany: async () => extrasAprob,
       upsert: async ({ create }: any) => { extrasAprob.push({ aprobado_en: AHORA, ...create }); return create; },
-      deleteMany: async () => ({}),
+      deleteMany: async ({ where }: any) => {
+        for (let i = extrasAprob.length - 1; i >= 0; i--) if (extrasAprob[i].party_id === where.party_id && extrasAprob[i].jornada.getTime() === where.jornada.getTime()) extrasAprob.splice(i, 1);
+        return {};
+      },
+    },
+    planillaExtraQuitada: {
+      findMany: async ({ where }: any) => quitadas.filter((q) => q.party_id === where.party_id && q.jornada >= where.jornada.gte && q.jornada <= where.jornada.lte),
+      upsert: async ({ where, create }: any) => {
+        const w = where.party_id_jornada;
+        if (!quitadas.some((q) => q.party_id === w.party_id && q.jornada.getTime() === w.jornada.getTime())) quitadas.push({ id: id++, quitado_en: AHORA, ...create });
+        return create;
+      },
+      deleteMany: async ({ where }: any) => {
+        const antes = quitadas.length;
+        for (let i = quitadas.length - 1; i >= 0; i--) {
+          const q = quitadas[i];
+          if (q.party_id === where.party_id && q.jornada.getTime() === where.jornada.getTime()) quitadas.splice(i, 1);
+        }
+        return { count: antes - quitadas.length };
+      },
     },
     planillaSeleccion: {
       findMany: async ({ where }: any = {}) => selecciones.filter((s) => s.party_id === where.party_id && s.periodo_desde.getTime() === where.periodo_desde.getTime()),
@@ -145,7 +165,7 @@ function montar(opts: { estadoDia?: string; feriados?: Fila[]; sueldo?: Fila; vi
     prestamos.push(p);
     montos.forEach((m, i) => cuotas.push({ id: id++, prestamo_id: p.id, numero: i + 1, monto: m, estado: 'PENDIENTE', reprogramada_de: null, periodo_hasta: null, planilla_periodo_id: null }));
   };
-  return { svc: new PlanillaService(prisma, asistencia, auditoria, opts.propinas), consumos, periodos, vigencias, auditoria, ajustes, vacaciones, prestamos, cuotas, poner, dias, selecciones, tarifas };
+  return { svc: new PlanillaService(prisma, asistencia, auditoria, opts.propinas), consumos, periodos, vigencias, auditoria, ajustes, vacaciones, prestamos, cuotas, poner, dias, selecciones, tarifas, quitadas, extrasAprob };
 }
 
 describe('PlanillaService', () => {
@@ -1075,5 +1095,63 @@ describe('auditoría de planilla: bloqueos al pagar', () => {
     });
     const r = await m.svc.detalle(7, '2026-11-15', [], AHORA);
     expect(r.resultado.descansosPagadosDias).toEqual(['2026-11-15', '2026-11-22']); // sin 1 y 8/11 (antes del ingreso) ni 29/11 (tras el cese)
+  });
+});
+
+describe('horas extra en modo planilla: quitar y restituir una jornada', () => {
+  // Modo planilla: 20 h de umbral, valor hora 20. El 1 de noviembre sale 2 h fuera del turno (120 min extra).
+  const conExtra = (sueldo: Fila = {}) => {
+    const m = montar({ sueldo: { metodo_valor_hora: 'TARIFA_HORA', tarifa_hora: 20, horas_extra_desde: 20, ...sueldo } });
+    m.dias[0] = { jornada: '2026-11-01', estado: 'CUMPLIO', turno: turnoDe(780, 1080), marcas: [{ tipo: 'ENTRADA', minutos: 780, estado: 'VALIDA' }, { tipo: 'SALIDA', minutos: 1200, estado: 'VALIDA' }] } as any;
+    return m;
+  };
+
+  it('quitar baja el pago y el recargo del umbral; la fila conserva los minutos y queda marcada como quitada; restituir vuelve a las mismas cifras', async () => {
+    const m = conExtra();
+    const antes = await m.svc.detalle(7, '2026-11-15', [], AHORA);
+    const diaAntes = antes.dias.find((x: any) => x.jornada === '2026-11-01');
+    expect(diaAntes).toMatchObject({ extraMin: 120, extraAprobada: true, extraQuitada: false });
+
+    await expect(m.svc.aprobarExtra(7, '2026-11-01', false, ADMIN)).resolves.toMatchObject({ ok: true, aprobada: false, modo: 'PLANILLA' });
+    expect(m.quitadas).toHaveLength(1);
+    expect(m.extrasAprob).toHaveLength(0); // en modo planilla no se toca planilla_extra_aprobada
+
+    const quitado = await m.svc.detalle(7, '2026-11-15', [], AHORA);
+    const diaQuitado = quitado.dias.find((x: any) => x.jornada === '2026-11-01');
+    expect(diaQuitado).toMatchObject({ extraMin: 120, extraAprobada: false, extraQuitada: true });
+    expect(antes.resultado.pagoExtra - quitado.resultado.pagoExtra).toBe(40); // 2 h × 20 que ya no se pagan
+    expect(antes.resultado.extraSobreUmbralMin - quitado.resultado.extraSobreUmbralMin).toBe(120);
+    expect(antes.resultado.horasPeriodoMin - quitado.resultado.horasPeriodoMin).toBe(120);
+    expect(quitado.resultado.ganado).toBeLessThan(antes.resultado.ganado);
+    expect(quitado.resultado.extraMin).toBe(0);
+    expect(quitado.extraSinAprobarH).toBe(0);
+    expect(quitado.pendientes).toBe(antes.pendientes);
+
+    await expect(m.svc.aprobarExtra(7, '2026-11-01', true, ADMIN)).resolves.toMatchObject({ aprobada: true, modo: 'PLANILLA' });
+    expect(m.quitadas).toHaveLength(0);
+    const restituido = await m.svc.detalle(7, '2026-11-15', [], AHORA);
+    expect(restituido.resultado.ganado).toBe(antes.resultado.ganado);
+    expect(restituido.resultado.pagoExtra).toBe(antes.resultado.pagoExtra);
+    expect(restituido.dias.find((x: any) => x.jornada === '2026-11-01')).toMatchObject({ extraAprobada: true, extraQuitada: false });
+  });
+
+  it('la quitada se audita con modo PLANILLA y no cuenta como pendiente ni en la fila resumen', async () => {
+    const m = conExtra();
+    await m.svc.aprobarExtra(7, '2026-11-01', false, ADMIN);
+    const aud = m.auditoria.registrar.mock.calls.map((c: any[]) => c[0]).find((x: any) => x.accion === 'QUITAR_EXTRA');
+    expect(aud.despues).toEqual({ jornada: '2026-11-01', modo: 'PLANILLA' });
+    const lista = await m.svc.listar('2026-11-15', AHORA, 'MES');
+    expect(lista.filas[0]).toMatchObject({ extraSinAprobarH: 0 });
+  });
+
+  it('modo normal (sin umbral): aprobarExtra sigue usando planilla_extra_aprobada y no toca las quitadas', async () => {
+    const m = montar();
+    m.dias[0] = { jornada: '2026-11-01', estado: 'CUMPLIO', turno: turnoDe(780, 1080), marcas: [{ tipo: 'ENTRADA', minutos: 780, estado: 'VALIDA' }, { tipo: 'SALIDA', minutos: 1200, estado: 'VALIDA' }] } as any;
+    await expect(m.svc.aprobarExtra(7, '2026-11-01', true, ADMIN)).resolves.toMatchObject({ aprobada: true, modo: 'NORMAL' });
+    expect(m.extrasAprob).toHaveLength(1);
+    await expect(m.svc.aprobarExtra(7, '2026-11-01', false, ADMIN)).resolves.toMatchObject({ aprobada: false, modo: 'NORMAL' });
+    expect(m.quitadas).toHaveLength(0);
+    const r = await m.svc.detalle(7, '2026-11-15', [], AHORA);
+    expect(r.dias.find((x: any) => x.jornada === '2026-11-01')).toMatchObject({ extraAprobada: false, extraQuitada: false, extraPendiente: true });
   });
 });

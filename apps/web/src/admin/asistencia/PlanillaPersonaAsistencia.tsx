@@ -59,14 +59,16 @@ export function ResumenExtraSemanas({ dias }: { dias: DiaPlanillaApi[] }) {
   const filas = [...semanas.entries()].map(([lunes, ds]) => {
     const suma = (f: (x: DiaPlanillaApi) => number) => ds.reduce((a, x) => a + f(x), 0);
     const extra = suma((x) => x.extraMin);
-    const porAprobar = suma((x) => (x.extraAprobada ? 0 : x.extraMin));
-    return { lunes, extra, porAprobar, aprobada: extra - porAprobar };
+    // Las quitadas (modo planilla) no están «por aprobar»: se cuentan aparte
+    const quitada = suma((x) => (x.extraQuitada ? x.extraMin : 0));
+    const porAprobar = suma((x) => (x.extraAprobada || x.extraQuitada ? 0 : x.extraMin));
+    return { lunes, extra, porAprobar, quitada, aprobada: extra - porAprobar - quitada };
   }).filter((s) => s.extra > 0);
   if (filas.length === 0) return null;
   return (
     <ul className="pl-filas" data-testid="extra-semanas">
       {filas.map((s) => (
-        <Fila key={s.lunes} t={`Semana del ${s.lunes}`} v={`${s.extra} min de extra (${s.porAprobar} por aprobar, ${s.aprobada} aprobados)`} />
+        <Fila key={s.lunes} t={`Semana del ${s.lunes}`} v={`${s.extra} min de extra (${s.porAprobar} por aprobar, ${s.aprobada} aprobados${s.quitada ? `, ${s.quitada} quitados` : ''})`} />
       ))}
     </ul>
   );
@@ -75,6 +77,8 @@ export function ResumenExtraSemanas({ dias }: { dias: DiaPlanillaApi[] }) {
 /** Pestaña «Asistencia»: banner de dudosas, resumen del período, penalidad y la tabla por día; un clic en el día abre su detalle en una ventana. */
 export function PestanaAsistencia({ c, diaInicial }: { c: CtlPlanilla; diaInicial?: string | null }) {
   const { d, r, pagado, ocupado } = c;
+  // Modo planilla: el pago de la extra es automático; el check solo sirve para quitarla (y restituirla)
+  const enPlanilla = r.umbralExtraHoras != null;
   const [dia, setDia] = useState<string | null>(diaInicial ?? null);
   const [extraPorConfirmar, setExtraPorConfirmar] = useState<{ jornada: string; aprobar: boolean; min: number; descanso: boolean } | null>(null);
   const [extraResultado, setExtraResultado] = useState<string | null>(null);
@@ -150,12 +154,20 @@ export function PestanaAsistencia({ c, diaInicial }: { c: CtlPlanilla; diaInicia
                     <td data-label="Tardanza (min)" className="as-num">{x.tardanzaMin}</td>
                     <td data-label="Extra (min)" className="as-num">{x.extraMin}{x.extraPendiente ? <small style={{ display: 'block' }}>pendiente de aprobar</small> : null}</td>
                     <td data-label="Aprobar extra">
-                      {x.extraMin > 0 || x.extraAprobada ? (
-                        <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44 }}>
-                          <input type="checkbox" checked={x.extraAprobada} disabled={pagado || ocupado} aria-label={x.descansoTrabajado ? `Aprobar el descanso trabajado del ${x.jornada}` : `Aprobar las horas extra del ${x.jornada}`}
-                            onChange={(e) => setExtraPorConfirmar({ jornada: x.jornada, aprobar: e.target.checked, min: x.extraMin, descanso: !!x.descansoTrabajado })} />
-                          {x.extraAprobada ? 'Aprobada' : x.descansoTrabajado ? 'Aprobar descanso trabajado' : 'Sin aprobar'}
-                        </label>
+                      {x.extraMin > 0 || x.extraAprobada || x.extraQuitada ? (
+                        enPlanilla ? (
+                          <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44 }}>
+                            <input type="checkbox" checked={!x.extraQuitada} disabled={pagado || ocupado} aria-label={`Aprobar las horas extra del ${x.jornada}`}
+                              onChange={(e) => setExtraPorConfirmar({ jornada: x.jornada, aprobar: e.target.checked, min: x.extraMin, descanso: !!x.descansoTrabajado })} />
+                            {x.extraQuitada ? <span>Quitada<small style={{ display: 'block' }}>Quitada por el administrador</small></span> : 'Automática (desmarca para quitar)'}
+                          </label>
+                        ) : (
+                          <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44 }}>
+                            <input type="checkbox" checked={x.extraAprobada} disabled={pagado || ocupado} aria-label={x.descansoTrabajado ? `Aprobar el descanso trabajado del ${x.jornada}` : `Aprobar las horas extra del ${x.jornada}`}
+                              onChange={(e) => setExtraPorConfirmar({ jornada: x.jornada, aprobar: e.target.checked, min: x.extraMin, descanso: !!x.descansoTrabajado })} />
+                            {x.extraAprobada ? 'Aprobada' : x.descansoTrabajado ? 'Aprobar descanso trabajado' : 'Sin aprobar'}
+                          </label>
+                        )
                       ) : '—'}
                     </td>
                     <td data-label="Ganado" className="as-num">{soles(x.ganado)}</td>
@@ -171,13 +183,17 @@ export function PestanaAsistencia({ c, diaInicial }: { c: CtlPlanilla; diaInicia
         </section>
         <Confirmar
           abierto={extraPorConfirmar !== null}
-          titulo={extraPorConfirmar?.aprobar ? 'Aprobar horas extra' : 'Quitar la aprobación'}
+          titulo={enPlanilla ? (extraPorConfirmar?.aprobar ? 'Restituir el pago de las horas extra' : 'Quitar el pago de las horas extra') : (extraPorConfirmar?.aprobar ? 'Aprobar horas extra' : 'Quitar la aprobación')}
           mensaje={extraPorConfirmar
-            ? extraPorConfirmar.aprobar
-              ? `Se aprobarán ${extraPorConfirmar.min} min ${extraPorConfirmar.descanso ? 'de descanso trabajado' : 'de horas extra'} del ${extraPorConfirmar.jornada} y se sumarán al sueldo.`
-              : `Se quitará la aprobación de los ${extraPorConfirmar.min} min del ${extraPorConfirmar.jornada}: dejarán de pagarse.`
+            ? enPlanilla
+              ? extraPorConfirmar.aprobar
+                ? `Se restituye el pago de los ${extraPorConfirmar.min} min del ${extraPorConfirmar.jornada}: vuelven a sumarse al total del período (y al recargo por el umbral de horas).`
+                : `Se quita el pago de los ${extraPorConfirmar.min} min del ${extraPorConfirmar.jornada}: dejan de sumarse al total del período (y al recargo por el umbral de horas). Puedes restituirlos volviendo a marcar la casilla.`
+              : extraPorConfirmar.aprobar
+                ? `Se aprobarán ${extraPorConfirmar.min} min ${extraPorConfirmar.descanso ? 'de descanso trabajado' : 'de horas extra'} del ${extraPorConfirmar.jornada} y se sumarán al sueldo.`
+                : `Se quitará la aprobación de los ${extraPorConfirmar.min} min del ${extraPorConfirmar.jornada}: dejarán de pagarse.`
             : ''}
-          textoConfirmar={extraPorConfirmar?.aprobar ? 'Sí, aprobar' : 'Sí, quitar'}
+          textoConfirmar={enPlanilla ? (extraPorConfirmar?.aprobar ? 'Sí, restituir' : 'Sí, quitar') : (extraPorConfirmar?.aprobar ? 'Sí, aprobar' : 'Sí, quitar')}
           cargando={ocupado}
           alCancelar={() => setExtraPorConfirmar(null)}
           alConfirmar={() => {
@@ -186,8 +202,12 @@ export function PestanaAsistencia({ c, diaInicial }: { c: CtlPlanilla; diaInicia
             setExtraPorConfirmar(null);
             void c.ejecutar(async () => {
               await aprobarExtra(d.partyId, e.jornada, e.aprobar);
-              setExtraResultado(e.aprobar ? `✓ Horas extra aprobadas correctamente (${e.min} min del ${e.jornada}). Ya cuentan en el sueldo.` : `Aprobación quitada (${e.min} min del ${e.jornada}). Ya no se pagan.`);
-            }, e.aprobar ? 'Horas extra aprobadas.' : 'Aprobación de horas extra quitada.');
+              if (enPlanilla) {
+                setExtraResultado(e.aprobar ? `✓ Pago restituido (${e.min} min del ${e.jornada}). Vuelven a sumarse al total.` : `Pago quitado (${e.min} min del ${e.jornada}). Ya no se suman al total.`);
+              } else {
+                setExtraResultado(e.aprobar ? `✓ Horas extra aprobadas correctamente (${e.min} min del ${e.jornada}). Ya cuentan en el sueldo.` : `Aprobación quitada (${e.min} min del ${e.jornada}). Ya no se pagan.`);
+              }
+            }, e.aprobar ? (enPlanilla ? 'Pago restituido.' : 'Horas extra aprobadas.') : (enPlanilla ? 'Pago de horas extra quitado.' : 'Aprobación de horas extra quitada.'));
           }}
         />
         <Confirmar abierto={extraResultado !== null} titulo="Listo" mensaje={extraResultado ?? ''} textoConfirmar="Entendido" textoNo="Cerrar"

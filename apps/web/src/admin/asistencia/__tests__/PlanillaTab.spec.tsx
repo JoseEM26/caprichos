@@ -730,4 +730,24 @@ describe('PlanillaTab: auditoría (extra sin aprobar, sin sueldo, solapado)', ()
     expect(await screen.findByTestId('aviso-extra-sin-aprobar')).toHaveTextContent('2 h de extra sin aprobar');
     expect(screen.getByTestId('aviso-periodo-solapado')).toHaveTextContent('2026-11-09 a 2026-11-15');
   });
+
+  it('período en curso: el rechazo cierra el diálogo, ofrece pagar con motivo y lo manda al servidor', async () => {
+    listar.mockResolvedValue({ fecha: 'x', filas: [{ ...persona, estado: 'ABIERTO' }] });
+    detalle.mockResolvedValue(base);
+    const enCurso: any = new Error('Ese período termina el 2026-11-30');
+    enCurso.codigo = 'PERIODO_EN_CURSO';
+    pagar.mockRejectedValueOnce(enCurso).mockResolvedValue({});
+    montar();
+    await abrir();
+    await tab('Pago');
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar pagado' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, marcar pagado' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Sí, marcar pagado' })).toBeNull());
+    fireEvent.change(await screen.findByLabelText(/Motivo para pagar el período en curso/), { target: { value: 'Último día ya cumplido' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Dejar avanzar' }));
+    expect(screen.getByTestId('aviso-pagar-en-curso')).toHaveTextContent('Último día ya cumplido');
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar pagado' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, marcar pagado' }));
+    await waitFor(() => expect(pagar).toHaveBeenLastCalledWith(7, expect.any(String), [], [], [], [], { pagarPeriodoEnCursoMotivo: 'Último día ya cumplido' }));
+  });
 });

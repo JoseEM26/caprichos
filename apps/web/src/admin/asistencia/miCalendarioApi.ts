@@ -92,7 +92,7 @@ export interface MiPlanilla {
   serviciosExtra?: { nombre: string; monto: number; periodicidad?: string; activo?: boolean }[];
   feriadosPagados?: { fecha: string; nombre: string; recargo: number; trabajadaH: number; ganado: number }[];
   /** Un registro por día del período (para el detalle de «Mi calendario»). */
-  dias?: { fecha: string; estado: string; trabajadaMin: number; tardanzaMin: number; extraMin: number; extraAprobada: boolean; ganado: number; feriado: string | null; vacacion: boolean; penalidadTardanza: number; tarifaEspecial?: { desdeHora: string; tarifaHora: number; horasEspecialesH: number; ganadoEspecial: number } | null }[];
+  dias?: { fecha: string; estado: string; trabajadaMin: number; tardanzaMin: number; extraMin: number; extraAprobada: boolean; extraQuitada?: boolean; ganado: number; feriado: string | null; vacacion: boolean; penalidadTardanza: number; tarifaEspecial?: { desdeHora: string; tarifaHora: number; horasEspecialesH: number; ganadoEspecial: number } | null }[];
   neto?: number;
   estadoPago?: 'PENDIENTE' | 'PAGADO';
   pagadoEn?: string | null;

@@ -119,6 +119,8 @@ export interface DiaPlanillaApi {
   salidaAnticipadaMin: number;
   extraMin: number;
   extraAprobada: boolean;
+  /** Modo planilla: la extra automática del día la quitó el administrador (no se paga). */
+  extraQuitada?: boolean;
   extraAprobadaEn: string | null;
   /** Nombre del feriado activo de esa jornada (sus horas se pagan con recargo). */
   feriado?: string | null;

@@ -43,7 +43,7 @@ export function pasosDelDia(d: DiaCalendario): Paso[] {
 }
 
 /** Lo que pagó la planilla ese día (de «Mis pagos»: mismo cálculo que el pago). */
-export interface PagoDia { ganado: number; penalidadTardanza: number; extraAprobada: boolean; extraMin: number; tarifaEspecial?: { desdeHora: string; tarifaHora: number } | null }
+export interface PagoDia { ganado: number; penalidadTardanza: number; extraAprobada: boolean; extraQuitada?: boolean; extraMin: number; tarifaEspecial?: { desdeHora: string; tarifaHora: number } | null }
 
 function DetalleDia({ dia, pago, alCerrar, alPedirCorreccion, alJustificar }: { dia: DiaCalendario; pago?: PagoDia | null; alCerrar: () => void; alPedirCorreccion?: (fecha: string) => void; alJustificar?: (p: PedidoCorreccion) => void }) {
   const e = estadoDe(dia.estado);
@@ -89,7 +89,7 @@ function DetalleDia({ dia, pago, alCerrar, alPedirCorreccion, alJustificar }: { 
           <div><dt>Lo que ganas este día</dt><dd>{s(pago.ganado)}</dd></div>
           {pago.tarifaEspecial && <div><dt>Tarifa especial</dt><dd>{s(pago.tarifaEspecial.tarifaHora)} por hora desde las {pago.tarifaEspecial.desdeHora}. Las horas anteriores siguen a valor hora normal.</dd></div>}
           {pago.penalidadTardanza > 0 && <div><dt>Descuento por tardanza</dt><dd>- {s(pago.penalidadTardanza)}</dd></div>}
-          {pago.extraMin > 0 && <div><dt>Extra {pago.extraAprobada ? 'aprobada (se paga)' : 'sin aprobar (no se paga aún)'}</dt><dd>{horasMin(pago.extraMin)}</dd></div>}
+          {pago.extraMin > 0 && <div><dt>Extra {pago.extraQuitada ? 'quitada (no se paga)' : pago.extraAprobada ? 'aprobada (se paga)' : 'sin aprobar (no se paga aún)'}</dt><dd>{horasMin(pago.extraMin)}</dd></div>}
         </dl>
       )}
       {alJustificar && (dia.tardanzaMin ?? 0) > 0 && dia.entradaMarcaId && dia.programado && (!dia.solicitud || dia.solicitud.estado === 'RECHAZADA') && (
@@ -167,7 +167,7 @@ export function MiCalendario({ alPedirCorreccion, alJustificar }: { alPedirCorre
       try {
         const pl = await miPlanilla(elegido);
         const x = pl?.dias?.find((d) => d.fecha === elegido);
-        if (x) pago = { ganado: x.ganado, penalidadTardanza: x.penalidadTardanza, extraAprobada: x.extraAprobada, extraMin: x.extraMin, tarifaEspecial: x.tarifaEspecial ?? null };
+        if (x) pago = { ganado: x.ganado, penalidadTardanza: x.penalidadTardanza, extraAprobada: x.extraAprobada, extraQuitada: x.extraQuitada, extraMin: x.extraMin, tarifaEspecial: x.tarifaEspecial ?? null };
       } catch { /* sin planilla: el detalle sigue, sin cifras de pago */ }
       if (vigente) setPagoDe({ fecha: elegido, pago });
     })();

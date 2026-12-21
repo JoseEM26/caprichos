@@ -464,6 +464,17 @@ describe('horas extra a partir de X horas (modo planilla)', () => {
     expect(calcularPlanilla(entrada([d8(2), d8(3), d8(4), d8(9), d8(10), d8(11)], { horasExtraDesde: 24 })).recargoExtra).toBe(60); // mismo dato en un solo período sí rebasa
   });
 
+  it('una jornada quitada (extraMin 0 en el pago) no paga ni recarga; el detalle la explica con sus minutos', () => {
+    const quitada = entrada([d8(2), d8(3, 0), d8(4)], { horasExtraDesde: 24 });
+    const r = calcularPlanilla(quitada);
+    expect(r.recargoExtra).toBe(0); // 24 h = umbral: sin exceso
+    expect(r.pagoExtra).toBe(0);
+    const mov = movimientosPlanilla(quitada, { consumos: [], ajustes: [], cuotas: [], recurrentes: [], vacacionesPagadas: [], extrasQuitadas: new Map([['2026-11-03', 30]]) }, r.neto, r.valorHoraExacto);
+    expect(mov.map((m) => m.concepto)).toEqual(expect.arrayContaining(['Horas extra quitadas (30 min)']));
+    expect(mov.map((m) => m.concepto)).not.toEqual(expect.arrayContaining(['Horas fuera del turno (30 min)']));
+    expect(redondear(mov.reduce((a, m) => a + m.monto, 0) * 100)).toBe(redondear(r.neto * 100));
+  });
+
   it('el detalle por movimientos cierra con el neto y explica horas fuera del turno y recargo', () => {
     const e = entrada([d8(2), d8(3, 30), d8(4)], { horasExtraDesde: 24 });
     const r = calcularPlanilla(e);
