@@ -338,7 +338,7 @@ describe('ComandasService: listo por producto y despacho', () => {
       ).rejects.toMatchObject({ response: { codigo: 'SIN_LISTAS_SUFICIENTES' } });
     });
 
-    it('mesa con todo despachado: el pedido queda LISTO y entregado en mesa', async () => {
+    it('mesa con todo despachado: el pedido queda LISTO; no se marca entregado en mesa (lo confirma Despacho)', async () => {
       prisma.pedido.findUnique.mockResolvedValue(pedidoBd({ estado: 'COLA', lineas: [linea(10n, 1, 1, 0)] }));
 
       const res = await service.despachar(1n, [{ lineaId: 10, unidades: 1 }], usuario);
@@ -347,7 +347,7 @@ describe('ComandasService: listo por producto y despacho', () => {
       expect(prisma.pedido.update).toHaveBeenCalledWith(
         expect.objectContaining({ data: expect.objectContaining({ estado: 'LISTO' }) }),
       );
-      expect(salon.marcarEntregadoMesa).toHaveBeenCalledWith(1n, usuario, undefined);
+      expect(salon.marcarEntregadoMesa).not.toHaveBeenCalled();
     });
 
     it('para llevar sin cobrar con todo despachado: se queda en LISTO hasta que Caja cobre', async () => {
@@ -360,18 +360,19 @@ describe('ComandasService: listo por producto y despacho', () => {
       expect(prisma.pedido.update).not.toHaveBeenCalled();
     });
 
-    it('para llevar con todo despachado: pasa a ENTREGADO con historial, sin marcar mesa', async () => {
+    it('para llevar pagado con todo despachado: pasa a LISTO y NO a ENTREGADO (Despacho confirma la entrega)', async () => {
       prisma.pedido.findUnique.mockResolvedValue(
-        pedidoBd({ estado: 'LISTO', modalidad: 'RECOGER', pago_estado: 'PAGADO', lineas: [linea(10n, 2, 2, 0)] }),
+        pedidoBd({ estado: 'COLA', modalidad: 'RECOGER', pago_estado: 'PAGADO', lineas: [linea(10n, 2, 2, 0)] }),
       );
 
       await service.despachar(1n, undefined, usuario);
 
+      expect(prisma.pedido.update).toHaveBeenCalledTimes(1);
       expect(prisma.pedido.update).toHaveBeenCalledWith(
-        expect.objectContaining({ data: expect.objectContaining({ estado: 'ENTREGADO' }) }),
+        expect.objectContaining({ data: expect.objectContaining({ estado: 'LISTO' }) }),
       );
-      expect(prisma.pedidoEstadoHistorial.create).toHaveBeenCalledWith(
-        expect.objectContaining({ data: expect.objectContaining({ estado_nuevo: 'ENTREGADO' }) }),
+      expect(prisma.pedido.update).not.toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ estado: 'ENTREGADO' }) }),
       );
       expect(salon.marcarEntregadoMesa).not.toHaveBeenCalled();
     });

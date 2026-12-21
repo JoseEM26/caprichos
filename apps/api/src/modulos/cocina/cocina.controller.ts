@@ -93,6 +93,14 @@ export class CocinaController {
     return this.comandasService.despacharCompleto(pedidoId, dto.parcial === true, req.usuario, ip);
   }
 
+  /** Despacho confirma la entrega con un clic: LISTO → ENTREGADO (mesa, para llevar, recoger o local). */
+  @Post('despacho/:pedidoId/entregar')
+  @Permiso('cocina', 'despachar')
+  async entregarDespacho(@Param('pedidoId') pedidoId: string, @Req() req: any) {
+    const ip = (req.ip || req.headers?.['x-forwarded-for']) as string | undefined;
+    return this.despacho.entregar(pedidoId, req.usuario, ip);
+  }
+
   @Post('despacho/:pedidoId/atendido')
   @Permiso('cocina', 'despacho')
   async marcarAtendido(@Param('pedidoId') pedidoId: string, @Body() dto: AtendidoDto, @Req() req: any) {

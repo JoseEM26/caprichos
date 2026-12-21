@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../comun/prisma/prisma.service';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { EventosGateway } from '../../comun/socket/eventos.gateway';
@@ -10,15 +10,31 @@ import { resaltadoDeLineas } from './opcion-menos-pedida';
 import { resumenPagoDespacho } from './resumen-pago-despacho';
 import { mesaDePedido } from './mesa-comanda.util';
 import { inicioEspera } from '../../comun/inicio-espera';
+import { PedidosEstadoService } from '../pedidos-admin/pedidos-estado.service';
+import { pedidoDebeEstarCobrado } from '../pedidos';
 
 const FUERA = ['ANULADO', 'RECHAZADO'];
 /** Pedidos que esperan a Despacho: cocina ya los tiene en curso y aún no pasan a LISTO. */
 const EN_DESPACHO = ['COLA', 'PREPARANDO'];
 
 /**
+ * LISTO de mesa, para llevar, recoger o comer en local que aún no se entrega: sigue en Despacho hasta que
+ * alguien pulse «Entregado» (POST despacho/:id/entregar). Delivery nunca entra: lo lleva su repartidor.
+ */
+export function esPorEntregar(p: {
+  estado: string;
+  modalidad: string;
+  entregado_en: Date | null;
+  entregado_mesa_en: Date | null;
+}): boolean {
+  if (p.estado !== 'LISTO' || p.modalidad === 'DELIVERY' || p.entregado_en) return false;
+  return !(p.modalidad === 'MESA' && p.entregado_mesa_en);
+}
+
+/**
  * Pantalla «Despacho» de Cocina: el LISTO final. Lista los pedidos del día que esperan a Despacho
- * (estado COLA/PREPARANDO, cada área con su semáforo); `despachados=true` suma los que ya pasaron a LISTO
- * o salieron. «Despachado» = el pedido ya no está en COLA/PREPARANDO (lo confirma comandasService.despacharCompleto).
+ * (estado COLA/PREPARANDO, cada área con su semáforo) y los LISTO aún no entregados (`porEntregar`).
+ * `despachados=true` suma los que ya pasaron a LISTO o salieron. «Despachado» = el pedido ya no está en COLA/PREPARANDO.
  * La marca vieja «atendido» (atendido_despacho_*) sigue en el API por compatibilidad y ya no la usa la pantalla.
  */
 @Injectable()
@@ -27,6 +43,7 @@ export class DespachoService {
     private readonly prisma: PrismaService,
     private readonly auditoria: AuditoriaService,
     private readonly comandas: ComandasService,
+    private readonly estados: PedidosEstadoService,
     @Optional() private readonly eventos?: EventosGateway,
   ) {}
 
@@ -37,8 +54,16 @@ export class DespachoService {
     const pedidos = await this.prisma.pedido.findMany({
       where: {
         creado_en: { gte: obtenerInicioDiaLima(ahora) },
-        estado: incluirAtendidos ? { notIn: FUERA } : { in: EN_DESPACHO },
         comandas: { some: {} },
+        OR: [
+          { estado: incluirAtendidos ? { notIn: FUERA } : { in: EN_DESPACHO } },
+          {
+            estado: 'LISTO',
+            modalidad: { not: 'DELIVERY' },
+            entregado_en: null,
+            AND: [{ OR: [{ modalidad: { not: 'MESA' } }, { entregado_mesa_en: null }] }],
+          },
+        ],
       },
       include: {
         comandas: { include: { area: true } },
@@ -74,6 +99,9 @@ export class DespachoService {
       }));
       const mesa = mesaDePedido(p);
       const delivery = p.modalidad === 'DELIVERY';
+      const porEntregar = esPorEntregar(p);
+      // Falta cobrar: para llevar/recoger (y mesa/local sin cobro) no se entrega hasta que Caja cobre
+      const faltaCobrar = porEntregar && pedidoDebeEstarCobrado(p);
       return {
         pedidoId: p.id.toString(),
         codigo: p.codigo,
@@ -102,6 +130,10 @@ export class DespachoService {
         // Completo = todas sus áreas listas
         completo: estado.completo,
         estado: p.estado,
+        // Un clic en Despacho lo pasa a ENTREGADO (solo LISTO de mesa/llevar/recoger/local sin entregar)
+        porEntregar,
+        puedeEntregar: porEntregar && !faltaCobrar,
+        motivoNoEntregar: faltaCobrar ? 'Falta cobrar' : null,
         despachado: !EN_DESPACHO.includes(p.estado),
         despachado_en: EN_DESPACHO.includes(p.estado) ? null : (p.listo_en ?? null),
         // compat con la pantalla anterior: «atendido» = ya despachado
@@ -111,6 +143,36 @@ export class DespachoService {
       };
     });
     return { ahoraServidor: ahora.toISOString(), umbrales, pedidos: lista.filter((p) => p.areas.length > 0) };
+  }
+
+  /**
+   * Despacho confirma la entrega con un solo clic: LISTO → ENTREGADO por la misma vía que Caja
+   * (cambiarEstado: marca entregado_mesa_en en mesa, avisa, historial y auditoría). Idempotente: ya ENTREGADO responde ok.
+   */
+  async entregar(pedidoId: string, usuario: UsuarioAutenticado, ip?: string) {
+    let id: bigint;
+    try {
+      id = BigInt(pedidoId);
+    } catch {
+      throw new NotFoundException({ codigo: 'PEDIDO_NO_ENCONTRADO', mensaje: 'Pedido no encontrado' });
+    }
+    const pedido = await this.prisma.pedido.findUnique({ where: { id } });
+    if (!pedido) throw new NotFoundException({ codigo: 'PEDIDO_NO_ENCONTRADO', mensaje: 'Pedido no encontrado' });
+    if (pedido.estado === 'ENTREGADO') {
+      return { ok: true, pedidoId: id.toString(), estado: 'ENTREGADO', yaEntregado: true };
+    }
+    if (pedido.modalidad === 'DELIVERY') {
+      throw new BadRequestException({ codigo: 'MODALIDAD_INVALIDA', mensaje: 'El delivery lo entrega su repartidor' });
+    }
+    if (pedido.estado !== 'LISTO') {
+      throw new ConflictException({ codigo: 'ESTADO_INVALIDO', mensaje: `Solo se entrega lo LISTO (está ${pedido.estado})` });
+    }
+    if (pedidoDebeEstarCobrado(pedido)) {
+      throw new ConflictException({ codigo: 'COBRO_PENDIENTE', mensaje: 'Falta cobrar antes de entregar' });
+    }
+    await this.estados.cambiarEstado(id, { estado: 'ENTREGADO' }, usuario, ip);
+    this.eventos?.emitirAdmin('cocina:comanda', { pedidoId: Number(id), areaId: null, completo: true });
+    return { ok: true, pedidoId: id.toString(), estado: 'ENTREGADO', yaEntregado: false };
   }
 
   /**

@@ -177,25 +177,18 @@ describe('Vista Todas de cocina: despachar con Sí o No', () => {
       </BrowserRouter>,
     );
 
-  it('despachar todo pide Sí o No antes de llamar a la API', async () => {
-    const despachar = vi.spyOn(cocinaApi, 'despacharPedido').mockResolvedValue({ completo: true, estado: 'ENTREGADO' });
+  it('despachar todo llama a la API con un solo clic, sin Sí/No', async () => {
+    const despachar = vi.spyOn(cocinaApi, 'despacharPedido').mockResolvedValue({ completo: true, estado: 'LISTO' });
     renderVista();
     await screen.findByText('Latte');
     fireEvent.click(await screen.findByRole('button', { name: /^Área: / }));
     fireEvent.click(screen.getByRole('option', { name: 'Todas' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Despachar todo lo listo' }));
-    expect(await screen.findByText(/Se despacha todo lo listo/)).toBeInTheDocument();
-    expect(despachar).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'No' }));
-    expect(despachar).not.toHaveBeenCalled();
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Despachar todo lo listo' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Sí, despachar' }));
     await waitFor(() => expect(despachar).toHaveBeenCalledWith('7', undefined));
+    expect(screen.queryByRole('button', { name: 'Sí, despachar' })).toBeNull();
   });
 
-  it('despachar un producto pide Sí o No y manda solo sus unidades', async () => {
+  it('despachar un producto, de un clic, manda solo sus unidades', async () => {
     const despachar = vi.spyOn(cocinaApi, 'despacharPedido').mockResolvedValue({ completo: false, estado: 'PREPARANDO' });
     renderVista();
 
@@ -203,7 +196,6 @@ describe('Vista Todas de cocina: despachar con Sí o No', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^Área: / }));
     fireEvent.click(screen.getByRole('option', { name: 'Todas' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Despachar 3 de Latte' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Sí, despachar' }));
     await waitFor(() => expect(despachar).toHaveBeenCalledWith('7', [{ lineaId: '1', unidades: 3 }]));
   });
 });

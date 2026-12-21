@@ -21,7 +21,7 @@ const pedido = (extra: any = {}) => ({
 });
 
 describe('DespachoService', () => {
-  let prisma: any, auditoria: any, eventos: any, comandas: any, service: DespachoService;
+  let prisma: any, auditoria: any, eventos: any, comandas: any, estados: any, service: DespachoService;
   beforeEach(() => {
     prisma = {
       pedido: { findMany: jest.fn().mockResolvedValue([pedido()]), findUnique: jest.fn(), update: jest.fn() },
@@ -30,7 +30,8 @@ describe('DespachoService', () => {
     auditoria = { registrar: jest.fn().mockResolvedValue(true) };
     eventos = { emitirAdmin: jest.fn() };
     comandas = { sincronizarPendientes: jest.fn(), obtenerUmbrales: jest.fn().mockResolvedValue({ naranjaMin: 35, rojoMin: 50 }) };
-    service = new DespachoService(prisma, auditoria, comandas, eventos);
+    estados = { cambiarEstado: jest.fn().mockResolvedValue({ id: 1n, estado: 'ENTREGADO' }) };
+    service = new DespachoService(prisma, auditoria, comandas, estados, eventos);
   });
 
   it('agrupa por área; con un área pendiente el pedido NO está completo', async () => {
@@ -69,10 +70,10 @@ describe('DespachoService', () => {
 
   it('por defecto solo lista pedidos En despacho (COLA/PREPARANDO); con el filtro suma los ya despachados', async () => {
     await service.listar();
-    expect(prisma.pedido.findMany.mock.calls[0][0].where.estado).toEqual({ in: ['COLA', 'PREPARANDO'] });
+    expect(prisma.pedido.findMany.mock.calls[0][0].where.OR[0].estado).toEqual({ in: ['COLA', 'PREPARANDO'] });
     prisma.pedido.findMany.mockResolvedValue([pedido({ estado: 'LISTO', listo_en: new Date() })]);
     const r = await service.listar(true);
-    expect(prisma.pedido.findMany.mock.calls[1][0].where.estado).toEqual({ notIn: ['ANULADO', 'RECHAZADO'] });
+    expect(prisma.pedido.findMany.mock.calls[1][0].where.OR[0].estado).toEqual({ notIn: ['ANULADO', 'RECHAZADO'] });
     expect(r.pedidos[0]).toMatchObject({ despachado: true, estado: 'LISTO', atendido: true });
   });
 
@@ -115,5 +116,73 @@ describe('DespachoService', () => {
     await expect(service.marcarAtendido('abc', true, usuario)).rejects.toThrow(NotFoundException);
     prisma.pedido.findUnique.mockResolvedValue({ id: 1n, estado: 'ANULADO', atendido_despacho_en: null });
     await expect(service.marcarAtendido('1', true, usuario)).rejects.toThrow(ConflictException);
+  });
+
+  describe('LISTO pendiente de entregar (un clic en Despacho)', () => {
+    const listo = (extra: any = {}) =>
+      pedido({ estado: 'LISTO', listo_en: new Date(), pasa_cocina_en: new Date(), comandas: [{ area_id: 1n, estado: 'DESPEJADA', area: { nombre: 'Cocina' } }], lineas: [{ ...linea(10n, 1n, 'Pizza'), listas: 1, despachadas: 1 }], ...extra });
+
+    it('la consulta incluye LISTO de no delivery aún sin entregar (mesa sin entregado_mesa_en)', async () => {
+      await service.listar();
+      const or = prisma.pedido.findMany.mock.calls[0][0].where.OR;
+      expect(or[1]).toMatchObject({ estado: 'LISTO', modalidad: { not: 'DELIVERY' }, entregado_en: null });
+      expect(or[1].AND).toEqual([{ OR: [{ modalidad: { not: 'MESA' } }, { entregado_mesa_en: null }] }]);
+    });
+
+    it('marca porEntregar en LISTO de mesa o para llevar sin entregar; el delivery nunca', async () => {
+      prisma.pedido.findMany.mockResolvedValue([
+        listo({ modalidad: 'MESA', entregado_mesa_en: null }),
+        listo({ id: 2n, modalidad: 'LLEVAR', pago_estado: 'PAGADO' }),
+        listo({ id: 3n, modalidad: 'DELIVERY' }),
+        listo({ id: 4n, modalidad: 'MESA', entregado_mesa_en: new Date() }),
+      ]);
+      const r = await service.listar();
+      expect(r.pedidos.map((p) => [p.codigo, p.porEntregar])).toEqual([
+        ['P-1', true],
+        ['P-1', true],
+        ['P-1', false],
+        ['P-1', false],
+      ]);
+    });
+
+    it('puedeEntregar es false con «Falta cobrar» cuando el para llevar no está pagado', async () => {
+      prisma.pedido.findMany.mockResolvedValue([
+        listo({ modalidad: 'LLEVAR', pago_estado: 'PENDIENTE' }),
+        listo({ id: 2n, modalidad: 'LLEVAR', pago_estado: 'PAGADO' }),
+      ]);
+      const [sinCobro, cobrado] = (await service.listar()).pedidos;
+      expect(sinCobro).toMatchObject({ porEntregar: true, puedeEntregar: false, motivoNoEntregar: 'Falta cobrar' });
+      expect(cobrado).toMatchObject({ porEntregar: true, puedeEntregar: true, motivoNoEntregar: null });
+    });
+
+    it('entregar pasa a ENTREGADO por cambiarEstado (la misma vía de Caja) y responde ok', async () => {
+      prisma.pedido.findUnique.mockResolvedValue(listo({ modalidad: 'RECOGER', pago_estado: 'PAGADO' }));
+      const r = await service.entregar('1', usuario);
+      expect(estados.cambiarEstado).toHaveBeenCalledWith(1n, { estado: 'ENTREGADO' }, usuario, undefined);
+      expect(r).toMatchObject({ ok: true, estado: 'ENTREGADO', yaEntregado: false });
+    });
+
+    it('entregar sin cobrar da 409 «Falta cobrar antes de entregar» y no cambia nada', async () => {
+      prisma.pedido.findUnique.mockResolvedValue(listo({ modalidad: 'LLEVAR', pago_estado: 'PENDIENTE' }));
+      await expect(service.entregar('1', usuario)).rejects.toMatchObject({
+        response: { codigo: 'COBRO_PENDIENTE', mensaje: 'Falta cobrar antes de entregar' },
+      });
+      expect(estados.cambiarEstado).not.toHaveBeenCalled();
+    });
+
+    it('entregar es idempotente: si ya está ENTREGADO responde yaEntregado y no vuelve a cambiar', async () => {
+      prisma.pedido.findUnique.mockResolvedValue(listo({ estado: 'ENTREGADO', modalidad: 'MESA' }));
+      const r = await service.entregar('1', usuario);
+      expect(r).toMatchObject({ ok: true, yaEntregado: true });
+      expect(estados.cambiarEstado).not.toHaveBeenCalled();
+    });
+
+    it('entregar rechaza delivery (400) y un pedido que no está LISTO (409)', async () => {
+      prisma.pedido.findUnique.mockResolvedValue(listo({ modalidad: 'DELIVERY' }));
+      await expect(service.entregar('1', usuario)).rejects.toMatchObject({ response: { codigo: 'MODALIDAD_INVALIDA' } });
+      prisma.pedido.findUnique.mockResolvedValue(listo({ estado: 'COLA', modalidad: 'MESA' }));
+      await expect(service.entregar('1', usuario)).rejects.toBeInstanceOf(ConflictException);
+      expect(estados.cambiarEstado).not.toHaveBeenCalled();
+    });
   });
 });

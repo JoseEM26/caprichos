@@ -113,17 +113,94 @@ describe('DespachoView (el LISTO final)', () => {
     await waitFor(() => expect(screen.queryByTestId('pedido-despacho-1')).not.toBeInTheDocument());
   });
 
-  it('despacho parcial: pide confirmación Sí/No y deja el resto pendiente; No no hace nada', async () => {
+  it('despacho parcial: un solo clic, sin Sí/No, y deja el resto pendiente', async () => {
     vi.spyOn(cocinaApi, 'listarDespacho').mockResolvedValue(respuesta([pedido()]));
     const despachar = vi.spyOn(cocinaApi, 'despacharCompleto').mockResolvedValue({ ok: true, completo: false, parcial: true, estado: 'PREPARANDO' });
     render(<DespachoView />);
     fireEvent.click(await screen.findByTestId('despachar-parcial-1'));
-    expect(await screen.findByText(/queda pendiente: Bar/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'No' }));
-    expect(despachar).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByTestId('despachar-parcial-1'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Sí, despachar' }));
     await waitFor(() => expect(despachar).toHaveBeenCalledWith('1', true));
+    expect(screen.queryByRole('button', { name: 'Sí, despachar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'No' })).not.toBeInTheDocument();
+  });
+
+  describe('por entregar (LISTO sigue en Despacho hasta «Entregado»)', () => {
+    const porEntregar = (over: Partial<PedidoDespacho> = {}): PedidoDespacho => ({
+      ...completo(over),
+      despachado: true,
+      porEntregar: true,
+      puedeEntregar: true,
+      motivoNoEntregar: null,
+      estado: 'LISTO',
+      ...over,
+    });
+
+    it('un LISTO por entregar aparece sin «Ver despachados», con etiqueta verde y contador propio', async () => {
+      vi.spyOn(cocinaApi, 'listarDespacho').mockResolvedValue(respuesta([porEntregar()]));
+      render(<DespachoView />);
+      expect(await screen.findByTestId('pedido-despacho-1')).toBeInTheDocument();
+      expect(screen.getByTestId('estado-pedido-1')).toHaveTextContent('LISTO · por entregar');
+      expect(screen.getByTestId('contador-por-entregar')).toHaveTextContent('1 por entregar');
+      expect(screen.getByTestId('contador-en-despacho')).toHaveTextContent('1 en despacho');
+      expect(screen.queryByTestId('despacho-vacio')).not.toBeInTheDocument();
+    });
+
+    it('«Entregado» hace un solo POST sin diálogo y el pedido sale de la lista', async () => {
+      const listar = vi.spyOn(cocinaApi, 'listarDespacho');
+      listar.mockResolvedValueOnce(respuesta([porEntregar()])).mockResolvedValue(respuesta([]));
+      const entregar = vi.spyOn(cocinaApi, 'entregarDespacho').mockResolvedValue({ ok: true, pedidoId: '1' });
+      render(<DespachoView />);
+      fireEvent.click(await screen.findByTestId('entregar-1'));
+      await waitFor(() => expect(entregar).toHaveBeenCalledTimes(1));
+      expect(entregar).toHaveBeenCalledWith('1');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Sí, devolver' })).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByTestId('pedido-despacho-1')).not.toBeInTheDocument());
+    });
+
+    it('con puedeEntregar=false el botón sale deshabilitado y muestra el motivo', async () => {
+      vi.spyOn(cocinaApi, 'listarDespacho').mockResolvedValue(respuesta([porEntregar({ puedeEntregar: false, motivoNoEntregar: 'Falta cobrar' })]));
+      const entregar = vi.spyOn(cocinaApi, 'entregarDespacho').mockResolvedValue({ ok: true, pedidoId: '1' });
+      render(<DespachoView />);
+      const boton = await screen.findByTestId('entregar-1');
+      expect(boton).toBeDisabled();
+      expect(screen.getByTestId('motivo-entregar-1')).toHaveTextContent('Falta cobrar');
+      fireEvent.click(boton);
+      expect(entregar).not.toHaveBeenCalled();
+    });
+
+    it('un error del servidor (409 falta cobrar) se muestra en el banner de la vista', async () => {
+      vi.spyOn(cocinaApi, 'listarDespacho').mockResolvedValue(respuesta([porEntregar()]));
+      vi.spyOn(cocinaApi, 'entregarDespacho').mockRejectedValue({ mensaje: 'Falta cobrar antes de entregar' });
+      render(<DespachoView />);
+      fireEvent.click(await screen.findByTestId('entregar-1'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Falta cobrar antes de entregar');
+    });
+
+    it('sin permiso para despachar no sale el botón Entregado', async () => {
+      vi.spyOn(cocinaApi, 'listarDespacho').mockResolvedValue(respuesta([porEntregar()]));
+      render(<DespachoView puedeDespachar={false} />);
+      await screen.findByTestId('pedido-despacho-1');
+      expect(screen.queryByTestId('entregar-1')).not.toBeInTheDocument();
+    });
+
+    it('pedido agrupado: «Entregado todo» entrega cada parte por entregar en secuencia, sin confirmar', async () => {
+      const extra = { ...porEntregar({ pedidoId: '2', codigo: 'CP-002', pedidoOrigenId: '1', extraDe: 'CP-001' }) };
+      vi.spyOn(cocinaApi, 'listarDespacho').mockResolvedValue(respuesta([porEntregar(), extra]));
+      const entregar = vi.spyOn(cocinaApi, 'entregarDespacho').mockResolvedValue({ ok: true, pedidoId: '' });
+      render(<DespachoView />);
+      fireEvent.click(await screen.findByTestId('entregar-todo-1'));
+      await waitFor(() => expect(entregar).toHaveBeenCalledTimes(2));
+      expect(entregar.mock.calls.map((c) => c[0])).toEqual(['1', '2']);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+  });
+
+  it('un ENTREGADO (sin porEntregar) no aparece en la vista principal', async () => {
+    const hecho = completo({ despachado: true, estado: 'ENTREGADO' });
+    vi.spyOn(cocinaApi, 'listarDespacho').mockImplementation(async (a) => respuesta(a ? [hecho] : []));
+    render(<DespachoView />);
+    await screen.findByTestId('despacho-vacio');
+    expect(screen.queryByTestId('entregar-1')).not.toBeInTheDocument();
   });
 
   it('sin ningún área lista no hay despacho parcial', async () => {

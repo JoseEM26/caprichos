@@ -89,7 +89,6 @@ describe('Cocina «Todas»: original + extras en una tarjeta', () => {
     const d = vi.spyOn(cocinaApi, 'despacharPedido').mockResolvedValue({} as any);
     await abrirTodas();
     fireEvent.click(await screen.findByRole('button', { name: 'Despachar 1 de Latte' }));
-    fireEvent.click(await screen.findByRole('button', { name: /^Sí/ }));
     await waitFor(() => expect(d).toHaveBeenCalledWith('2', [{ lineaId: 'l2', unidades: 1 }]));
   });
 

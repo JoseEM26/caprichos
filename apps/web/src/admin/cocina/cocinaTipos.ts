@@ -262,6 +262,11 @@ export interface PedidoDespacho {
   /** Ya pasó a LISTO (o salió): solo se ve con «Ver despachados». */
   despachado?: boolean;
   despachado_en?: string | null;
+  /** LISTO de mesa/llevar/recoger aún sin entregar: sigue en Despacho hasta pulsar «Entregado». */
+  porEntregar?: boolean;
+  /** Se puede marcar entregado ahora; si no, `motivoNoEntregar` dice por qué (p. ej. «Falta cobrar»). */
+  puedeEntregar?: boolean;
+  motivoNoEntregar?: string | null;
   atendido: boolean;
   atendido_en: string | null;
   atendido_por: string | null;

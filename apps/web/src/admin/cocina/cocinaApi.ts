@@ -73,6 +73,13 @@ export async function despacharCompleto(
   return api.post(`/admin/cocina/despacho/${encodeURIComponent(pedidoId)}/completo`, { parcial });
 }
 
+/** Despacho: marca como ENTREGADO un pedido LISTO (un solo clic, sin confirmación). 409 si falta cobrar. */
+export async function entregarDespacho(
+  pedidoId: string,
+): Promise<{ ok: boolean; pedidoId: string; yaEntregado?: boolean }> {
+  return api.post(`/admin/cocina/despacho/${encodeURIComponent(pedidoId)}/entregar`);
+}
+
 /**
  * Ajustes de la pantalla que lee el personal (GET /admin/cocina/ajustes).
  * `confirmarDespejar` es el valor efectivo para quien consulta: su preferencia personal o, si no tiene, el general.

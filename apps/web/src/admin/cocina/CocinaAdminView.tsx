@@ -209,12 +209,7 @@ export function CocinaAdminView() {
   const [comandaParaDespejar, setComandaParaDespejar] = useState<Comanda | null>(null);
   const [despejando, setDespejando] = useState<boolean>(false);
 
-  // Despacho (Sí/No, irreversible): una línea con sus unidades, o todo lo listo del pedido
-  const [despachoPendiente, setDespachoPendiente] = useState<{
-    comanda: Comanda;
-    linea?: LineaComanda;
-    unidades?: number;
-  } | null>(null);
+  // Despacho de un clic: una línea con sus unidades, o todo lo listo del pedido
   const [despachando, setDespachando] = useState<boolean>(false);
 
   // Floating Undo toast
@@ -480,24 +475,23 @@ export function CocinaAdminView() {
     }
   };
 
+  // Un solo clic, sin Sí/No (pedido del dueño 19/12): despachar sale directo
   const pedirDespachoLinea = (comanda: Comanda, linea: LineaComanda, unidades: number) =>
-    setDespachoPendiente({ comanda, linea, unidades });
-  const pedirDespachoTodo = (comanda: Comanda) => setDespachoPendiente({ comanda });
+    void ejecutarDespacho({ comanda, linea, unidades });
+  const pedirDespachoTodo = (comanda: Comanda) => void ejecutarDespacho({ comanda });
 
-  const ejecutarDespacho = async () => {
-    if (!despachoPendiente) return;
-    const { comanda, linea, unidades } = despachoPendiente;
+  const ejecutarDespacho = async (d: { comanda: Comanda; linea?: LineaComanda; unidades?: number }) => {
+    if (despachando) return;
+    const { comanda, linea, unidades } = d;
     try {
       setDespachando(true);
       await despacharPedido(
         comanda.pedidoId,
         linea ? [{ lineaId: linea.id, unidades: unidades ?? 0 }] : undefined,
       );
-      setDespachoPendiente(null);
       await cargarComandas(areaSeleccionada);
     } catch (err: any) {
       setError(err?.message || 'No se pudo despachar');
-      setDespachoPendiente(null);
     } finally {
       setDespachando(false);
     }
@@ -1350,26 +1344,6 @@ export function CocinaAdminView() {
         </div>
       )}
 
-
-      {/* Confirmación Sí/No de Despacho: irreversible */}
-      <Confirmar
-        abierto={!!despachoPendiente}
-        titulo="Despachar"
-        mensaje={
-          despachoPendiente?.linea
-            ? `Se despachan ${despachoPendiente.unidades} de ${despachoPendiente.linea.nombre} de ${
-                despachoPendiente.comanda.ticket || despachoPendiente.comanda.codigo
-              }. No se puede deshacer. ¿Despachar?`
-            : `Se despacha todo lo listo de ${
-                despachoPendiente?.comanda.ticket || despachoPendiente?.comanda.codigo
-              }. No se puede deshacer. ¿Despachar?`
-        }
-        textoConfirmar="Sí, despachar"
-        textoNo="No"
-        cargando={despachando}
-        alConfirmar={ejecutarDespacho}
-        alCancelar={() => setDespachoPendiente(null)}
-      />
 
       {/* Confirmación Sí/No de Despeje */}
       <Confirmar

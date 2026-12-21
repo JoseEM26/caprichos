@@ -1,7 +1,6 @@
 import { pedidoVivoDeHoy } from '../../comun/fechas-lima';
 import { inicioEspera } from '../../comun/inicio-espera';
 import { SalonService } from '../salon/salon.service';
-import { pedidoDebeEstarCobrado } from '../pedidos';
 import { AvisosPedidoService } from '../chatbot/servicios/avisos-pedido.service';
 import {
   BadRequestException,
@@ -1020,8 +1019,8 @@ export class ComandasService {
    * POST /admin/cocina/pedidos/:pedidoId/despachar { lineas? }
    * Entrega al cliente o al mozo lo que está listo (sin líneas: todo lo listo pendiente de salir).
    * Solo mesa y para llevar/recoger; delivery sigue su reparto. Cuando todo está despachado, el pedido
-   * queda listo y entregado (mesa: entregado en mesa; recoger/llevar: ENTREGADO). Si Caja ya lo entregó,
-   * solo se registra el despacho.
+   * queda LISTO: la entrega la confirma Despacho con POST /admin/cocina/despacho/:pedidoId/entregar.
+   * Si Caja ya lo entregó, solo se registra el despacho.
    */
   async despachar(
     pedidoId: bigint | string | number,
@@ -1146,26 +1145,6 @@ export class ComandasService {
         estadoFinal = 'LISTO';
       }
 
-      // Para llevar o recoger, lo despachado completo es lo entregado (mesa va por entregado en mesa)
-      // Si falta cobrar (Para llevar / Recoger) se queda en LISTO: Caja cobra y luego se entrega
-      if (pedido.modalidad !== 'MESA' && estadoFinal === 'LISTO' && !pedidoDebeEstarCobrado(pedido)) {
-        await tx.pedido.update({
-          where: { id: pId },
-          data: { estado: 'ENTREGADO', entregado_en: ahora },
-        });
-        await tx.pedidoEstadoHistorial.create({
-          data: {
-            pedido_id: pId,
-            estado_anterior: 'LISTO',
-            estado_nuevo: 'ENTREGADO',
-            motivo: 'Despachado completo',
-            por_party_id: usuarioActual.partyId,
-            en: ahora,
-          },
-        });
-        await this.avisos?.avisar(pId, 'ENTREGADO', {}, tx);
-        estadoFinal = 'ENTREGADO';
-      }
     });
 
     if (estadoFinal !== pedido.estado) {
@@ -1195,11 +1174,6 @@ export class ComandasService {
           // el aviso es informativo
         }
       }
-    }
-
-    // Mesa: lo despachado completo queda entregado en mesa (reusa la lógica del salón)
-    if (completo && pedido.modalidad === 'MESA' && estadoFinal === 'LISTO' && !pedido.entregado_mesa_en) {
-      await this.salonService?.marcarEntregadoMesa(pId, usuarioActual, ip);
     }
 
     const despachadas = [...aDespachar].map(([lineaId, unidades]) => ({ lineaId, unidades }));

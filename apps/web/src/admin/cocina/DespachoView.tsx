@@ -5,7 +5,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useEventos, useTiempoReal } from '../../comun/socket';
 import { Confirmar } from '../../comun/Confirmar';
-import { despacharCompleto, devolverComanda, listarDespacho } from './cocinaApi';
+import { despacharCompleto, devolverComanda, entregarDespacho, listarDespacho } from './cocinaApi';
 import type { PedidoDespachoNumerado } from './cocinaApi';
 import { CabeceraPedido } from '../pedidos/CabeceraPedido';
 import { estaSilenciado, reproducirCampanaCocina, setSilenciado } from './audioAlerta';
@@ -168,12 +168,14 @@ const todoListoGrupo = (g: GrupoDespacho) => {
 
 export const agruparDespacho = (pedidos: PedidoDespachoNumerado[]): GrupoDespacho[] => agruparPorCuenta(pedidos);
 
-type Pendiente = { tipo: 'parcial'; p: PedidoDespacho } | { tipo: 'devolver'; p: PedidoDespacho; area: AreaDespacho };
+/** Único diálogo que queda: confirmar «Devolver al área». */
+type PendienteDevolver = { p: PedidoDespacho; area: AreaDespacho };
 
 /**
  * Pantalla Despacho: el LISTO final del pedido. Una tarjeta por pedido con cada área en semáforo; el botón grande
- * «Todo completo · despachar» solo se activa cuando todas las áreas están listas. Si algo se manda aparte,
- * «Despachar lo que está listo» (con confirmación) deja el resto pendiente. Tiempo real por socket.
+ * «Todo completo · despachar» solo se activa cuando todas las áreas están listas. Despachar y «Despachar lo que está
+ * listo» van en un clic. Al quedar LISTO el pedido sigue aquí como «por entregar» hasta el botón «Entregado».
+ * Tiempo real por socket.
  */
 /** Alto fijo de las tarjetas de despacho: todas iguales; lo largo se desplaza dentro de la tarjeta. */
 const ALTO_TARJETA_DESPACHO = 680;
@@ -185,7 +187,7 @@ export function DespachoView({ puedeDespachar = true, puedeDevolver = true }: { 
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
-  const [pendiente, setPendiente] = useState<Pendiente | null>(null);
+  const [pendiente, setPendiente] = useState<PendienteDevolver | null>(null);
   const [silenciado, setSilencio] = useState(() => estaSilenciado());
   const completosPrevios = useRef<Set<string> | null>(null);
   const despachadosRef = useRef(verDespachados);
@@ -233,6 +235,9 @@ export function DespachoView({ puedeDespachar = true, puedeDevolver = true }: { 
 
   const despacharTodo = (p: PedidoDespacho) => ejecutar(p.pedidoId, () => despacharCompleto(p.pedidoId, false), 'No se pudo despachar el pedido');
 
+  const despacharParcial = (p: PedidoDespacho) =>
+    ejecutar(p.pedidoId, () => despacharCompleto(p.pedidoId, true), 'No se pudo despachar lo que está listo');
+
   const despacharGrupo = (g: GrupoDespacho) =>
     ejecutar(
       g.clave,
@@ -242,25 +247,40 @@ export function DespachoView({ puedeDespachar = true, puedeDevolver = true }: { 
       'No se pudo despachar la cuenta',
     );
 
+  /** «Entregado»: un clic, sin confirmación. El servidor responde 409 si falta cobrar (sale en el banner). */
+  const entregar = (p: PedidoDespacho) => ejecutar(p.pedidoId, () => entregarDespacho(p.pedidoId), 'No se pudo marcar como entregado');
+
+  const entregarGrupo = (g: GrupoDespacho) =>
+    ejecutar(
+      g.clave,
+      async () => {
+        for (const x of g.partes.filter((y) => y.porEntregar)) await entregarDespacho(x.pedidoId);
+      },
+      'No se pudo entregar la cuenta',
+    );
+
   const confirmar = async () => {
     const pe = pendiente;
     if (!pe) return;
-    if (pe.tipo === 'parcial') await ejecutar(pe.p.pedidoId, () => despacharCompleto(pe.p.pedidoId, true), 'No se pudo despachar lo que está listo');
-    else await ejecutar(pe.p.pedidoId, () => devolverComanda(pe.p.pedidoId, pe.area.areaId), 'No se pudo devolver al área');
+    await ejecutar(pe.p.pedidoId, () => devolverComanda(pe.p.pedidoId, pe.area.areaId), 'No se pudo devolver al área');
     setPendiente(null);
   };
 
   // Una tarjeta por cuenta: el pedido original y sus extras (pedidoOrigenId) juntos. Si el original no está en la lista
-  // (ya despachado y oculto), el extra queda solo con su propio código. Primero lo listo para salir, luego el más viejo.
-  const grupos: GrupoDespacho[] = agruparDespacho(pedidos.filter((p) => verDespachados || !p.despachado)).sort(
+  // (ya despachado y oculto), el extra queda solo con su propio código. Primero lo listo para salir (incluye lo
+  // «por entregar»), luego el más viejo. Lo ya ENTREGADO va al final (solo con «Ver despachados»).
+  const hechoGrupo = (g: GrupoDespacho) => g.partes.every((x) => x.despachado && !x.porEntregar);
+  const listoGrupo = (g: GrupoDespacho) => todoListoGrupo(g) || g.partes.some((x) => x.porEntregar);
+  const grupos: GrupoDespacho[] = agruparDespacho(pedidos.filter((p) => verDespachados || !p.despachado || p.porEntregar)).sort(
     (a, b) =>
-      Number(a.partes.every((x) => x.despachado)) - Number(b.partes.every((x) => x.despachado)) ||
-      Number(todoListoGrupo(b)) - Number(todoListoGrupo(a)) ||
+      Number(hechoGrupo(a)) - Number(hechoGrupo(b)) ||
+      Number(listoGrupo(b)) - Number(listoGrupo(a)) ||
       new Date(a.principal.creado_en).getTime() - new Date(b.principal.creado_en).getTime(),
   );
   const visibles = grupos;
-  const enDespacho = pedidos.filter((p) => !p.despachado);
-  const listosParaSalir = enDespacho.filter((p) => p.completo).length;
+  const enDespacho = pedidos.filter((p) => !p.despachado || p.porEntregar);
+  const porEntregarN = pedidos.filter((p) => p.porEntregar).length;
+  const listosParaSalir = pedidos.filter((p) => !p.despachado && p.completo).length;
 
   return (
     <div data-testid="vista-despacho" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -269,6 +289,11 @@ export function DespachoView({ puedeDespachar = true, puedeDevolver = true }: { 
         <span data-testid="contador-en-despacho" style={{ fontWeight: 800, fontSize: '15px', padding: '4px 14px', borderRadius: '9999px', background: 'var(--cp-navy)', color: 'var(--cp-cream)' }}>
           {enDespacho.length} en despacho
         </span>
+        {porEntregarN > 0 && (
+          <span data-testid="contador-por-entregar" style={{ fontWeight: 800, fontSize: '15px', padding: '4px 14px', borderRadius: '9999px', background: VERDE, color: '#fff' }}>
+            {porEntregarN} por entregar
+          </span>
+        )}
         {listosParaSalir > 0 && (
           <span style={{ fontWeight: 800, fontSize: '15px', padding: '4px 14px', borderRadius: '9999px', background: '#EAF6EC', color: '#1F5C32', border: `2px solid ${VERDE}` }}>{listosParaSalir} completos para despachar</span>
         )}
@@ -307,7 +332,9 @@ export function DespachoView({ puedeDespachar = true, puedeDevolver = true }: { 
           const trabajando = !!ocupado && (ocupado === g.clave || g.partes.some((x) => x.pedidoId === ocupado));
           const pendientes = g.partes.filter((x) => !x.despachado);
           const todoListo = pendientes.length > 0 && pendientes.every((x) => x.completo);
-          const despachadoTodo = pendientes.length === 0;
+          const entregables = g.partes.filter((x) => x.porEntregar);
+          const despachadoTodo = pendientes.length === 0 && entregables.length === 0;
+          const resaltar = entregables.length > 0 || (multi ? todoListo : p.completo && !p.despachado);
           return (
             <article
               key={g.clave}
@@ -331,7 +358,7 @@ export function DespachoView({ puedeDespachar = true, puedeDevolver = true }: { 
                 overflowWrap: 'anywhere',
                 background: despachadoTodo ? FONDO_TARJETA_DESPACHADO : FONDO_TARJETA,
                 color: NAVY,
-                border: `2px solid ${(multi ? todoListo : p.completo && !p.despachado) ? VERDE : '#E3D6C6'}`,
+                border: `2px solid ${resaltar ? VERDE : '#E3D6C6'}`,
                 borderLeft: `10px solid ${m.fondo}`,
               }}
             >
@@ -395,14 +422,41 @@ export function DespachoView({ puedeDespachar = true, puedeDevolver = true }: { 
                         fontSize: '15px',
                         padding: '4px 14px',
                         borderRadius: '9999px',
-                        background: x.despachado ? '#D9CBB5' : x.completo ? VERDE : '#E67929',
-                        color: x.despachado || !x.completo ? NAVY : '#fff',
+                        background: x.porEntregar ? VERDE : x.despachado ? '#D9CBB5' : x.completo ? VERDE : '#E67929',
+                        color: x.porEntregar || (!x.despachado && x.completo) ? '#fff' : NAVY,
                       }}
                     >
-                      {x.despachado ? 'DESPACHADO' : x.completo ? 'COMPLETO' : `Faltan ${faltan.length} de ${x.areas.length}`}
+                      {x.porEntregar ? 'LISTO · por entregar' : x.despachado ? 'DESPACHADO' : x.completo ? 'COMPLETO' : `Faltan ${faltan.length} de ${x.areas.length}`}
                     </span>
 
-                    <Areas p={x} flexible={!multi} puedeDevolver={puedeDespachar && puedeDevolver} alDevolver={(pe, area) => setPendiente({ tipo: 'devolver', p: pe, area })} ocupado={trabajando} />
+                    <Areas p={x} flexible={!multi} puedeDevolver={puedeDespachar && puedeDevolver} alDevolver={(pe, area) => setPendiente({ p: pe, area })} ocupado={trabajando} />
+
+                    {x.porEntregar && puedeDespachar && (
+                      <footer style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <button
+                          type="button"
+                          data-testid={`entregar-${x.pedidoId}`}
+                          disabled={x.puedeEntregar === false || trabajando}
+                          onClick={() => void entregar(x)}
+                          style={{
+                            minHeight: '60px',
+                            borderRadius: '14px',
+                            border: 'none',
+                            background: x.puedeEntregar === false ? '#E3D6C6' : VERDE,
+                            color: x.puedeEntregar === false ? '#2C4C5D' : '#fff',
+                            fontFamily: 'Montserrat, sans-serif',
+                            fontWeight: 900,
+                            fontSize: multi ? '18px' : '22px',
+                            cursor: x.puedeEntregar === false || trabajando ? 'not-allowed' : 'pointer',
+                          }}
+                        >
+                          {ocupado === x.pedidoId ? 'Enviando…' : multi ? `Entregado ${etiqueta.toLowerCase()}` : 'Entregado'}
+                        </button>
+                        {x.puedeEntregar === false && x.motivoNoEntregar && (
+                          <div data-testid={`motivo-entregar-${x.pedidoId}`} style={{ fontSize: '15px', fontWeight: 800, color: '#8A3D0B' }}>{x.motivoNoEntregar}</div>
+                        )}
+                      </footer>
+                    )}
 
                     {!x.despachado && puedeDespachar && (
                       <footer style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -433,7 +487,7 @@ export function DespachoView({ puedeDespachar = true, puedeDevolver = true }: { 
                             type="button"
                             data-testid={`despachar-parcial-${x.pedidoId}`}
                             disabled={trabajando}
-                            onClick={() => setPendiente({ tipo: 'parcial', p: x })}
+                            onClick={() => void despacharParcial(x)}
                             style={boton(false)}
                           >
                             Despachar lo que está listo
@@ -446,7 +500,28 @@ export function DespachoView({ puedeDespachar = true, puedeDevolver = true }: { 
               })}
               </div>
 
-              {multi && !despachadoTodo && puedeDespachar && (
+              {multi && entregables.length > 0 && puedeDespachar && (
+                <button
+                  type="button"
+                  data-testid={`entregar-todo-${p.pedidoId}`}
+                  disabled={entregables.some((x) => x.puedeEntregar === false) || trabajando}
+                  onClick={() => void entregarGrupo(g)}
+                  style={{
+                    minHeight: '56px',
+                    borderRadius: '14px',
+                    border: 'none',
+                    background: entregables.some((x) => x.puedeEntregar === false) ? '#E3D6C6' : VERDE,
+                    color: entregables.some((x) => x.puedeEntregar === false) ? '#2C4C5D' : '#fff',
+                    fontFamily: 'Montserrat, sans-serif',
+                    fontWeight: 900,
+                    fontSize: '20px',
+                    cursor: entregables.some((x) => x.puedeEntregar === false) || trabajando ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  {ocupado === g.clave ? 'Enviando…' : 'Entregado todo'}
+                </button>
+              )}
+              {multi && pendientes.length > 0 && puedeDespachar && (
                 <button
                   type="button"
                   data-testid={`despachar-todo-${p.pedidoId}`}
@@ -474,15 +549,13 @@ export function DespachoView({ puedeDespachar = true, puedeDevolver = true }: { 
 
       <Confirmar
         abierto={!!pendiente}
-        titulo={pendiente?.tipo === 'devolver' ? 'Devolver al área' : 'Despachar lo que está listo'}
+        titulo="Devolver al área"
         mensaje={
-          pendiente?.tipo === 'devolver'
+          pendiente
             ? `${pendiente.area.areaNombre} vuelve a su pantalla de cocina como pendiente y ${pendiente.p.codigo} deja de estar completo. ¿Devolver?`
-            : pendiente
-              ? `Se manda aparte lo que ya está listo de ${pendiente.p.codigo} y queda pendiente: ${pendiente.p.areas.filter((a) => !a.listo).map((a) => a.areaNombre).join(', ')}. El pedido sigue En despacho hasta completarse. ¿Despachar lo que está listo?`
-              : ''
+            : ''
         }
-        textoConfirmar={pendiente?.tipo === 'devolver' ? 'Sí, devolver' : 'Sí, despachar'}
+        textoConfirmar="Sí, devolver"
         textoNo="No"
         cargando={!!ocupado}
         alConfirmar={confirmar}
